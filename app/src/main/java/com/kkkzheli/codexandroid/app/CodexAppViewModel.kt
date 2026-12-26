@@ -1,0 +1,631 @@
+package com.kkkzheli.codexandroid.app
+
+import android.app.Application
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.kkkzheli.codexandroid.protocol.ThreadEventReducer
+import com.kkkzheli.codexandroid.protocol.string
+import com.kkkzheli.codexandroid.runtime.CodexEngine
+import com.kkkzheli.codexandroid.runtime.ProcessRunner
+import com.kkkzheli.codexandroid.runtime.ProotCommand
+import com.kkkzheli.codexandroid.runtime.RuntimeBootstrap
+import com.kkkzheli.codexandroid.runtime.RuntimePaths
+import com.kkkzheli.codexandroid.runtime.SystemProxy
+import com.kkkzheli.codexandroid.ui.AppNavigator
+import com.kkkzheli.codexandroid.ui.Screen
+import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
+
+class CodexAppViewModel(application: Application) : AndroidViewModel(application) {
+    private val _state = MutableStateFlow(AppUiState())
+    val state: StateFlow<AppUiState> = _state.asStateFlow()
+
+    private val engine = CodexEngine(RuntimePaths.from(application), viewModelScope)
+    private val navigator = AppNavigator(Screen.Onboarding)
+    private val threadsRequestId = AtomicInteger(0)
+    private var pendingLoginId: String? = null
+    private var searchJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            engine.state.collect { engineState ->
+                _state.update {
+                    it.copy(
+                        engineState = describeEngineState(engineState),
+                        engineReady = engineState is CodexEngine.State.Ready,
+                    )
+                }
+            }
+        }
+        viewModelScope.launch {
+            engine.logs.collect { logs -> _state.update { it.copy(logs = logs) } }
+        }
+        viewModelScope.launch {
+            engine.approvals.collect { approvals -> _state.update { it.copy(pendingApprovals = approvals) } }
+        }
+        viewModelScope.launch {
+            engine.notifications.collect { message -> handleNotification(message) }
+        }
+        bootstrapAndCheck()
+    }
+
+    private fun handleNotification(message: JsonObject) {
+        when (message.string("method")) {
+            "account/login/completed" -> {
+                val params = message["params"] as? JsonObject ?: return
+                val loginId = params.string("loginId")
+                if (loginId != null && pendingLoginId != null && loginId != pendingLoginId) return
+                val success = params["success"]?.toString() == "true"
+                if (success) {
+                    pendingLoginId = null
+                    _state.update {
+                        it.copy(
+                            loginPending = false,
+                            loginHint = "登录成功，正在刷新账号…",
+                            loginUrl = null,
+                            deviceCode = null,
+                        )
+                    }
+                    refreshAccount()
+                    refreshModels()
+                    refreshThreads()
+                } else {
+                    val error = params.string("error") ?: "未知错误"
+                    _state.update {
+                        it.copy(loginPending = false, loginHint = "登录失败：$error")
+                    }
+                }
+            }
+
+            "account/updated" -> {
+                if (!_state.value.loggedIn && _state.value.engineReady) {
+                    refreshAccount()
+                }
+            }
+        }
+    }
+
+    // ---- environment / engine -------------------------------------------------------------
+
+    fun recheck() {
+        bootstrapAndCheck()
+    }
+
+    private fun bootstrapAndCheck() {
+        if (_state.value.busy) return
+        val app = getApplication<Application>()
+        val paths = RuntimePaths.from(app)
+        viewModelScope.launch {
+            _state.update {
+                it.copy(
+                    busy = true,
+                    bootStage = BootStage.Extracting,
+                    bootSteps = emptyList(),
+                    bootError = null,
+                    smokeOutput = null,
+                    smokePassed = false,
+                    engineBusy = false,
+                )
+            }
+            val prepared = RuntimeBootstrap(app, paths).prepare { step ->
+                _state.update { it.copy(bootSteps = it.bootSteps + step) }
+            }
+            val failure = prepared.exceptionOrNull()
+            if (failure != null) {
+                _state.update {
+                    it.copy(
+                        busy = false,
+                        bootStage = BootStage.Failed,
+                        bootError = "环境准备失败：${failure.message ?: failure}",
+                    )
+                }
+                return@launch
+            }
+
+            _state.update { it.copy(bootStage = BootStage.CheckingPr10Root) }
+            val spec = ProotCommand.shell(
+                paths.toProotPaths(),
+                "echo PROOT_OK; id -u; uname -m; test -x ${ProotCommand.CODEX_BIN} && echo CODEX_BIN_OK",
+            )
+            val result = ProcessRunner().run(spec.argv, spec.env, timeoutMs = 120_000)
+            val passed = result.exitCode == 0 &&
+                result.stdout.contains("PROOT_OK") &&
+                result.stdout.contains("CODEX_BIN_OK")
+            val output = buildString {
+                appendLine("exit=${result.exitCode}")
+                appendLine("--- stdout ---")
+                append(result.stdout)
+                if (result.stderr.isNotBlank()) {
+                    appendLine("--- stderr ---")
+                    append(result.stderr)
+                }
+            }
+            _state.update {
+                it.copy(
+                    busy = false,
+                    smokeOutput = output,
+                    smokePassed = passed,
+                    bootError = if (passed) null else "PRoot 自检未通过",
+                    bootStage = if (passed) BootStage.Checking else BootStage.Failed,
+                )
+            }
+            if (passed) {
+                startEngine()
+            }
+        }
+    }
+
+    fun startEngine() {
+        if (_state.value.engineBusy || _state.value.engineReady) return
+        val app = getApplication<Application>()
+        val paths = RuntimePaths.from(app)
+        viewModelScope.launch {
+            _state.update {
+                it.copy(engineBusy = true, loginHint = null, turnError = null, bootSteps = emptyList())
+            }
+            // Always run prepare: when already bootstrapped its fast path refreshes
+            // resolv.conf for the current network and ensures the CA bundle.
+            val prepared = RuntimeBootstrap(app, paths).prepare { step ->
+                _state.update { it.copy(bootSteps = it.bootSteps + step) }
+            }
+            if (prepared.isFailure) {
+                val message = prepared.exceptionOrNull()?.message ?: "未知错误"
+                _state.update {
+                    it.copy(
+                        engineBusy = false,
+                        bootStage = BootStage.Failed,
+                        bootError = "环境准备失败：$message",
+                    )
+                }
+                return@launch
+            }
+            val proxyUrl = SystemProxy.detect(app)
+            _state.update {
+                it.copy(systemProxyEnabled = proxyUrl != null, bootStage = BootStage.EngineStarting)
+            }
+            val startedAt = System.currentTimeMillis()
+            val result = engine.start(proxyUrl)
+            val elapsed = System.currentTimeMillis() - startedAt
+            if (result.isSuccess) {
+                _state.update {
+                    it.copy(
+                        engineBusy = false,
+                        bootStage = BootStage.Ready,
+                        loginHint = "引擎就绪，用时 $elapsed ms",
+                    )
+                }
+                refreshAccount()
+                refreshModels()
+                refreshThreads()
+            } else {
+                val message = result.exceptionOrNull()?.message ?: "未知错误"
+                _state.update {
+                    it.copy(
+                        engineBusy = false,
+                        bootStage = BootStage.Failed,
+                        bootError = "引擎启动失败：$message",
+                        loginHint = "引擎启动失败：$message",
+                    )
+                }
+            }
+        }
+    }
+
+    fun stopEngine() {
+        engine.stop()
+        pendingLoginId = null
+        _state.update {
+            it.copy(
+                engineBusy = false,
+                loginPending = false,
+                loginUrl = null,
+                deviceCode = null,
+                turnRunning = false,
+                modelsSummary = null,
+            )
+        }
+    }
+
+    fun clearAndRetry() {
+        if (_state.value.busy) return
+        engine.stop()
+        val paths = RuntimePaths.from(getApplication())
+        viewModelScope.launch {
+            _state.value = AppUiState(busy = true, bootSteps = listOf("清除运行环境"))
+            withContext(Dispatchers.IO) {
+                deleteRecursively(paths.runtimeDir)
+            }
+            _state.value = AppUiState()
+            bootstrapAndCheck()
+        }
+    }
+
+    // ---- account / login ------------------------------------------------------------------
+
+    fun refreshAccount() {
+        if (engine.state.value !is CodexEngine.State.Ready) return
+        viewModelScope.launch {
+            val account = runCatching { engine.account() }.getOrNull()
+            val loggedIn = account != null
+            _state.update { it.copy(accountLabel = describeAccount(account), loggedIn = loggedIn) }
+            if (loggedIn && navigator.current == Screen.Onboarding) {
+                navigator.reset(Screen.Threads)
+                syncNavigation()
+                refreshThreads()
+            }
+        }
+    }
+
+    fun refreshModels() {
+        if (engine.state.value !is CodexEngine.State.Ready) return
+        viewModelScope.launch {
+            val models = runCatching { engine.listModels() }.getOrNull().orEmpty().filter { !it.hidden }
+            val default = models.firstOrNull { it.isDefault } ?: models.firstOrNull()
+            _state.update { current ->
+                val keepSaved = current.selectedModel?.takeIf { id -> models.any { it.model == id || it.id == id } }
+                val selected = keepSaved ?: default?.model
+                val selectedInfo = models.firstOrNull { it.model == selected || it.id == selected }
+                val savedEffort = current.selectedEffort
+                val effort = when {
+                    selectedInfo == null -> savedEffort
+                    savedEffort != null && (selectedInfo.supportedReasoningEfforts.isEmpty() || savedEffort in selectedInfo.supportedReasoningEfforts) -> savedEffort
+                    selectedInfo.defaultReasoningEffort.isNotBlank() -> selectedInfo.defaultReasoningEffort
+                    else -> null
+                }
+                current.copy(
+                    models = models,
+                    modelsSummary = when {
+                        default == null -> "未获取到可用模型"
+                        else -> "${default.displayName}（${default.model}），可用 ${models.size} 个"
+                    },
+                    selectedModel = selected,
+                    selectedEffort = effort,
+                )
+            }
+        }
+    }
+
+    fun loginWithBrowser() {
+        if (!_state.value.engineReady) return
+        viewModelScope.launch {
+            _state.update {
+                it.copy(
+                    loginPending = true,
+                    loginHint = "正在创建浏览器登录…",
+                    loginUrl = null,
+                    deviceCode = null,
+                    turnError = null,
+                )
+            }
+            runCatching { engine.beginBrowserLogin() }
+                .onSuccess { login ->
+                    pendingLoginId = login.loginId
+                    _state.update {
+                        it.copy(
+                            loginUrl = login.authUrl,
+                            loginHint = "已打开浏览器，请在手机上完成 ChatGPT 登录",
+                        )
+                    }
+                    openUrl(login.authUrl, "无法打开浏览器")
+                }
+                .onFailure { failure ->
+                    _state.update {
+                        it.copy(
+                            loginPending = false,
+                            loginHint = "创建浏览器登录失败：${failure.message ?: failure}",
+                        )
+                    }
+                }
+        }
+    }
+
+    fun loginWithDeviceCode() {
+        if (!_state.value.engineReady) return
+        viewModelScope.launch {
+            _state.update {
+                it.copy(
+                    loginPending = true,
+                    loginHint = "正在获取设备码…",
+                    loginUrl = null,
+                    deviceCode = null,
+                    turnError = null,
+                )
+            }
+            runCatching { engine.beginDeviceLogin() }
+                .onSuccess { login ->
+                    pendingLoginId = login.loginId
+                    _state.update {
+                        it.copy(
+                            deviceCode = DeviceCodeInfo(login.verificationUrl, login.userCode),
+                            loginHint = "请在浏览器中输入验证码完成登录",
+                        )
+                    }
+                    openUrl(login.verificationUrl, "无法打开设备码页面")
+                }
+                .onFailure { failure ->
+                    _state.update {
+                        it.copy(
+                            loginPending = false,
+                            loginHint = "获取设备码失败：${failure.message ?: failure}",
+                        )
+                    }
+                }
+        }
+    }
+
+    fun reopenLoginUrl() {
+        val url = _state.value.loginUrl ?: _state.value.deviceCode?.verificationUrl ?: return
+        openUrl(url, "无法打开浏览器")
+    }
+
+    fun logout() {
+        viewModelScope.launch {
+            runCatching { engine.logout() }
+            pendingLoginId = null
+            threadsRequestId.incrementAndGet()
+            _state.update {
+                it.copy(
+                    accountLabel = "未登录",
+                    loggedIn = false,
+                    loginPending = false,
+                    loginHint = null,
+                    loginUrl = null,
+                    deviceCode = null,
+                    threads = emptyList(),
+                    threadsLoading = false,
+                    threadsError = null,
+                    threadView = null,
+                    threadLoading = false,
+                    threadError = null,
+                    pendingApprovals = emptyList(),
+                    sending = false,
+                )
+            }
+            navigator.reset(Screen.Onboarding)
+            syncNavigation()
+        }
+    }
+
+    // ---- threads --------------------------------------------------------------------------
+
+    fun refreshThreads() {
+        if (engine.state.value !is CodexEngine.State.Ready) return
+        val requestId = threadsRequestId.incrementAndGet()
+        viewModelScope.launch {
+            _state.update { it.copy(threadsLoading = true, threadsError = null) }
+            val search = _state.value.search.trim().takeIf { it.isNotEmpty() }
+            val result = runCatching { engine.listThreads(limit = 30, searchTerm = search) }
+            if (requestId != threadsRequestId.get()) return@launch
+            result
+                .onSuccess { page ->
+                    _state.update { it.copy(threadsLoading = false, threads = page.threads, threadsError = null) }
+                }
+                .onFailure { failure ->
+                    _state.update {
+                        it.copy(threadsLoading = false, threadsError = failure.message ?: failure.toString())
+                    }
+                }
+        }
+    }
+
+    fun updateSearch(text: String) {
+        _state.update { it.copy(search = text) }
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch {
+            delay(300)
+            refreshThreads()
+        }
+    }
+
+    fun renameThread(threadId: String, name: String) {
+        viewModelScope.launch {
+            runCatching { engine.renameThread(threadId, name) }
+                .onSuccess { refreshThreads() }
+                .onFailure { failure ->
+                    _state.update { it.copy(threadsError = "重命名失败：${failure.message ?: failure}") }
+                }
+        }
+    }
+
+    fun archiveThread(threadId: String) {
+        viewModelScope.launch {
+            runCatching { engine.archiveThread(threadId) }
+                .onSuccess {
+                    if (currentSessionThreadId() == threadId) navigateToThreads() else refreshThreads()
+                }
+                .onFailure { failure ->
+                    _state.update { it.copy(threadsError = "归档失败：${failure.message ?: failure}") }
+                }
+        }
+    }
+
+    fun deleteThread(threadId: String) {
+        viewModelScope.launch {
+            runCatching { engine.deleteThread(threadId) }
+                .onSuccess {
+                    if (currentSessionThreadId() == threadId) {
+                        _state.update { it.copy(threadView = null) }
+                        navigateToThreads()
+                    } else {
+                        refreshThreads()
+                    }
+                }
+                .onFailure { failure ->
+                    _state.update { it.copy(threadsError = "删除失败：${failure.message ?: failure}") }
+                }
+        }
+    }
+
+    // ---- navigation -----------------------------------------------------------------------
+
+    fun newThread() {
+        openThread(null)
+    }
+
+    fun openThread(threadId: String?) {
+        navigator.push(Screen.Session(threadId))
+        syncNavigation()
+        if (threadId == null) {
+            _state.update { it.copy(threadView = null, threadError = null, threadLoading = false) }
+        } else {
+            loadThread(threadId)
+        }
+    }
+
+    fun reloadCurrentThread() {
+        val threadId = currentSessionThreadId() ?: return
+        loadThread(threadId)
+    }
+
+    private fun loadThread(threadId: String) {
+        viewModelScope.launch {
+            _state.update { it.copy(threadLoading = true, threadError = null, threadView = null) }
+            val result = runCatching {
+                val model = _state.value.selectedModel
+                val effort = _state.value.selectedEffort
+                engine.resumeThread(threadId, model, effort)
+                val thread = engine.readThread(threadId, includeTurns = true)
+                ThreadEventReducer.seedFromThread(thread)
+            }
+            result
+                .onSuccess { view ->
+                    _state.update { current ->
+                        if (currentSessionThreadId() == threadId) {
+                            current.copy(threadLoading = false, threadView = view, threadError = null)
+                        } else {
+                            current
+                        }
+                    }
+                }
+                .onFailure { failure ->
+                    _state.update { current ->
+                        if (currentSessionThreadId() == threadId) {
+                            current.copy(
+                                threadLoading = false,
+                                threadError = failure.message ?: failure.toString(),
+                            )
+                        } else {
+                            current
+                        }
+                    }
+                }
+        }
+    }
+
+    fun openSettings() {
+        navigator.push(Screen.Settings)
+        syncNavigation()
+    }
+
+    fun back(): Boolean {
+        val popped = navigator.pop()
+        if (!popped) return false
+        syncNavigation()
+        when (navigator.current) {
+            Screen.Threads -> refreshThreads()
+            else -> Unit
+        }
+        return true
+    }
+
+    private fun navigateToThreads() {
+        navigator.reset(Screen.Threads)
+        syncNavigation()
+        refreshThreads()
+    }
+
+    private fun currentSessionThreadId(): String? = (_state.value.screen as? Screen.Session)?.threadId
+
+    private fun syncNavigation() {
+        _state.update { it.copy(screen = navigator.current) }
+    }
+
+    // ---- diagnostics smoke test -----------------------------------------------------------
+
+    fun sendTestMessage() {
+        if (_state.value.turnRunning || !_state.value.engineReady) return
+        viewModelScope.launch {
+            _state.update {
+                it.copy(
+                    turnRunning = true,
+                    streamingText = "",
+                    turnResult = null,
+                    turnError = null,
+                )
+            }
+            val result = engine.sendTestTurn(TEST_PROMPT) { accumulated ->
+                _state.update { it.copy(streamingText = accumulated) }
+            }
+            result
+                .onSuccess { reply ->
+                    _state.update {
+                        it.copy(turnRunning = false, streamingText = reply, turnResult = reply)
+                    }
+                }
+                .onFailure { failure ->
+                    _state.update {
+                        it.copy(turnRunning = false, turnError = failure.message ?: failure.toString())
+                    }
+                }
+        }
+    }
+
+    private fun describeEngineState(engineState: CodexEngine.State): String = when (engineState) {
+        is CodexEngine.State.Stopped -> "未启动"
+        is CodexEngine.State.Starting -> "正在启动…"
+        is CodexEngine.State.Ready -> "就绪"
+        is CodexEngine.State.Failed -> "失败：${engineState.message}"
+    }
+
+    private fun describeAccount(account: JsonObject?): String {
+        if (account == null) return "未登录"
+        val type = account.string("type") ?: "未知"
+        return when (type) {
+            "chatgpt" -> buildString {
+                append("ChatGPT")
+                account.string("planType")?.let { append(" · $it") }
+                account.string("workspaceName")?.takeIf { it.isNotBlank() }?.let { append(" · $it") }
+            }
+
+            "apiKey" -> "API Key"
+            else -> type
+        }
+    }
+
+    private fun openUrl(url: String, failurePrefix: String) {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { getApplication<Application>().startActivity(intent) }.onFailure { failure ->
+            _state.update { it.copy(loginHint = "$failurePrefix：${failure.message ?: failure}") }
+        }
+    }
+
+    override fun onCleared() {
+        engine.stop()
+        super.onCleared()
+    }
+
+    private fun deleteRecursively(file: File) {
+        if (!file.exists()) return
+        file.walkBottomUp().forEach { entry -> runCatching { entry.delete() } }
+    }
+
+    companion object {
+        const val TEST_PROMPT = "请只回复：CODEX_ANDROID_OK"
+        const val PREFS_NAME = "codex_settings"
+        const val KEY_MODEL = "selected_model"
+        const val KEY_EFFORT = "selected_effort"
+    }
+}
