@@ -219,4 +219,11 @@
     <string name="settings_section_app">应用</string>
     <string name="settings_account_value_logged_in">已登录</string>
     <string name="settings_account_value_logged_out">未登录</string>
+    <string name="chatgpt_tab_chat">聊天</string>
+    <string name="chatgpt_tab_work">工作</string>
+    <string name="chatgpt_temp_chat">临时聊天</string>
+    <string name="chatgpt_panel">右侧面板</string>
+    <string name="chatgpt_thinking">正在思考…</string>
+    <string name="sidebar_section_pinned">置顶</string>
+    <string name="work_bar_files">文件</string>
 </resources>

@@ -6,6 +6,11 @@ import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.kkkzheli.codexandroid.chatgpt.ChatGptApiException
+import com.kkkzheli.codexandroid.chatgpt.ChatGptAuth
+import com.kkkzheli.codexandroid.chatgpt.ChatGptClient
+import com.kkkzheli.codexandroid.chatgpt.ChatGptMessage
+import com.kkkzheli.codexandroid.chatgpt.ChatGptStreamEvent
 import com.kkkzheli.codexandroid.protocol.RunMode
 import com.kkkzheli.codexandroid.protocol.ThreadEventReducer
 import com.kkkzheli.codexandroid.protocol.ThreadView
@@ -22,7 +27,11 @@ import com.kkkzheli.codexandroid.runtime.SystemProxy
 import com.kkkzheli.codexandroid.ui.AppNavigator
 import com.kkkzheli.codexandroid.ui.Screen
 import java.io.File
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.URI
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -45,6 +54,15 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
     private val threadsRequestId = AtomicInteger(0)
     private var pendingLoginId: String? = null
     private var searchJob: Job? = null
+    private val chatGptAuth = ChatGptAuth(File(RuntimePaths.from(application).rootfs, "root/.codex/auth.json"))
+    private val chatGptClient = ChatGptClient(
+        credentials = { chatGptAuth.read() },
+        proxy = { systemProxy() },
+    )
+    private var chatGptStreamJob: Job? = null
+    private var chatGptListJob: Job? = null
+    private var chatGptDetailJob: Job? = null
+    private val chatGptStreamGen = AtomicInteger(0)
 
     init {
         viewModelScope.launch {
@@ -81,6 +99,11 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                 )
             }
         }
+        val savedMode = AppMode.fromStored(prefs.getString(KEY_APP_MODE, null))
+        val savedChatGptModel = prefs.getString(KEY_CHATGPT_MODEL, null) ?: "auto"
+        if (savedMode != AppMode.CODEX || savedChatGptModel != "auto") {
+            _state.update { it.copy(appMode = savedMode, chatGptModel = savedChatGptModel) }
+        }
         bootstrapAndCheck()
     }
 
@@ -104,6 +127,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                     refreshAccount()
                     refreshModels()
                     refreshThreads()
+                    if (_state.value.appMode == AppMode.CHATGPT) refreshChatGpt()
                 } else {
                     val error = params.string("error") ?: "未知错误"
                     _state.update {
@@ -310,6 +334,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                 navigator.reset(Screen.Session(null))
                 syncNavigation()
                 refreshThreads()
+                if (_state.value.appMode == AppMode.CHATGPT) refreshChatGpt()
             }
         }
     }
@@ -417,6 +442,10 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun logout() {
+        chatGptStreamGen.incrementAndGet()
+        chatGptStreamJob?.cancel()
+        chatGptListJob?.cancel()
+        chatGptDetailJob?.cancel()
         viewModelScope.launch {
             runCatching { engine.logout() }
             pendingLoginId = null
@@ -437,6 +466,20 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                     threadError = null,
                     pendingApprovals = emptyList(),
                     sending = false,
+                    chatGptTab = ChatGptTab.CHAT,
+                    chatGptModels = emptyList(),
+                    chatGptConversations = emptyList(),
+                    chatGptListLoading = false,
+                    chatGptListError = null,
+                    chatGptSelectedId = null,
+                    chatGptTitle = null,
+                    chatGptMessages = emptyList(),
+                    chatGptStreamingText = "",
+                    chatGptLoading = false,
+                    chatGptSending = false,
+                    chatGptError = null,
+                    chatGptInput = "",
+                    chatGptParentId = null,
                 )
             }
             navigator.reset(Screen.Onboarding)
@@ -794,6 +837,258 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { engine.rejectApproval(requestId, reason) }
     }
 
+    // ---- ChatGPT mode (chatgpt.com web backend, same OAuth login as Codex) ------------------
+
+    private fun systemProxy(): Proxy? {
+        val url = SystemProxy.detect(getApplication()) ?: return null
+        return runCatching {
+            val uri = URI(url)
+            Proxy(Proxy.Type.HTTP, InetSocketAddress(uri.host, uri.port))
+        }.getOrNull()
+    }
+
+    fun setAppMode(mode: AppMode) {
+        if (_state.value.appMode == mode) return
+        prefs.edit().putString(KEY_APP_MODE, mode.stored).apply()
+        _state.update { it.copy(appMode = mode) }
+        if (mode == AppMode.CHATGPT) refreshChatGpt() else refreshThreads()
+    }
+
+    fun setChatGptTab(tab: ChatGptTab) {
+        _state.update { it.copy(chatGptTab = tab) }
+    }
+
+    fun updateChatGptInput(text: String) {
+        _state.update { it.copy(chatGptInput = text) }
+    }
+
+    fun dismissChatGptError() {
+        _state.update { it.copy(chatGptError = null) }
+    }
+
+    fun refreshChatGpt() {
+        chatGptListJob?.cancel()
+        chatGptListJob = viewModelScope.launch {
+            _state.update { it.copy(chatGptListLoading = true, chatGptListError = null) }
+            val listResult = runCatching { chatGptClient.listConversations() }
+            listResult
+                .onSuccess { list ->
+                    _state.update { it.copy(chatGptListLoading = false, chatGptConversations = list, chatGptListError = null) }
+                }
+                .onFailure { failure ->
+                    if (failure is CancellationException) throw failure
+                    _state.update {
+                        it.copy(chatGptListLoading = false, chatGptListError = failure.message ?: failure.toString())
+                    }
+                }
+            if (listResult.isSuccess && _state.value.chatGptModels.isEmpty()) {
+                runCatching { chatGptClient.getModels() }
+                    .onSuccess { models ->
+                        if (models.isNotEmpty()) {
+                            _state.update { current ->
+                                val selected = current.chatGptModel.takeIf { slug -> models.any { it.slug == slug } }
+                                    ?: models.first().slug
+                                current.copy(chatGptModels = models, chatGptModel = selected)
+                            }
+                        }
+                    }
+            }
+        }
+    }
+
+    fun selectChatGptModel(slug: String) {
+        _state.update { it.copy(chatGptModel = slug) }
+        prefs.edit().putString(KEY_CHATGPT_MODEL, slug).apply()
+    }
+
+    fun newChatGpt() {
+        chatGptStreamGen.incrementAndGet()
+        chatGptStreamJob?.cancel()
+        chatGptDetailJob?.cancel()
+        _state.update {
+            it.copy(
+                chatGptSelectedId = null,
+                chatGptTitle = null,
+                chatGptMessages = emptyList(),
+                chatGptStreamingText = "",
+                chatGptLoading = false,
+                chatGptSending = false,
+                chatGptError = null,
+                chatGptParentId = null,
+            )
+        }
+    }
+
+    fun openChatGpt(id: String) {
+        if (_state.value.chatGptSelectedId == id && !_state.value.chatGptLoading) return
+        chatGptStreamGen.incrementAndGet()
+        chatGptStreamJob?.cancel()
+        chatGptDetailJob?.cancel()
+        _state.update {
+            it.copy(
+                chatGptSelectedId = id,
+                chatGptTitle = null,
+                chatGptMessages = emptyList(),
+                chatGptStreamingText = "",
+                chatGptLoading = true,
+                chatGptSending = false,
+                chatGptError = null,
+                chatGptParentId = null,
+            )
+        }
+        chatGptDetailJob = viewModelScope.launch {
+            runCatching { chatGptClient.getConversation(id) }
+                .onSuccess { detail ->
+                    if (_state.value.chatGptSelectedId == id) {
+                        _state.update {
+                            it.copy(
+                                chatGptLoading = false,
+                                chatGptTitle = detail.title.ifBlank { null },
+                                chatGptMessages = detail.messages,
+                                chatGptParentId = detail.lastNodeId,
+                                chatGptError = null,
+                            )
+                        }
+                    }
+                }
+                .onFailure { failure ->
+                    if (failure is CancellationException) throw failure
+                    if (_state.value.chatGptSelectedId == id) {
+                        _state.update { it.copy(chatGptLoading = false, chatGptError = failure.message ?: failure.toString()) }
+                    }
+                }
+        }
+    }
+
+    fun sendChatGpt() {
+        val current = _state.value
+        val prompt = current.chatGptInput.trim()
+        if (prompt.isEmpty() || current.chatGptSending) return
+        val existingId = current.chatGptSelectedId
+        val parentId = if (existingId != null) current.chatGptParentId else null
+        val model = current.chatGptModel
+        chatGptStreamJob?.cancel()
+        val gen = chatGptStreamGen.incrementAndGet()
+        _state.update {
+            it.copy(
+                chatGptInput = "",
+                chatGptError = null,
+                chatGptSending = true,
+                chatGptStreamingText = "",
+                chatGptMessages = it.chatGptMessages + ChatGptMessage("user", prompt),
+            )
+        }
+        chatGptStreamJob = viewModelScope.launch {
+            var conversationId = existingId
+            var messageId = parentId
+            var assistantText = ""
+            try {
+                chatGptClient.streamConversation(existingId, parentId, prompt, model).collect { event ->
+                    if (chatGptStreamGen.get() != gen) return@collect
+                    when (event) {
+                        is ChatGptStreamEvent.MessageDelta -> {
+                            conversationId = event.conversationId ?: conversationId
+                            messageId = event.messageId ?: messageId
+                            assistantText = event.text
+                            _state.update {
+                                it.copy(
+                                    chatGptSelectedId = conversationId ?: it.chatGptSelectedId,
+                                    chatGptStreamingText = assistantText,
+                                    chatGptParentId = messageId,
+                                )
+                            }
+                        }
+
+                        is ChatGptStreamEvent.Error -> throw ChatGptApiException(500, null, event.message)
+                        ChatGptStreamEvent.Done, ChatGptStreamEvent.Ignore -> Unit
+                    }
+                }
+                if (chatGptStreamGen.get() != gen) return@launch
+                _state.update { state ->
+                    val messages = if (assistantText.isNotBlank()) {
+                        state.chatGptMessages + ChatGptMessage("assistant", assistantText)
+                    } else {
+                        state.chatGptMessages
+                    }
+                    state.copy(
+                        chatGptSelectedId = conversationId ?: state.chatGptSelectedId,
+                        chatGptMessages = messages,
+                        chatGptStreamingText = "",
+                        chatGptSending = false,
+                        chatGptParentId = messageId,
+                        chatGptError = null,
+                    )
+                }
+                refreshChatGpt()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (chatGptStreamGen.get() != gen) return@launch
+                _state.update {
+                    it.copy(
+                        chatGptSending = false,
+                        chatGptStreamingText = "",
+                        chatGptError = "发送失败：${failure.message ?: failure}",
+                    )
+                }
+            }
+        }
+    }
+
+    fun stopChatGpt() {
+        val streaming = _state.value.chatGptStreamingText
+        chatGptStreamGen.incrementAndGet()
+        chatGptStreamJob?.cancel()
+        chatGptStreamJob = null
+        _state.update { state ->
+            val messages = if (streaming.isNotBlank() && state.chatGptSending) {
+                state.chatGptMessages + ChatGptMessage("assistant", streaming)
+            } else {
+                state.chatGptMessages
+            }
+            state.copy(chatGptSending = false, chatGptStreamingText = "", chatGptMessages = messages)
+        }
+    }
+
+    fun renameChatGpt(id: String, title: String) {
+        val trimmed = title.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            runCatching { chatGptClient.renameConversation(id, trimmed) }
+                .onSuccess {
+                    _state.update { current ->
+                        current.copy(
+                            chatGptConversations = current.chatGptConversations.map {
+                                if (it.id == id) it.copy(title = trimmed) else it
+                            },
+                            chatGptTitle = if (current.chatGptSelectedId == id) trimmed else current.chatGptTitle,
+                            chatGptError = null,
+                        )
+                    }
+                }
+                .onFailure { failure ->
+                    if (failure is CancellationException) throw failure
+                    _state.update { it.copy(chatGptError = "重命名失败：${failure.message ?: failure}") }
+                }
+        }
+    }
+
+    fun deleteChatGpt(id: String) {
+        viewModelScope.launch {
+            runCatching { chatGptClient.deleteConversation(id) }
+                .onSuccess {
+                    _state.update { current ->
+                        current.copy(chatGptConversations = current.chatGptConversations.filterNot { it.id == id })
+                    }
+                    if (_state.value.chatGptSelectedId == id) newChatGpt()
+                }
+                .onFailure { failure ->
+                    if (failure is CancellationException) throw failure
+                    _state.update { it.copy(chatGptListError = "删除失败：${failure.message ?: failure}") }
+                }
+        }
+    }
+
     // ---- diagnostics smoke test -----------------------------------------------------------
 
     fun sendTestMessage() {
@@ -869,5 +1164,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         const val KEY_MODEL = "selected_model"
         const val KEY_EFFORT = "selected_effort"
         const val KEY_RUN_MODE = "run_mode"
+        const val KEY_APP_MODE = "app_mode"
+        const val KEY_CHATGPT_MODEL = "chatgpt_model"
     }
 }

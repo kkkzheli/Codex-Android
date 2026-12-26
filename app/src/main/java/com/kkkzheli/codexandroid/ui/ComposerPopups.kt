@@ -17,9 +17,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.Brush
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Draw
+import androidx.compose.material.icons.outlined.EmojiEmotions
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Lightbulb
+import androidx.compose.material.icons.outlined.Mail
+import androidx.compose.material.icons.outlined.Paid
+import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.TrackChanges
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -303,6 +311,41 @@ fun AddMenuPopup(onItemClick: (String) -> Unit) {
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+            }
+        }
+    }
+}
+
+/** Desktop ChatGPT "工作" tab plus menu (flat list: 文件和文件夹, 在项目中工作, 绘图, plugins, 目标, 计划模式). */
+@Composable
+fun WorkAddMenuPopup(onItemClick: (String) -> Unit) {
+    val icons = mapOf(
+        "文件和文件夹" to Icons.Outlined.AttachFile,
+        "在项目中工作" to Icons.Outlined.Folder,
+        "绘图" to Icons.Outlined.Draw,
+        "Finances" to Icons.Outlined.Paid,
+        "Canva" to Icons.Outlined.Brush,
+        "Browser Use" to Icons.Outlined.Public,
+        "Google Calendar" to Icons.Outlined.CalendarMonth,
+        "Outlook Email" to Icons.Outlined.Mail,
+        "Hugging Face" to Icons.Outlined.EmojiEmotions,
+        "目标" to Icons.Outlined.TrackChanges,
+        "计划模式" to Icons.Outlined.Lightbulb,
+    )
+    CodexMenuCard(width = 340.dp) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 380.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 6.dp),
+        ) {
+            workAddMenuItems().forEach { (label, subtitle) ->
+                AddMenuRow(
+                    icon = icons[label] ?: Icons.Outlined.Add,
+                    label = label,
+                    description = subtitle.ifBlank { null },
+                ) { onItemClick(label) }
             }
         }
     }

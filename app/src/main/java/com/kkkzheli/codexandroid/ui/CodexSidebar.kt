@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.AlternateEmail
 import androidx.compose.material.icons.outlined.Apps
@@ -74,7 +75,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import com.kkkzheli.codexandroid.R
+import com.kkkzheli.codexandroid.app.AppMode
 import com.kkkzheli.codexandroid.app.AppUiState
+import com.kkkzheli.codexandroid.chatgpt.ChatGptConversation
 import com.kkkzheli.codexandroid.protocol.ThreadSummary
 import com.kkkzheli.codexandroid.ui.theme.CodexColors
 
@@ -91,6 +94,11 @@ fun CodexSidebar(
     onDelete: (String) -> Unit,
     onOpenSettings: () -> Unit,
     onLogout: () -> Unit,
+    onSelectMode: (AppMode) -> Unit,
+    onNewChatGpt: () -> Unit,
+    onOpenChatGpt: (String) -> Unit,
+    onRenameChatGpt: (String, String) -> Unit,
+    onDeleteChatGpt: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -101,10 +109,17 @@ fun CodexSidebar(
     }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var accountMenuOpen by remember { mutableStateOf(false) }
+    var modeMenuOpen by remember { mutableStateOf(false) }
     var showLogout by remember { mutableStateOf(false) }
+    var recentExpanded by remember { mutableStateOf(false) }
     val collapsedGroups = remember { mutableStateMapOf<String, Boolean>() }
     val expandedGroups = remember { mutableStateMapOf<String, Boolean>() }
-    var recentExpanded by remember { mutableStateOf(false) }
+    val mode = state.appMode
+    val newChatActive = if (mode == AppMode.CHATGPT) {
+        activeThreadId == null && state.chatGptSelectedId == null
+    } else {
+        activeThreadId == null
+    }
 
     Column(
         modifier = modifier
@@ -114,6 +129,14 @@ fun CodexSidebar(
             .navigationBarsPadding(),
     ) {
         SidebarHeader(
+            mode = mode,
+            modeMenuOpen = modeMenuOpen,
+            onModeClick = { modeMenuOpen = !modeMenuOpen },
+            onDismissModeMenu = { modeMenuOpen = false },
+            onSelectMode = { selected ->
+                modeMenuOpen = false
+                onSelectMode(selected)
+            },
             onBell = { comingSoon(context.getString(R.string.sidebar_notifications)) },
             onToggleSearch = {
                 searchOpen = !searchOpen
@@ -167,37 +190,91 @@ fun CodexSidebar(
                     }
                 }
             } else {
-                item(key = "nav-new") {
-                    NavItem(
-                        icon = Icons.Outlined.Edit,
-                        label = stringResource(R.string.sidebar_nav_new_chat),
-                        active = activeThreadId == null,
-                        onClick = onNewThread,
-                    )
-                }
-                item(key = "nav-library") {
-                    NavItem(Icons.Outlined.LibraryBooks, stringResource(R.string.sidebar_nav_library)) {
-                        comingSoon(context.getString(R.string.sidebar_nav_library))
+                items(sidebarNavFor(mode), key = { "nav-$it" }) { nav ->
+                    when (nav) {
+                        SidebarNav.NEW_CHAT -> NavItem(
+                            icon = Icons.Outlined.Edit,
+                            label = stringResource(R.string.sidebar_nav_new_chat),
+                            active = newChatActive,
+                            onClick = { if (mode == AppMode.CHATGPT) onNewChatGpt() else onNewThread() },
+                        )
+
+                        SidebarNav.LIBRARY -> NavItem(Icons.Outlined.LibraryBooks, stringResource(R.string.sidebar_nav_library)) {
+                            comingSoon(context.getString(R.string.sidebar_nav_library))
+                        }
+
+                        SidebarNav.CODE_REVIEW -> NavItem(Icons.Outlined.Code, stringResource(R.string.sidebar_nav_review)) {
+                            comingSoon(context.getString(R.string.sidebar_nav_review))
+                        }
+
+                        SidebarNav.PLUGINS -> NavItem(Icons.Outlined.AlternateEmail, stringResource(R.string.sidebar_nav_plugins)) {
+                            comingSoon(context.getString(R.string.sidebar_nav_plugins))
+                        }
+
+                        SidebarNav.FINANCE -> NavItem(Icons.Outlined.Paid, stringResource(R.string.sidebar_nav_finance)) {
+                            comingSoon(context.getString(R.string.sidebar_nav_finance))
+                        }
+
+                        SidebarNav.MORE -> NavItem(Icons.Outlined.Apps, stringResource(R.string.sidebar_nav_more)) {
+                            comingSoon(context.getString(R.string.sidebar_nav_more))
+                        }
                     }
                 }
-                item(key = "nav-review") {
-                    NavItem(Icons.Outlined.Code, stringResource(R.string.sidebar_nav_review)) {
-                        comingSoon(context.getString(R.string.sidebar_nav_review))
+
+                if (mode == AppMode.CHATGPT) {
+                    val pinned = state.chatGptConversations.filter { it.pinnedTime != null }
+                    if (pinned.isNotEmpty()) {
+                        item(key = "label-pinned") { SectionLabel(stringResource(R.string.sidebar_section_pinned)) }
+                        items(pinned, key = { "pinned:${it.id}" }) { conversation ->
+                            ChatGptRow(
+                                conversation = conversation,
+                                selected = conversation.id == state.chatGptSelectedId,
+                                onOpen = { onOpenChatGpt(conversation.id) },
+                                onRename = { title -> onRenameChatGpt(conversation.id, title) },
+                                onDelete = { onDeleteChatGpt(conversation.id) },
+                            )
+                        }
                     }
-                }
-                item(key = "nav-plugins") {
-                    NavItem(Icons.Outlined.AlternateEmail, stringResource(R.string.sidebar_nav_plugins)) {
-                        comingSoon(context.getString(R.string.sidebar_nav_plugins))
-                    }
-                }
-                item(key = "nav-finance") {
-                    NavItem(Icons.Outlined.Paid, stringResource(R.string.sidebar_nav_finance)) {
-                        comingSoon(context.getString(R.string.sidebar_nav_finance))
-                    }
-                }
-                item(key = "nav-more") {
-                    NavItem(Icons.Outlined.Apps, stringResource(R.string.sidebar_nav_more)) {
-                        comingSoon(context.getString(R.string.sidebar_nav_more))
+                    item(key = "label-chatgpt-recent") { SectionLabel(stringResource(R.string.sidebar_section_recent)) }
+                    when {
+                        state.chatGptListLoading && state.chatGptConversations.isEmpty() -> item(key = "chatgpt-loading") {
+                            SidebarLoading()
+                        }
+
+                        state.chatGptListError != null && state.chatGptConversations.isEmpty() -> item(key = "chatgpt-error") {
+                            Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+                                Text(
+                                    text = state.chatGptListError,
+                                    fontSize = 13.sp,
+                                    color = CodexColors.Danger,
+                                )
+                                TextButton(onClick = onRefresh) {
+                                    Text(stringResource(R.string.common_retry), color = CodexColors.AccentSoft)
+                                }
+                            }
+                        }
+
+                        else -> {
+                            val chats = state.chatGptConversations.filter { it.pinnedTime == null }
+                            val visibleChats = if (recentExpanded) chats else chats.take(MAX_CHATGPT_RECENT)
+                            items(visibleChats, key = { "chat:${it.id}" }) { conversation ->
+                                ChatGptRow(
+                                    conversation = conversation,
+                                    selected = conversation.id == state.chatGptSelectedId,
+                                    onOpen = { onOpenChatGpt(conversation.id) },
+                                    onRename = { title -> onRenameChatGpt(conversation.id, title) },
+                                    onDelete = { onDeleteChatGpt(conversation.id) },
+                                )
+                            }
+                            if (chats.size > MAX_CHATGPT_RECENT) {
+                                item(key = "more-chats") {
+                                    ShowMoreRow(
+                                        expanded = recentExpanded,
+                                        onClick = { recentExpanded = !recentExpanded },
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -272,35 +349,37 @@ fun CodexSidebar(
                             }
                         }
 
-                        item(key = "label-recent") { SectionLabel(stringResource(R.string.sidebar_section_recent)) }
-                        val recent = state.threads.sortedByDescending { it.updatedAt }
-                        val visibleRecent = if (recentExpanded) recent else recent.take(MAX_RECENT_THREADS)
-                        items(visibleRecent, key = { "recent:${it.id}" }) { thread ->
-                            ThreadRow(
-                                thread = thread,
-                                selected = thread.id == activeThreadId,
-                                onOpen = { onOpenThread(thread.id) },
-                                onRename = { name -> onRename(thread.id, name) },
-                                onArchive = { onArchive(thread.id) },
-                                onDelete = { onDelete(thread.id) },
-                            )
-                        }
-                        if (recent.size > MAX_RECENT_THREADS) {
-                            item(key = "more-recent") {
-                                ShowMoreRow(
-                                    expanded = recentExpanded,
-                                    onClick = { recentExpanded = !recentExpanded },
+                        if (mode == AppMode.CODEX) {
+                            item(key = "label-recent") { SectionLabel(stringResource(R.string.sidebar_section_recent)) }
+                            val recent = state.threads.sortedByDescending { it.updatedAt }
+                            val visibleRecent = if (recentExpanded) recent else recent.take(MAX_RECENT_THREADS)
+                            items(visibleRecent, key = { "recent:${it.id}" }) { thread ->
+                                ThreadRow(
+                                    thread = thread,
+                                    selected = thread.id == activeThreadId,
+                                    onOpen = { onOpenThread(thread.id) },
+                                    onRename = { name -> onRename(thread.id, name) },
+                                    onArchive = { onArchive(thread.id) },
+                                    onDelete = { onDelete(thread.id) },
                                 )
                             }
-                        }
-                        state.threadsError?.let { error ->
-                            item(key = "threads-error-inline") {
-                                Text(
-                                    text = error,
-                                    fontSize = 12.sp,
-                                    color = CodexColors.Danger,
-                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
-                                )
+                            if (recent.size > MAX_RECENT_THREADS) {
+                                item(key = "more-recent") {
+                                    ShowMoreRow(
+                                        expanded = recentExpanded,
+                                        onClick = { recentExpanded = !recentExpanded },
+                                    )
+                                }
+                            }
+                            state.threadsError?.let { error ->
+                                item(key = "threads-error-inline") {
+                                    Text(
+                                        text = error,
+                                        fontSize = 12.sp,
+                                        color = CodexColors.Danger,
+                                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                                    )
+                                }
                             }
                         }
                     }
@@ -417,29 +496,73 @@ fun CodexSidebar(
 
 private const val MAX_GROUP_THREADS = 5
 private const val MAX_RECENT_THREADS = 8
+private const val MAX_CHATGPT_RECENT = 8
 
 @Composable
-private fun SidebarHeader(onBell: () -> Unit, onToggleSearch: () -> Unit) {
+private fun SidebarHeader(
+    mode: AppMode,
+    modeMenuOpen: Boolean,
+    onModeClick: () -> Unit,
+    onDismissModeMenu: () -> Unit,
+    onSelectMode: (AppMode) -> Unit,
+    onBell: () -> Unit,
+    onToggleSearch: () -> Unit,
+) {
+    val headerMarginPx = with(LocalDensity.current) { 8.dp.roundToPx() }
+    val headerGapPx = with(LocalDensity.current) { 6.dp.roundToPx() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = stringResource(R.string.app_name),
-            fontSize = 22.sp,
-            fontWeight = FontWeight.Bold,
-            color = CodexColors.TextPrimary,
-        )
-        Icon(
-            imageVector = Icons.Default.KeyboardArrowDown,
-            contentDescription = null,
-            tint = CodexColors.TextSecondary,
-            modifier = Modifier
-                .padding(start = 2.dp, top = 2.dp)
-                .size(18.dp),
-        )
+        Box {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(onClick = onModeClick)
+                    .padding(horizontal = 2.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = modeLabel(mode),
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = CodexColors.TextPrimary,
+                )
+                Icon(
+                    imageVector = Icons.Default.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = CodexColors.TextSecondary,
+                    modifier = Modifier
+                        .padding(start = 2.dp, top = 2.dp)
+                        .size(18.dp),
+                )
+            }
+            if (modeMenuOpen) {
+                Popup(
+                    popupPositionProvider = BelowAnchorPositionProvider(
+                        horizontalMarginPx = headerMarginPx,
+                        gapPx = headerGapPx,
+                    ),
+                    onDismissRequest = onDismissModeMenu,
+                    properties = PopupProperties(focusable = true),
+                ) {
+                    CodexMenuCard(width = 290.dp) {
+                        ModeMenuItem(
+                            mode = AppMode.CHATGPT,
+                            selected = mode == AppMode.CHATGPT,
+                            onClick = { onSelectMode(AppMode.CHATGPT) },
+                        )
+                        ModeMenuItem(
+                            mode = AppMode.CODEX,
+                            selected = mode == AppMode.CODEX,
+                            onClick = { onSelectMode(AppMode.CODEX) },
+                        )
+                    }
+                }
+            }
+        }
         Spacer(Modifier.weight(1f))
         Box(
             modifier = Modifier
@@ -475,6 +598,42 @@ private fun SidebarHeader(onBell: () -> Unit, onToggleSearch: () -> Unit) {
                 contentDescription = stringResource(R.string.threads_search_placeholder),
                 tint = CodexColors.TextPrimary,
                 modifier = Modifier.size(19.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ModeMenuItem(mode: AppMode, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 6.dp, vertical = 1.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = modeLabel(mode),
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = CodexColors.TextPrimary,
+            )
+            Spacer(Modifier.size(2.dp))
+            Text(
+                text = modeDescription(mode),
+                fontSize = 13.sp,
+                color = CodexColors.TextSecondary,
+            )
+        }
+        if (selected) {
+            Icon(
+                imageVector = Icons.Default.Check,
+                contentDescription = null,
+                tint = CodexColors.TextPrimary,
+                modifier = Modifier.size(18.dp),
             )
         }
     }
@@ -724,6 +883,106 @@ private fun ThreadRow(
     if (showRename) {
         RenameThreadDialog(
             initial = thread.name ?: title,
+            onDismiss = { showRename = false },
+            onConfirm = { trimmed ->
+                showRename = false
+                onRename(trimmed)
+            },
+        )
+    }
+    if (showDelete) {
+        DeleteThreadDialog(
+            onDismiss = { showDelete = false },
+            onConfirm = {
+                showDelete = false
+                onDelete()
+            },
+        )
+    }
+}
+
+@Composable
+private fun ChatGptRow(
+    conversation: ChatGptConversation,
+    selected: Boolean,
+    onOpen: () -> Unit,
+    onRename: (String) -> Unit,
+    onDelete: () -> Unit,
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    var showRename by remember { mutableStateOf(false) }
+    var showDelete by remember { mutableStateOf(false) }
+    val marginPx = with(LocalDensity.current) { 8.dp.roundToPx() }
+    val title = chatGptConversationTitle(conversation.title)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 1.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) CodexColors.Pill else Color.Transparent)
+            .clickable(onClick = onOpen)
+            .padding(start = 14.dp, end = 4.dp, top = 3.dp, bottom = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            fontSize = 14.sp,
+            color = CodexColors.TextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Box(contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(CircleShape)
+                    .clickable { menuOpen = true },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.MoreHoriz,
+                    contentDescription = stringResource(R.string.threads_more_actions),
+                    tint = if (selected) CodexColors.TextSecondary else CodexColors.TextMuted,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            if (menuOpen) {
+                Popup(
+                    popupPositionProvider = BelowAnchorPositionProvider(alignEnd = true, horizontalMarginPx = marginPx),
+                    onDismissRequest = { menuOpen = false },
+                    properties = PopupProperties(focusable = true),
+                ) {
+                    CodexMenuCard(width = 180.dp) {
+                        CodexMenuItem(
+                            icon = Icons.Outlined.Edit,
+                            label = stringResource(R.string.threads_rename),
+                            onClick = {
+                                menuOpen = false
+                                showRename = true
+                            },
+                        )
+                        CodexMenuDivider()
+                        CodexMenuItem(
+                            icon = Icons.Outlined.Delete,
+                            label = stringResource(R.string.threads_delete),
+                            tint = CodexColors.Danger,
+                            iconTint = CodexColors.Danger,
+                            onClick = {
+                                menuOpen = false
+                                showDelete = true
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showRename) {
+        RenameThreadDialog(
+            initial = conversation.title.ifBlank { title },
             onDismiss = { showRename = false },
             onConfirm = { trimmed ->
                 showRename = false

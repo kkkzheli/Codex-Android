@@ -19,7 +19,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
+import com.kkkzheli.codexandroid.app.AppMode
 import com.kkkzheli.codexandroid.app.AppUiState
+import com.kkkzheli.codexandroid.app.ChatGptTab
 import com.kkkzheli.codexandroid.app.CodexAppViewModel
 import com.kkkzheli.codexandroid.ui.theme.CodexColors
 import kotlinx.coroutines.launch
@@ -28,7 +30,15 @@ private val SidebarWidth = 300.dp
 
 @Composable
 fun AppRoot(state: AppUiState, viewModel: CodexAppViewModel) {
-    BackHandler(enabled = state.canGoBack) { viewModel.back() }
+    val sessionThreadId = (state.screen as? Screen.Session)?.threadId
+    val chatGptConversationOpen = state.appMode == AppMode.CHATGPT &&
+        state.chatGptTab == ChatGptTab.CHAT &&
+        state.chatGptSelectedId != null &&
+        state.threadView == null &&
+        sessionThreadId == null
+    BackHandler(enabled = state.canGoBack || chatGptConversationOpen) {
+        if (chatGptConversationOpen && !state.canGoBack) viewModel.newChatGpt() else viewModel.back()
+    }
 
     when (state.screen) {
         Screen.Onboarding -> OnboardingScreen(
@@ -80,7 +90,7 @@ private fun CodexShell(state: AppUiState, viewModel: CodexAppViewModel) {
                 )
             }
             Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                SessionPane(state = state, viewModel = viewModel, compact = false, onOpenDrawer = {})
+                MainPane(state = state, viewModel = viewModel, compact = false, onOpenDrawer = {})
             }
         }
     } else {
@@ -106,15 +116,63 @@ private fun CodexShell(state: AppUiState, viewModel: CodexAppViewModel) {
             },
         ) {
             LaunchedEffect(drawerState.isOpen) {
-                if (drawerState.isOpen) viewModel.refreshThreads()
+                if (drawerState.isOpen) {
+                    viewModel.refreshThreads()
+                    if (state.appMode == AppMode.CHATGPT) viewModel.refreshChatGpt()
+                }
             }
-            SessionPane(
+            MainPane(
                 state = state,
                 viewModel = viewModel,
                 compact = true,
                 onOpenDrawer = { scope.launch { drawerState.open() } },
             )
         }
+    }
+}
+
+@Composable
+private fun MainPane(
+    state: AppUiState,
+    viewModel: CodexAppViewModel,
+    compact: Boolean,
+    onOpenDrawer: () -> Unit,
+) {
+    val sessionThreadId = (state.screen as? Screen.Session)?.threadId
+    val activeThreadId = state.threadView?.threadId ?: sessionThreadId
+    val chatGptMode = state.appMode == AppMode.CHATGPT
+    when {
+        // Codex mode, or a Codex thread opened from the ChatGPT-mode sidebar.
+        !chatGptMode -> SessionPane(state, viewModel, compact, onOpenDrawer, placeholderOverride = null)
+
+        activeThreadId != null -> SessionPane(
+            state = state,
+            viewModel = viewModel,
+            compact = compact,
+            onOpenDrawer = onOpenDrawer,
+            placeholderOverride = workPlaceholder(),
+        )
+
+        state.chatGptTab == ChatGptTab.WORK -> SessionPane(
+            state = state,
+            viewModel = viewModel,
+            compact = compact,
+            onOpenDrawer = onOpenDrawer,
+            workTab = true,
+            placeholderOverride = workPlaceholder(),
+            onSelectTab = viewModel::setChatGptTab,
+        )
+
+        else -> ChatGptScreen(
+            state = state,
+            compact = compact,
+            onOpenDrawer = onOpenDrawer,
+            onSelectTab = viewModel::setChatGptTab,
+            onInputChange = viewModel::updateChatGptInput,
+            onSend = viewModel::sendChatGpt,
+            onStop = viewModel::stopChatGpt,
+            onSelectModel = viewModel::selectChatGptModel,
+        )
     }
 }
 
@@ -137,12 +195,30 @@ private fun SidebarHost(
             onAfterSelect()
         },
         onSearchChange = viewModel::updateSearch,
-        onRefresh = viewModel::refreshThreads,
+        onRefresh = {
+            viewModel.refreshThreads()
+            if (state.appMode == AppMode.CHATGPT) viewModel.refreshChatGpt()
+        },
         onRename = viewModel::renameThread,
         onArchive = viewModel::archiveThread,
         onDelete = viewModel::deleteThread,
         onOpenSettings = viewModel::openSettings,
         onLogout = viewModel::logout,
+        onSelectMode = viewModel::setAppMode,
+        onNewChatGpt = {
+            viewModel.setChatGptTab(ChatGptTab.CHAT)
+            viewModel.newChatGpt()
+            viewModel.newThread()
+            onAfterSelect()
+        },
+        onOpenChatGpt = { id ->
+            viewModel.setChatGptTab(ChatGptTab.CHAT)
+            viewModel.newThread()
+            viewModel.openChatGpt(id)
+            onAfterSelect()
+        },
+        onRenameChatGpt = viewModel::renameChatGpt,
+        onDeleteChatGpt = viewModel::deleteChatGpt,
     )
 }
 
@@ -152,6 +228,9 @@ private fun SessionPane(
     viewModel: CodexAppViewModel,
     compact: Boolean,
     onOpenDrawer: () -> Unit,
+    workTab: Boolean = false,
+    placeholderOverride: String? = null,
+    onSelectTab: ((ChatGptTab) -> Unit)? = null,
 ) {
     SessionScreen(
         state = state,
@@ -172,5 +251,8 @@ private fun SessionPane(
         onDelete = viewModel::deleteCurrentThread,
         onApprove = viewModel::respondApproval,
         onReject = viewModel::rejectApproval,
+        workTab = workTab,
+        placeholderOverride = placeholderOverride,
+        onSelectTab = onSelectTab,
     )
 }

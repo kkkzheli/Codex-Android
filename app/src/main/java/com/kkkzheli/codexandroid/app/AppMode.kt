@@ -10,3 +10,5 @@ enum class AppMode(val stored: String) {
             entries.firstOrNull { it.stored == value } ?: CODEX
     }
 }
+
+enum class ChatGptTab { CHAT, WORK }

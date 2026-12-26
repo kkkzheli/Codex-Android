@@ -68,6 +68,7 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import com.kkkzheli.codexandroid.R
 import com.kkkzheli.codexandroid.app.AppUiState
+import com.kkkzheli.codexandroid.app.ChatGptTab
 import com.kkkzheli.codexandroid.protocol.ChatItem
 import com.kkkzheli.codexandroid.protocol.RunMode
 import com.kkkzheli.codexandroid.protocol.ThreadView
@@ -110,6 +111,9 @@ fun SessionScreen(
     onDelete: () -> Unit,
     onApprove: (JsonElement, JsonObject) -> Unit,
     onReject: (JsonElement, String) -> Unit,
+    workTab: Boolean = false,
+    placeholderOverride: String? = null,
+    onSelectTab: ((ChatGptTab) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -153,12 +157,24 @@ fun SessionScreen(
         ?: stringResource(R.string.composer_model_custom)
     val effortText = state.selectedEffort?.let { effortLabel(it) }
     val modelEffortLabel = listOfNotNull(modelLabel, effortText).joinToString(" ")
-    val placeholder = stringResource(if (hasThread) R.string.composer_placeholder_thread else R.string.composer_placeholder_new)
+    val placeholder = when {
+        workTab -> workPlaceholder()
+        placeholderOverride != null -> placeholderOverride
+        hasThread -> stringResource(R.string.composer_placeholder_thread)
+        else -> stringResource(R.string.composer_placeholder_new)
+    }
     val running = view?.activeTurnId != null
 
     Box(modifier = modifier.fillMaxSize().background(CodexColors.Main)) {
         Column(modifier = Modifier.fillMaxSize()) {
-            if (hasThread) {
+            if (workTab) {
+                ChatGptTopBar(
+                    compact = compact,
+                    selected = ChatGptTab.WORK,
+                    onSelectTab = { tab -> onSelectTab?.invoke(tab) },
+                    onOpenDrawer = onOpenDrawer,
+                )
+            } else if (hasThread) {
                 SessionHeader(
                     compact = compact,
                     title = title,
@@ -200,7 +216,7 @@ fun SessionScreen(
 
                     loadFailed -> LoadFailedView(message = state.threadError.orEmpty(), onRetry = onRetry)
 
-                    view == null && isNewChat -> NewChatEmptyState()
+                    view == null && isNewChat -> NewChatEmptyState(title = if (workTab) workEmptyTitle() else null, showLogo = !workTab)
 
                     view == null -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(
@@ -230,7 +246,8 @@ fun SessionScreen(
                     activeTurn = running,
                     enabled = inputEnabled,
                     runMode = state.runMode,
-                    isNewThread = isNewChat && !running,
+                    isNewThread = isNewChat && !running && !workTab,
+                    workBar = workTab,
                     placeholder = placeholder,
                     modelEffortLabel = modelEffortLabel,
                     onInputChange = onInputChange,
@@ -298,12 +315,21 @@ fun SessionScreen(
                         onDismissRequest = { composerPopup = ComposerPopup.None },
                         properties = PopupProperties(focusable = true),
                     ) {
-                        AddMenuPopup(
-                            onItemClick = { label ->
-                                composerPopup = ComposerPopup.None
-                                toast(context, context.getString(R.string.coming_soon, label))
-                            },
-                        )
+                        if (workTab) {
+                            WorkAddMenuPopup(
+                                onItemClick = { label ->
+                                    composerPopup = ComposerPopup.None
+                                    toast(context, context.getString(R.string.coming_soon, label))
+                                },
+                            )
+                        } else {
+                            AddMenuPopup(
+                                onItemClick = { label ->
+                                    composerPopup = ComposerPopup.None
+                                    toast(context, context.getString(R.string.coming_soon, label))
+                                },
+                            )
+                        }
                     }
 
                     ComposerPopup.None -> Unit
@@ -379,7 +405,7 @@ private fun toast(context: Context, text: String) {
 }
 
 @Composable
-private fun SidebarToggleButton(onClick: () -> Unit) {
+internal fun SidebarToggleButton(onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .size(36.dp)
@@ -489,7 +515,7 @@ private fun SessionHeader(
 }
 
 @Composable
-private fun NewChatEmptyState() {
+private fun NewChatEmptyState(title: String? = null, showLogo: Boolean = true) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -497,10 +523,12 @@ private fun NewChatEmptyState() {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        CodexLogoMark(size = 56.dp, tint = CodexColors.TextSecondary)
-        Spacer(Modifier.height(22.dp))
+        if (showLogo) {
+            CodexLogoMark(size = 56.dp, tint = CodexColors.TextSecondary)
+            Spacer(Modifier.height(22.dp))
+        }
         Text(
-            text = stringResource(R.string.session_empty_question),
+            text = title ?: stringResource(R.string.session_empty_question),
             fontSize = 28.sp,
             lineHeight = 34.sp,
             fontWeight = FontWeight.Bold,

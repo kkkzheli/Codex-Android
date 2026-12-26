@@ -1,5 +1,8 @@
 package com.kkkzheli.codexandroid.app
 
+import com.kkkzheli.codexandroid.chatgpt.ChatGptConversation
+import com.kkkzheli.codexandroid.chatgpt.ChatGptMessage
+import com.kkkzheli.codexandroid.chatgpt.ChatGptModelOption
 import com.kkkzheli.codexandroid.protocol.ModelInfo
 import com.kkkzheli.codexandroid.protocol.RunMode
 import com.kkkzheli.codexandroid.protocol.ThreadSummary
@@ -53,4 +56,21 @@ data class AppUiState(
     val turnResult: String? = null,
     val turnError: String? = null,
     val logs: List<String> = emptyList(),
+    // ChatGPT / Codex mode (merged desktop app parity)
+    val appMode: AppMode = AppMode.CODEX,
+    val chatGptTab: ChatGptTab = ChatGptTab.CHAT,
+    val chatGptModel: String = "auto",
+    val chatGptModels: List<ChatGptModelOption> = emptyList(),
+    val chatGptConversations: List<ChatGptConversation> = emptyList(),
+    val chatGptListLoading: Boolean = false,
+    val chatGptListError: String? = null,
+    val chatGptSelectedId: String? = null,
+    val chatGptTitle: String? = null,
+    val chatGptMessages: List<ChatGptMessage> = emptyList(),
+    val chatGptStreamingText: String = "",
+    val chatGptLoading: Boolean = false,
+    val chatGptSending: Boolean = false,
+    val chatGptError: String? = null,
+    val chatGptInput: String = "",
+    val chatGptParentId: String? = null,
 )

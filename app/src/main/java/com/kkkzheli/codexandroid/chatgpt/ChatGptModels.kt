@@ -25,6 +25,7 @@ data class ChatGptConversationDetail(
     val id: String,
     val title: String,
     val messages: List<ChatGptMessage>,
+    val lastNodeId: String? = null,
 )
 
 data class ChatGptModelOption(
@@ -129,6 +130,7 @@ object ChatGptParsing {
                 id = root.str("conversation_id").orEmpty(),
                 title = root.str("title").orEmpty(),
                 messages = messages,
+                lastNodeId = root.str("current_node"),
             )
         }.getOrDefault(empty)
     }

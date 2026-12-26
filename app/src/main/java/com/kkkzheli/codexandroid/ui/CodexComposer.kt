@@ -21,7 +21,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.outlined.AlternateEmail
 import androidx.compose.material.icons.outlined.Computer
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material3.CircularProgressIndicator
@@ -57,6 +59,7 @@ fun CodexComposer(
     enabled: Boolean,
     runMode: RunMode,
     isNewThread: Boolean,
+    workBar: Boolean = false,
     placeholder: String,
     modelEffortLabel: String,
     onInputChange: (String) -> Unit,
@@ -112,7 +115,12 @@ fun CodexComposer(
 
             Surface(
                 color = CodexColors.Composer,
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(
+                    topStart = 24.dp,
+                    topEnd = 24.dp,
+                    bottomStart = if (workBar) 0.dp else 24.dp,
+                    bottomEnd = if (workBar) 0.dp else 24.dp,
+                ),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
@@ -247,6 +255,40 @@ fun CodexComposer(
                         }
                     }
                 }
+            }
+            if (workBar) {
+                Surface(
+                    color = CodexColors.ComposerBar,
+                    shape = RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ProjectChip(
+                            icon = Icons.Outlined.Folder,
+                            label = stringResource(R.string.composer_choose_project),
+                            tint = CodexColors.TextPrimary,
+                            onClick = onProjectClick,
+                        )
+                        Spacer(Modifier.width(2.dp))
+                        ProjectChip(
+                            icon = Icons.Outlined.Description,
+                            label = stringResource(R.string.work_bar_files),
+                            tint = CodexColors.TextPrimary,
+                            onClick = onAttachClick,
+                        )
+                        Spacer(Modifier.width(2.dp))
+                        ProjectChip(
+                            icon = Icons.Outlined.AlternateEmail,
+                            label = stringResource(R.string.sidebar_nav_plugins),
+                            tint = CodexColors.TextPrimary,
+                            onClick = onAttachClick,
+                        )
+                    }
+                }
+                Spacer(Modifier.size(2.dp))
             }
         }
     }
