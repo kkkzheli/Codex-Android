@@ -193,6 +193,7 @@ class AppServerClient(private val rpc: JsonRpcClient) {
         val params = buildJsonObject {
             put("threadId", threadId)
             put("input", textInput(text))
+            put("summary", "auto")
             if (model != null) put("model", model)
             if (effort != null) put("effort", effort)
         }

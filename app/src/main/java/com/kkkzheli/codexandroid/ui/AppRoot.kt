@@ -1,23 +1,8 @@
 package com.kkkzheli.codexandroid.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
-import com.kkkzheli.codexandroid.R
 import com.kkkzheli.codexandroid.app.AppUiState
 import com.kkkzheli.codexandroid.app.CodexAppViewModel
 
@@ -47,7 +32,21 @@ fun AppRoot(state: AppUiState, viewModel: CodexAppViewModel) {
             onOpenSettings = viewModel::openSettings,
         )
 
-        is Screen.Session -> SessionPlaceholder(threadId = screen.threadId, onBack = viewModel::back)
+        is Screen.Session -> SessionScreen(
+            state = state,
+            onBack = { viewModel.back() },
+            onInputChange = viewModel::updateInput,
+            onSend = viewModel::send,
+            onStop = viewModel::stop,
+            onSteer = viewModel::steer,
+            onRetry = viewModel::reloadCurrentThread,
+            onDismissError = viewModel::dismissThreadError,
+            onRestartEngine = viewModel::restartEngine,
+            onSelectModel = viewModel::selectModel,
+            onSelectEffort = viewModel::selectEffort,
+            onRename = viewModel::renameCurrentThread,
+            onArchive = viewModel::archiveCurrentThread,
+        )
 
         Screen.Settings -> SettingsScreen(
             state = state,
@@ -62,44 +61,5 @@ fun AppRoot(state: AppUiState, viewModel: CodexAppViewModel) {
             onReopenUrl = viewModel::reopenLoginUrl,
             onSendTest = viewModel::sendTestMessage,
         )
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun SessionPlaceholder(threadId: String?, onBack: () -> Unit) {
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = stringResource(
-                            if (threadId == null) R.string.session_title_new else R.string.session_title,
-                        ),
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.session_back),
-                        )
-                    }
-                },
-            )
-        },
-    ) { padding ->
-        Box(
-            modifier = Modifier
-                .padding(padding)
-                .fillMaxSize(),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = stringResource(R.string.session_placeholder),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
     }
 }

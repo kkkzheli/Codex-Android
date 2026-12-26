@@ -23,3 +23,6 @@ fun relativeTime(epochSeconds: Long, nowSeconds: Long = System.currentTimeMillis
         else -> SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date(epochSeconds * 1000))
     }
 }
+
+fun formatDuration(millis: Long): String =
+    if (millis < 1000) "耗时 $millis ms" else "耗时 ${String.format(Locale.US, "%.1f", millis / 1000.0)} 秒"

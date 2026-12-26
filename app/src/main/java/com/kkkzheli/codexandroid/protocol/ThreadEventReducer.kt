@@ -264,7 +264,7 @@ object ThreadEventReducer {
             val existing = list[index]
             list[index] = existing.copy(
                 status = started.status,
-                items = if (started.items.isNotEmpty()) started.items else existing.items,
+                items = mergeItems(existing.items, started.items),
             )
         }
     }
@@ -278,9 +278,18 @@ object ThreadEventReducer {
                 status = completed.status,
                 error = completed.error,
                 durationMs = completed.durationMs ?: existing.durationMs,
-                items = if (completed.items.isNotEmpty()) completed.items else existing.items,
+                items = mergeItems(existing.items, completed.items),
             )
         }
+    }
+
+    // turn/started and turn/completed may carry only a subset of the turn's items,
+    // so incoming items update their existing entries and never drop the rest.
+    private fun mergeItems(existing: List<ChatItem>, incoming: List<ChatItem>): List<ChatItem> {
+        if (incoming.isEmpty()) return existing
+        var merged = existing
+        incoming.forEach { item -> merged = upsertItem(merged, item) }
+        return merged
     }
 
     private fun upsertItem(items: List<ChatItem>, item: ChatItem): List<ChatItem> {

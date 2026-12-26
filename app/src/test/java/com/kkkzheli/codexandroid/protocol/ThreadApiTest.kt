@@ -197,6 +197,7 @@ class ThreadApiTest {
         assertEquals("[{\"type\":\"text\",\"text\":\"hello\"}]", params["input"].toString())
         assertEquals("gpt-6-luna", params.string("model"))
         assertEquals("high", params.string("effort"))
+        assertEquals("auto", params.string("summary"))
 
         client.startTurn("t1", "again", model = null, effort = null)
         val minimal = sentParams(transport, 1)

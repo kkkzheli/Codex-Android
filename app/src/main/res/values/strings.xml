@@ -44,11 +44,56 @@
     <string name="threads_default_model">默认模型</string>
     <string name="threads_more_actions">更多操作</string>
 
-    <!-- Session (placeholder until the chat UI lands) -->
+    <!-- Session -->
     <string name="session_back">返回</string>
     <string name="session_title_new">新线程</string>
     <string name="session_title">会话</string>
-    <string name="session_placeholder">会话界面即将推出</string>
+    <string name="session_input_placeholder">给 Codex 发消息…</string>
+    <string name="session_input_steer_placeholder">输入追加指令…</string>
+    <string name="session_sandbox_notice">Android 版没有系统沙箱，命令由你审批</string>
+    <string name="session_send">发送</string>
+    <string name="session_stop">停止</string>
+    <string name="session_steer">追加</string>
+    <string name="session_working">Codex 正在处理…</string>
+    <string name="session_empty_title">开始新的对话</string>
+    <string name="session_empty_hint">在下方输入消息，和 Codex 一起完成编码任务。</string>
+    <string name="session_load_error_title">加载会话失败</string>
+    <string name="session_retry">重试</string>
+    <string name="session_restart_engine">重启引擎</string>
+    <string name="session_dismiss_error">关闭提示</string>
+    <string name="session_model_default">默认模型</string>
+    <string name="session_model_title">模型与推理强度</string>
+    <string name="session_model_empty">暂无可用模型</string>
+    <string name="session_model_default_tag">默认</string>
+    <string name="session_effort_title">推理强度</string>
+    <string name="session_rename_title">重命名线程</string>
+    <string name="session_rename_label">线程名称</string>
+    <string name="session_confirm">确定</string>
+    <string name="session_cancel">取消</string>
+    <string name="session_reasoning_title">思考过程</string>
+    <string name="session_reasoning_streaming">思考中…</string>
+    <string name="session_reasoning_detail">详细内容</string>
+    <string name="session_plan_title">计划</string>
+    <string name="session_command_title">命令</string>
+    <string name="session_command_status_in_progress">运行中</string>
+    <string name="session_command_status_completed">已完成</string>
+    <string name="session_command_status_failed">失败</string>
+    <string name="session_command_status_declined">已拒绝</string>
+    <string name="session_command_exit_code">退出码 %1$d</string>
+    <string name="session_command_expand">展开全部（共 %1$d 行）</string>
+    <string name="session_command_collapse">收起</string>
+    <string name="session_command_truncated">已截断，仅显示最后 %1$d 行</string>
+    <string name="session_file_title">文件变更</string>
+    <string name="session_file_kind_add">新增</string>
+    <string name="session_file_kind_delete">删除</string>
+    <string name="session_file_kind_update">修改</string>
+    <string name="session_file_show_diff">查看差异</string>
+    <string name="session_file_hide_diff">收起差异</string>
+    <string name="session_turn_completed">已完成</string>
+    <string name="session_turn_interrupted">已停止</string>
+    <string name="session_turn_failed">失败</string>
+    <string name="session_unknown_item">未支持的项目类型：%1$s</string>
+    <string name="session_usage">上下文用量：输入 %1$d · 输出 %2$d · 共 %3$d tokens</string>
 
     <!-- Settings -->
     <string name="settings_title">设置</string>

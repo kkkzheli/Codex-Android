@@ -7,6 +7,8 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.kkkzheli.codexandroid.protocol.ThreadEventReducer
+import com.kkkzheli.codexandroid.protocol.ThreadView
+import com.kkkzheli.codexandroid.protocol.TurnView
 import com.kkkzheli.codexandroid.protocol.string
 import com.kkkzheli.codexandroid.runtime.CodexEngine
 import com.kkkzheli.codexandroid.runtime.ProcessRunner
@@ -27,6 +29,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
 class CodexAppViewModel(application: Application) : AndroidViewModel(application) {
@@ -35,6 +38,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
 
     private val engine = CodexEngine(RuntimePaths.from(application), viewModelScope)
     private val navigator = AppNavigator(Screen.Onboarding)
+    private val prefs = application.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val threadsRequestId = AtomicInteger(0)
     private var pendingLoginId: String? = null
     private var searchJob: Job? = null
@@ -58,6 +62,11 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         }
         viewModelScope.launch {
             engine.notifications.collect { message -> handleNotification(message) }
+        }
+        val savedModel = prefs.getString(KEY_MODEL, null)
+        val savedEffort = prefs.getString(KEY_EFFORT, null)
+        if (savedModel != null || savedEffort != null) {
+            _state.update { it.copy(selectedModel = savedModel, selectedEffort = savedEffort) }
         }
         bootstrapAndCheck()
     }
@@ -93,6 +102,14 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             "account/updated" -> {
                 if (!_state.value.loggedIn && _state.value.engineReady) {
                     refreshAccount()
+                }
+            }
+
+            else -> {
+                _state.update { current ->
+                    val view = current.threadView ?: return@update current
+                    val updated = ThreadEventReducer.apply(view, message)
+                    if (updated === view) current else current.copy(threadView = updated)
                 }
             }
         }
@@ -170,57 +187,72 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
 
     fun startEngine() {
         if (_state.value.engineBusy || _state.value.engineReady) return
+        viewModelScope.launch { startEngineInternal() }
+    }
+
+    fun restartEngine() {
+        val threadId = currentSessionThreadId()
+        engine.stop()
+        _state.update { it.copy(engineReady = false, engineBusy = false, engineState = "未启动") }
+        viewModelScope.launch {
+            if (startEngineInternal() && threadId != null && currentSessionThreadId() == threadId) {
+                loadThread(threadId)
+            }
+        }
+    }
+
+    private suspend fun startEngineInternal(): Boolean {
         val app = getApplication<Application>()
         val paths = RuntimePaths.from(app)
-        viewModelScope.launch {
+        _state.update {
+            it.copy(engineBusy = true, loginHint = null, turnError = null, bootSteps = emptyList())
+        }
+        // Always run prepare: when already bootstrapped its fast path refreshes
+        // resolv.conf for the current network and ensures the CA bundle.
+        val prepared = RuntimeBootstrap(app, paths).prepare { step ->
+            _state.update { it.copy(bootSteps = it.bootSteps + step) }
+        }
+        if (prepared.isFailure) {
+            val message = prepared.exceptionOrNull()?.message ?: "未知错误"
             _state.update {
-                it.copy(engineBusy = true, loginHint = null, turnError = null, bootSteps = emptyList())
+                it.copy(
+                    engineBusy = false,
+                    bootStage = BootStage.Failed,
+                    bootError = "环境准备失败：$message",
+                )
             }
-            // Always run prepare: when already bootstrapped its fast path refreshes
-            // resolv.conf for the current network and ensures the CA bundle.
-            val prepared = RuntimeBootstrap(app, paths).prepare { step ->
-                _state.update { it.copy(bootSteps = it.bootSteps + step) }
-            }
-            if (prepared.isFailure) {
-                val message = prepared.exceptionOrNull()?.message ?: "未知错误"
-                _state.update {
-                    it.copy(
-                        engineBusy = false,
-                        bootStage = BootStage.Failed,
-                        bootError = "环境准备失败：$message",
-                    )
-                }
-                return@launch
-            }
-            val proxyUrl = SystemProxy.detect(app)
+            return false
+        }
+        val proxyUrl = SystemProxy.detect(app)
+        _state.update {
+            it.copy(systemProxyEnabled = proxyUrl != null, bootStage = BootStage.EngineStarting)
+        }
+        val startedAt = System.currentTimeMillis()
+        val result = engine.start(proxyUrl)
+        val elapsed = System.currentTimeMillis() - startedAt
+        return if (result.isSuccess) {
             _state.update {
-                it.copy(systemProxyEnabled = proxyUrl != null, bootStage = BootStage.EngineStarting)
+                it.copy(
+                    engineBusy = false,
+                    bootStage = BootStage.Ready,
+                    loginHint = "引擎就绪，用时 $elapsed ms",
+                )
             }
-            val startedAt = System.currentTimeMillis()
-            val result = engine.start(proxyUrl)
-            val elapsed = System.currentTimeMillis() - startedAt
-            if (result.isSuccess) {
-                _state.update {
-                    it.copy(
-                        engineBusy = false,
-                        bootStage = BootStage.Ready,
-                        loginHint = "引擎就绪，用时 $elapsed ms",
-                    )
-                }
-                refreshAccount()
-                refreshModels()
-                refreshThreads()
-            } else {
-                val message = result.exceptionOrNull()?.message ?: "未知错误"
-                _state.update {
-                    it.copy(
-                        engineBusy = false,
-                        bootStage = BootStage.Failed,
-                        bootError = "引擎启动失败：$message",
-                        loginHint = "引擎启动失败：$message",
-                    )
-                }
+            refreshAccount()
+            refreshModels()
+            refreshThreads()
+            true
+        } else {
+            val message = result.exceptionOrNull()?.message ?: "未知错误"
+            _state.update {
+                it.copy(
+                    engineBusy = false,
+                    bootStage = BootStage.Failed,
+                    bootError = "引擎启动失败：$message",
+                    loginHint = "引擎启动失败：$message",
+                )
             }
+            false
         }
     }
 
@@ -469,6 +501,16 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun renameCurrentThread(name: String) {
+        val threadId = _state.value.threadView?.threadId ?: currentSessionThreadId() ?: return
+        renameThread(threadId, name)
+    }
+
+    fun archiveCurrentThread() {
+        val threadId = _state.value.threadView?.threadId ?: currentSessionThreadId() ?: return
+        archiveThread(threadId)
+    }
+
     // ---- navigation -----------------------------------------------------------------------
 
     fun newThread() {
@@ -551,6 +593,143 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
 
     private fun syncNavigation() {
         _state.update { it.copy(screen = navigator.current, canGoBack = navigator.stack.size > 1) }
+    }
+
+    // ---- session --------------------------------------------------------------------------
+
+    fun updateInput(text: String) {
+        _state.update { it.copy(input = text) }
+    }
+
+    fun dismissThreadError() {
+        _state.update { it.copy(threadError = null) }
+    }
+
+    fun selectModel(model: String) {
+        _state.update { current ->
+            val info = current.models.firstOrNull { it.model == model || it.id == model }
+            val effort = current.selectedEffort?.takeIf { saved ->
+                info != null && (info.supportedReasoningEfforts.isEmpty() || saved in info.supportedReasoningEfforts)
+            } ?: info?.defaultReasoningEffort?.takeIf { it.isNotBlank() }
+                ?: current.selectedEffort.takeIf { info == null }
+            current.copy(selectedModel = model, selectedEffort = effort)
+        }
+        saveModelPrefs()
+    }
+
+    fun selectEffort(effort: String) {
+        _state.update { it.copy(selectedEffort = effort) }
+        saveModelPrefs()
+    }
+
+    private fun saveModelPrefs() {
+        val current = _state.value
+        prefs.edit()
+            .putString(KEY_MODEL, current.selectedModel)
+            .putString(KEY_EFFORT, current.selectedEffort)
+            .apply()
+    }
+
+    fun send() {
+        val state = _state.value
+        val text = state.input.trim()
+        if (text.isEmpty() || state.sending) return
+        val session = state.screen as? Screen.Session ?: return
+        val sessionThreadId = session.threadId
+        val view = state.threadView
+        if (sessionThreadId != null && view == null) return
+        if (view != null && view.activeTurnId != null) return
+        viewModelScope.launch {
+            _state.update { it.copy(sending = true, threadError = null, input = "") }
+            val model = _state.value.selectedModel
+            val effort = _state.value.selectedEffort
+            val result = runCatching {
+                val threadId = view?.threadId ?: engine.startNewThread(model, effort).also { newId ->
+                    _state.update { current ->
+                        if (currentSessionThreadId() == sessionThreadId && current.threadView == null) {
+                            current.copy(threadView = ThreadView(newId))
+                        } else {
+                            current
+                        }
+                    }
+                }
+                engine.sendMessage(threadId, text, model, effort)
+            }
+            result
+                .onSuccess { turnId ->
+                    if (view == null) refreshThreads()
+                    _state.update { current ->
+                        val tv = current.threadView
+                        if (tv != null && currentSessionThreadId() == sessionThreadId) {
+                            val merged = if (tv.turns.any { it.id == turnId }) {
+                                tv
+                            } else {
+                                tv.copy(turns = tv.turns + TurnView(turnId, "inProgress"))
+                            }
+                            current.copy(
+                                sending = false,
+                                threadView = merged.copy(activeTurnId = merged.activeTurnId ?: turnId),
+                            )
+                        } else {
+                            current.copy(sending = false)
+                        }
+                    }
+                }
+                .onFailure { failure ->
+                    _state.update {
+                        it.copy(
+                            sending = false,
+                            threadError = "发送失败：${failure.message ?: failure}",
+                            input = if (it.input.isEmpty()) text else it.input,
+                        )
+                    }
+                }
+        }
+    }
+
+    fun stop() {
+        val view = _state.value.threadView ?: return
+        val turnId = view.activeTurnId ?: return
+        viewModelScope.launch {
+            runCatching { engine.interrupt(view.threadId, turnId) }
+                .onFailure { failure ->
+                    _state.update { it.copy(threadError = "停止失败：${failure.message ?: failure}") }
+                }
+        }
+    }
+
+    fun steer() {
+        val state = _state.value
+        val text = state.input.trim()
+        if (text.isEmpty() || state.sending) return
+        val view = state.threadView ?: return
+        val turnId = view.activeTurnId ?: return
+        viewModelScope.launch {
+            _state.update { it.copy(sending = true, input = "") }
+            runCatching { engine.steer(view.threadId, turnId, text) }
+                .onSuccess { _state.update { it.copy(sending = false) } }
+                .onFailure { failure ->
+                    _state.update {
+                        it.copy(
+                            sending = false,
+                            threadError = "追加失败：${failure.message ?: failure}",
+                            input = if (it.input.isEmpty()) text else it.input,
+                        )
+                    }
+                }
+        }
+    }
+
+    fun respondApproval(requestId: JsonElement, result: JsonObject) {
+        viewModelScope.launch {
+            engine.respondApproval(requestId, result).onFailure { failure ->
+                _state.update { it.copy(threadError = "审批响应失败：${failure.message ?: failure}") }
+            }
+        }
+    }
+
+    fun rejectApproval(requestId: JsonElement, reason: String = "User denied") {
+        viewModelScope.launch { engine.rejectApproval(requestId, reason) }
     }
 
     // ---- diagnostics smoke test -----------------------------------------------------------

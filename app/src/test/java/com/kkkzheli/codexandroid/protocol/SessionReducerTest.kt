@@ -233,6 +233,45 @@ class SessionReducerTest {
     }
 
     @Test
+    fun turn_completed_merges_items_instead_of_replacing() {
+        var v = started()
+        v = ThreadEventReducer.apply(
+            v,
+            itemCompleted("u1", """{"id":"m0","type":"userMessage","content":[{"type":"text","text":"hi"}]}"""),
+        )
+        v = ThreadEventReducer.apply(v, itemCompleted("u1", """{"id":"m1","type":"agentMessage","text":"ok"}"""))
+        v = ThreadEventReducer.apply(
+            v,
+            msg(
+                """{"method":"turn/completed","params":{"threadId":"t1","turn":{"id":"u1","status":"completed","items":[{"id":"m1","type":"agentMessage","text":"ok"}],"error":null,"durationMs":10}}}""",
+            ),
+        )
+        assertEquals(
+            listOf(ChatItem.UserMessage("m0", "hi"), ChatItem.AgentMessage("m1", "ok")),
+            v.turns.single().items,
+        )
+    }
+
+    @Test
+    fun turn_started_with_partial_items_keeps_existing_items() {
+        var v = started()
+        v = ThreadEventReducer.apply(
+            v,
+            itemCompleted("u1", """{"id":"m0","type":"userMessage","content":[{"type":"text","text":"hi"}]}"""),
+        )
+        v = ThreadEventReducer.apply(
+            v,
+            msg(
+                """{"method":"turn/started","params":{"threadId":"t1","turn":{"id":"u1","status":"inProgress","items":[{"id":"m1","type":"agentMessage","text":"x"}]}}}""",
+            ),
+        )
+        assertEquals(
+            listOf(ChatItem.UserMessage("m0", "hi"), ChatItem.AgentMessage("m1", "x")),
+            v.turns.single().items,
+        )
+    }
+
+    @Test
     fun retryable_error_and_warning_append_warnings_nonretryable_sets_last_error() {
         val v0 = ThreadView("t1")
         val v1 = ThreadEventReducer.apply(
