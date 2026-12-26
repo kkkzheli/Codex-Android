@@ -17,6 +17,7 @@ are retried; a checksum mismatch deletes the bad file and fails the run.
 from __future__ import annotations
 
 import argparse
+import copy
 import hashlib
 import io
 import json
@@ -213,24 +214,80 @@ def extract_jni_from_debs() -> dict[str, str]:
     return hashes
 
 
+def normalize_rootfs_tar(raw: Path, output: Path) -> None:
+    """Materialize hardlinks as regular files.
+
+    Android's SELinux policy denies link(2) inside app data, so toybox tar fails
+    when extracting Debian's hardlinked files (e.g. usr/bin/perl5.40.1). Rewriting
+    the rootfs archive at build time keeps on-device extraction link-free.
+    """
+    with tarfile.open(raw, "r:gz") as archive:
+        hardlinks = [member for member in archive if member.islnk()]
+        targets = {member.linkname for member in hardlinks}
+
+    contents: dict[str, bytes] = {}
+    if targets:
+        with tarfile.open(raw, "r:gz") as archive:
+            for member in archive:
+                if member.isfile() and member.name in targets:
+                    extracted = archive.extractfile(member)
+                    if extracted is None:
+                        raise FetchError(f"cannot read hardlink target {member.name}")
+                    contents[member.name] = extracted.read()
+        missing = targets - contents.keys()
+        if missing:
+            raise FetchError(f"hardlink targets missing from rootfs: {sorted(missing)}")
+
+    temporary = output.with_name(output.name + ".tmp")
+    member_count = 0
+    with tarfile.open(raw, "r:gz") as source, tarfile.open(temporary, "w:gz", compresslevel=6) as target:
+        for member in source:
+            if member.islnk():
+                data = contents.get(member.linkname)
+                if data is None:
+                    raise FetchError(f"no content for hardlink {member.name} -> {member.linkname}")
+                regular = copy.copy(member)
+                regular.type = tarfile.REGTYPE
+                regular.linkname = ""
+                regular.size = len(data)
+                target.addfile(regular, io.BytesIO(data))
+            else:
+                extracted = source.extractfile(member) if member.isfile() else None
+                target.addfile(member, extracted)
+            member_count += 1
+    temporary.replace(output)
+    print(
+        f"[rootfs] normalized {member_count} members, materialized {len(hardlinks)} hardlink(s), "
+        f"{output.stat().st_size} bytes",
+        flush=True,
+    )
+
+
 def stage() -> None:
     for directory in (CACHE, ASSETS):
         directory.mkdir(parents=True, exist_ok=True)
 
     debian_url, debian_headers, debian_size, debian_sha = resolve_debian_layer()
-    download(debian_url, CACHE / "debian-rootfs.tgz", debian_size, debian_sha, debian_headers, label="debian-rootfs.tgz")
+    raw_rootfs = CACHE / "debian-rootfs-raw.tgz"
+    download(debian_url, raw_rootfs, debian_size, debian_sha, debian_headers, label="debian-rootfs-raw.tgz")
+    normalized_rootfs = CACHE / "debian-rootfs.tgz"
+    normalize_rootfs_tar(raw_rootfs, normalized_rootfs)
+    rootfs_sha256 = sha256_file(normalized_rootfs)
+    rootfs_size = normalized_rootfs.stat().st_size
     codex = LOCK["codex"]
     download(codex["url"], CACHE / "codex-0.180.0-linux-arm64.tgz", codex["size"], codex["sha256"])
     for key, deb in LOCK["debs"].items():
         download(deb["url"], CACHE / f"{key}.deb", deb["size"], deb["sha256"], label=f"{key}.deb")
 
-    shutil.copyfile(CACHE / "debian-rootfs.tgz", ASSETS / "debian-rootfs.tgz")
+    shutil.copyfile(normalized_rootfs, ASSETS / "debian-rootfs.tgz")
     shutil.copyfile(CACHE / "codex-0.180.0-linux-arm64.tgz", ASSETS / "codex-0.180.0-linux-arm64.tgz")
     jni_hashes = extract_jni_from_debs()
 
     manifest = {
         "revision": LOCK["revision"],
-        "rootfsSha256": LOCK["debian"]["sha256"],
+        "rootfsRawSha256": LOCK["debian"]["sha256"],
+        "rootfsSha256": rootfs_sha256,
+        "rootfsSize": rootfs_size,
         "codexSha256": LOCK["codex"]["sha256"],
         "jniSha256": jni_hashes,
     }
@@ -248,7 +305,7 @@ def verify_outputs(manifest: dict | None = None) -> None:
     if manifest.get("revision") != LOCK["revision"]:
         raise FetchError(f"runtime revision mismatch: {manifest.get('revision')}")
     expected_assets = {
-        "debian-rootfs.tgz": (LOCK["debian"]["size"], LOCK["debian"]["sha256"]),
+        "debian-rootfs.tgz": (manifest["rootfsSize"], manifest["rootfsSha256"]),
         "codex-0.180.0-linux-arm64.tgz": (LOCK["codex"]["size"], LOCK["codex"]["sha256"]),
     }
     for name, (size, sha) in expected_assets.items():
