@@ -368,6 +368,7 @@ private fun SessionPane(
         placeholderOverride = placeholderOverride,
         onSelectTab = onSelectTab,
         onAttachFile = viewModel::attachWorkspaceFile,
+        onRemoveAttachment = viewModel::removeAttachment,
         onOpenFinance = viewModel::openUsageDialog,
         onWorkIncognito = {
             viewModel.setChatGptTab(ChatGptTab.CHAT)

@@ -43,6 +43,7 @@ import java.io.File
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.URI
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -1179,12 +1180,14 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
     fun send() {
         val state = _state.value
         val text = state.input.trim()
-        if (text.isEmpty() || state.sending) return
+        val attachments = state.attachments
+        if ((text.isEmpty() && attachments.isEmpty()) || state.sending) return
         val session = state.screen as? Screen.Session ?: return
         val sessionThreadId = session.threadId
         val view = state.threadView
         if (sessionThreadId != null && view == null) return
         if (view != null && view.activeTurnId != null) return
+        val message = composeMessageText(text, attachments)
         viewModelScope.launch {
             _state.update { it.copy(sending = true, threadError = null, notice = null, input = "") }
             val model = _state.value.selectedModel
@@ -1210,7 +1213,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                 }
                 engine.sendMessage(
                     threadId,
-                    text,
+                    message,
                     model,
                     effort,
                     approvalPolicy,
@@ -1230,10 +1233,11 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                             }
                             current.copy(
                                 sending = false,
+                                attachments = emptyList(),
                                 threadView = merged.copy(activeTurnId = merged.activeTurnId ?: turnId),
                             )
                         } else {
-                            current.copy(sending = false)
+                            current.copy(sending = false, attachments = emptyList())
                         }
                     }
                 }
@@ -1849,21 +1853,28 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                     resolver.openInputStream(uri)?.use { input ->
                         target.outputStream().use { out -> input.copyTo(out) }
                     } ?: error(L10n.t("无法读取所选文件", "無法讀取所選檔案", "Could not read the selected file"))
-                    safe
+                    ComposerAttachment(
+                        id = UUID.randomUUID().toString(),
+                        displayName = name ?: safe,
+                        mimeType = resolver.getType(uri) ?: "",
+                        localPath = target.absolutePath,
+                        workspaceRef = "@uploads/$safe",
+                    )
                 }
             }
             result
-                .onSuccess { safe ->
-                    _state.update { current ->
-                        val prefix = if (current.input.isBlank()) "" else current.input.trimEnd() + " "
-                        current.copy(input = "$prefix@uploads/$safe ")
-                    }
+                .onSuccess { attachment ->
+                    _state.update { current -> current.copy(attachments = current.attachments + attachment) }
                 }
                 .onFailure { failure ->
                     if (failure is CancellationException) throw failure
                     _state.update { it.copy(threadError = L10n.t("添加文件失败：${failure.message ?: failure}", "新增檔案失敗：${failure.message ?: failure}", "Add file failed: ${failure.message ?: failure}")) }
                 }
         }
+    }
+
+    fun removeAttachment(id: String) {
+        _state.update { current -> current.copy(attachments = current.attachments.filterNot { it.id == id }) }
     }
 
     fun openThreadFromLibrary(threadId: String) {

@@ -138,6 +138,7 @@ fun SessionScreen(
     placeholderOverride: String? = null,
     onSelectTab: ((ChatGptTab) -> Unit)? = null,
     onAttachFile: ((android.net.Uri) -> Unit)? = null,
+    onRemoveAttachment: (String) -> Unit = {},
     onOpenFinance: (() -> Unit)? = null,
     onWorkIncognito: (() -> Unit)? = null,
     onOpenContext: (() -> Unit)? = null,
@@ -388,6 +389,8 @@ fun SessionScreen(
                     onMicClick = { voice.onMicClick() },
                     voiceRecording = voice.recording,
                     voiceTranscribing = voice.transcribing,
+                    attachments = state.attachments,
+                    onRemoveAttachment = onRemoveAttachment,
                 )
                 }
                 when (composerPopup) {

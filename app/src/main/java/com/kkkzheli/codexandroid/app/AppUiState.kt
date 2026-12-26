@@ -63,6 +63,7 @@ data class AppUiState(
     val threadError: String? = null,
     val sending: Boolean = false,
     val input: String = "",
+    val attachments: List<ComposerAttachment> = emptyList(),
     val turnRunning: Boolean = false,
     val streamingText: String = "",
     val turnResult: String? = null,
