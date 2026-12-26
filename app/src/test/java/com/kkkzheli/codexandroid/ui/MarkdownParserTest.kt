@@ -82,4 +82,28 @@ class MarkdownParserTest {
         assertEquals(emptyList<MdBlock>(), parseMarkdown(""))
         assertEquals(emptyList<MdBlock>(), parseMarkdown("  \n\n "))
     }
+
+    @Test
+    fun bullet_and_ordered_list_lines_become_list_items() {
+        assertEquals(
+            listOf(
+                MdBlock.ListItem("•", "第一项", 0),
+                MdBlock.ListItem("•", "第二项", 0),
+                MdBlock.ListItem("1.", "步骤一", 0),
+                MdBlock.ListItem("2.", "步骤二", 0),
+            ),
+            parseMarkdown("- 第一项\n- 第二项\n1. 步骤一\n2. 步骤二"),
+        )
+    }
+
+    @Test
+    fun indented_nested_bullets_keep_indent_level() {
+        assertEquals(
+            listOf(
+                MdBlock.ListItem("•", "外层", 0),
+                MdBlock.ListItem("•", "内层", 1),
+            ),
+            parseMarkdown("- 外层\n  - 内层"),
+        )
+    }
 }
