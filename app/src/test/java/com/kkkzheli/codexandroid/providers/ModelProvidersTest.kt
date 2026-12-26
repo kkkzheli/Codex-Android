@@ -1,7 +1,15 @@
 // © 2026 kkkzheli — Codex for Android (kkkzheli)
 package com.kkkzheli.codexandroid.providers
 
+import java.io.File
+import java.nio.file.Files
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -98,4 +106,142 @@ class ModelProvidersTest {
     }
 
     private fun com.kkkzheli.codexandroid.protocol.ModelInfo.supportServiceTierForTest(): Boolean = serviceTiers.isNotEmpty()
+
+    @Test
+    fun merge_config_places_catalog_before_all_tables_and_uses_bridge_url_for_anthropic() {
+        val anthropic = CustomModelProvider(
+            id = "anthropic",
+            name = "Anthropic Claude",
+            baseUrl = "https://api.anthropic.com",
+            apiKey = "secret",
+            models = listOf("claude-sonnet-5-6"),
+            format = ProviderFormat.ANTHROPIC,
+            efforts = listOf("low", "medium", "high", "max"),
+            defaultEffort = "high",
+            contextWindow = 1_000_000,
+        )
+        val existing = "# phone block\n[mcp_servers.android_phone]\ncommand = \"/usr/bin/python3\"\n"
+        val merged = ModelProviders.mergeConfig(existing, listOf(anthropic), bridgePort = 43123)
+        val catalogLine = merged.indexOf("model_catalog_json")
+        val firstTable = merged.indexOf("[")
+        assertTrue(catalogLine in 1 until firstTable)
+        assertTrue(merged.contains("model_catalog_json = \"/root/.codex/${ModelProviders.CATALOG_FILE}\""))
+        assertTrue(merged.contains("base_url = \"http://127.0.0.1:43123/proxy/anthropic\""))
+        assertTrue(merged.contains("supports_websockets = false"))
+        assertTrue(merged.contains("wire_api = \"responses\""))
+        assertFalse(merged.contains("secret"))
+        assertEquals(merged, ModelProviders.mergeConfig(merged, listOf(anthropic), bridgePort = 43123))
+    }
+
+    @Test
+    fun parse_model_efforts_and_context_round_trip_and_legacy_defaults() {
+        val provider = CustomModelProvider(
+            id = "gemini",
+            name = "Google Gemini",
+            baseUrl = "https://generativelanguage.googleapis.com/v1beta/openai",
+            apiKey = "k",
+            models = listOf("gemini-3.5-flash"),
+            format = ProviderFormat.OPENAI_CHAT,
+            efforts = listOf("minimal", "low", "medium", "high"),
+            defaultEffort = "high",
+            contextWindow = 1_048_576,
+        )
+        assertEquals(listOf(provider), ModelProviders.decode(ModelProviders.encode(listOf(provider))))
+        val legacy = ModelProviders.decode("[{\"id\":\"old\",\"name\":\"Old\",\"baseUrl\":\"https://old.test\",\"apiKey\":\"\",\"models\":[\"m\"]}]")
+        assertEquals(1, legacy.size)
+        assertEquals(ProviderFormat.RESPONSES, legacy[0].format)
+        assertEquals(DEFAULT_PROVIDER_EFFORTS, legacy[0].efforts)
+        assertEquals("medium", legacy[0].defaultEffort)
+        assertEquals(0, legacy[0].contextWindow)
+        val legacyNone = ModelProviders.decode("[{\"id\":\"deepseek\",\"name\":\"DeepSeek\",\"baseUrl\":\"https://api.deepseek.com\",\"apiKey\":\"\",\"models\":[\"deepseek-flash\"],\"format\":\"responses\",\"efforts\":[\"none\",\"low\",\"high\",\"max\"],\"defaultEffort\":\"high\"}]")
+        assertEquals(listOf("low", "high", "max"), legacyNone[0].efforts)
+        assertEquals("high", legacyNone[0].defaultEffort)
+    }
+
+    @Test
+    fun synthetic_models_carry_provider_reasoning_efforts() {
+        val provider = CustomModelProvider(
+            id = "deepseek",
+            name = "DeepSeek",
+            baseUrl = "https://api.deepseek.com",
+            models = listOf("deepseek-flash", "deepseek-v4-pro"),
+            efforts = listOf("none", "low", "high", "max"),
+            defaultEffort = "high",
+        )
+        val models = ModelProviders.syntheticModels(provider)
+        assertEquals(listOf("low", "high", "max"), models[0].supportedReasoningEfforts)
+        assertEquals("high", models[0].defaultReasoningEffort)
+        assertEquals("high", models[1].defaultReasoningEffort)
+        assertTrue(models[0].isDefault)
+        assertFalse(models[1].isDefault)
+    }
+
+    @Test
+    fun catalog_merges_official_models_with_hidden_custom_metadata() {
+        val base = """{"models":[{"slug":"gpt-6-luna","display_name":"GPT-6-Luna","supported_reasoning_levels":[],"shell_type":"unified_exec","visibility":"list","supported_in_api":true,"priority":1,"support_verbosity":false,"default_verbosity":null,"apply_patch_tool_type":null,"truncation_policy":{"mode":"tokens","limit":10000},"experimental_supported_tools":[],"model_messages":{"instructions_template":"official prompt"}}]}"""
+        val provider = CustomModelProvider(
+            id = "deepseek",
+            name = "DeepSeek",
+            baseUrl = "https://api.deepseek.com",
+            models = listOf("deepseek-flash", "gpt-6-luna"),
+            efforts = listOf("low", "high"),
+            defaultEffort = "high",
+            contextWindow = 1_000_000,
+        )
+        val catalog = ModelProviders.buildCatalog(base, """{"models":[{"slug":"bundled"}]}""", "fallback prompt", listOf(provider))
+        val root = Json.parseToJsonElement(catalog!!) as JsonObject
+        val models = root["models"] as JsonArray
+        assertEquals(2, models.size)
+        val slugs = models.map { ((it as JsonObject)["slug"] as JsonPrimitive).content }
+        assertEquals(listOf("gpt-6-luna", "deepseek-flash"), slugs)
+        val custom = models[1] as JsonObject
+        assertEquals("none", (custom["visibility"] as JsonPrimitive).content)
+        assertEquals(true, (custom["supported_in_api"] as JsonPrimitive).content.toBoolean())
+        assertEquals("unified_exec", (custom["shell_type"] as JsonPrimitive).content)
+        assertEquals("freeform", (custom["apply_patch_tool_type"] as JsonPrimitive).content)
+        assertEquals("high", (custom["default_reasoning_level"] as JsonPrimitive).content)
+        assertEquals(listOf("low", "high"), (custom["supported_reasoning_levels"] as JsonArray).map { (((it as JsonObject)["effort"]) as JsonPrimitive).content })
+        assertEquals(1_000_000L, (custom["context_window"] as JsonPrimitive).content.toLong())
+        val messages = custom["model_messages"] as JsonObject
+        assertEquals("fallback prompt", (messages["instructions_template"] as JsonPrimitive).content)
+        assertTrue(catalog.contains("official prompt"))
+    }
+
+    @Test
+    fun catalog_falls_back_to_bundled_when_cache_missing_and_extracts_legacy_instructions() {
+        val bundled = """{"models":[{"slug":"gpt-bundled","display_name":"Bundled","base_instructions":"legacy prompt","supported_reasoning_levels":[],"shell_type":"unified_exec","visibility":"list","supported_in_api":true,"priority":1,"support_verbosity":false,"default_verbosity":null,"apply_patch_tool_type":null,"truncation_policy":{"mode":"tokens","limit":10000},"experimental_supported_tools":[]}]}"""
+        val provider = CustomModelProvider("kimi", "Kimi", "https://api.moonshot.cn/v1", models = listOf("kimi-k3"))
+        val catalog = ModelProviders.buildCatalog("not json", bundled, null, listOf(provider))!!
+        val root = Json.parseToJsonElement(catalog) as JsonObject
+        val models = root["models"] as JsonArray
+        val custom = models[1] as JsonObject
+        assertEquals("kimi-k3", (custom["slug"] as JsonPrimitive).contentOrNull)
+        assertEquals("legacy prompt", (((custom["model_messages"] as JsonObject)["instructions_template"]) as JsonPrimitive).content)
+        assertNull(ModelProviders.buildCatalog(null, null, "prompt", emptyList()))
+    }
+
+    @Test
+    fun install_writes_catalog_file_and_config_without_api_key() {
+        val rootfs = Files.createTempDirectory("codex-rootfs").toFile()
+        try {
+            val codexDir = File(rootfs, "root/.codex").apply { mkdirs() }
+            File(codexDir, "models_cache.json").writeText("""{"models":[{"slug":"gpt-6-luna","display_name":"GPT-6-Luna","model_messages":{"instructions_template":"official"},"supported_reasoning_levels":[],"shell_type":"unified_exec","visibility":"list","supported_in_api":true,"priority":1,"support_verbosity":false,"default_verbosity":null,"apply_patch_tool_type":null,"truncation_policy":{"mode":"tokens","limit":10000},"experimental_supported_tools":[]}]}""")
+            val provider = CustomModelProvider("anthropic", "Anthropic", "https://api.anthropic.com", "sk-secret", listOf("claude-sonnet-5-6"), ProviderFormat.ANTHROPIC)
+            ModelProviders.install(rootfs, listOf(provider), bridgePort = 40123, baseInstructions = "instructions").getOrThrow()
+            val catalog = File(codexDir, ModelProviders.CATALOG_FILE).readText()
+            assertTrue(catalog.contains("claude-sonnet-5-6"))
+            assertTrue(catalog.contains("instructions"))
+            val config = File(codexDir, "config.toml").readText()
+            assertTrue(config.contains("model_catalog_json = \"/root/.codex/kkkzheli-model-catalog.json\""))
+            assertTrue(config.contains("http://127.0.0.1:40123/proxy/anthropic"))
+            assertFalse(config.contains("sk-secret"))
+            // Removing all providers clears the catalog reference.
+            ModelProviders.install(rootfs, emptyList(), bridgePort = 40123).getOrThrow()
+            val cleared = File(codexDir, "config.toml").readText()
+            assertFalse(cleared.contains("model_catalog_json"))
+            assertFalse(cleared.contains("model_providers"))
+        } finally {
+            rootfs.deleteRecursively()
+        }
+    }
 }

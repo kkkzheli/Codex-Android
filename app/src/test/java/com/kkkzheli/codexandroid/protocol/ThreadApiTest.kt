@@ -6,6 +6,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
@@ -60,6 +61,9 @@ class ThreadApiTest {
         val params = sentParams(transport, 0)
         assertEquals(30, params.int("limit"))
         assertEquals(false, params.bool("archived"))
+        val providers = params["modelProviders"]
+        assertTrue(providers is JsonArray)
+        assertEquals(0, (providers as JsonArray).size)
         assertNull(params["cursor"])
         assertNull(params["searchTerm"])
         assertEquals(

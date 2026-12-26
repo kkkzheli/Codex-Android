@@ -218,8 +218,7 @@ fun SessionScreen(
     val selectedModelInfo = state.models.firstOrNull {
         it.providerId == activeProviderKey && (it.model == state.selectedModel || it.id == state.selectedModel)
     }
-    val modelLabel = selectedModelInfo?.let { desktopModelName(it.displayName) }
-        ?: stringResource(R.string.composer_model_custom)
+    val modelLabel = modelPickerLabel(selectedModelInfo, state.selectedModel)
     val effortText = state.selectedEffort?.let { effortLabel(it) }
     val speedText = state.selectedServiceTier?.let { tierId ->
         selectedModelInfo?.serviceTiers?.firstOrNull { it.id == tierId }?.name ?: tierId
@@ -1104,6 +1103,7 @@ private fun TurnStatusRow(entry: ChatEntry.TurnStatus, usage: TokenUsage?) {
 }
 
 internal fun effortLabel(effort: String): String = when (effort.lowercase()) {
+    "none" -> L10n.t("关闭", "關閉", "Off")
     "minimal" -> L10n.t("极低", "極低", "Minimal")
     "low" -> L10n.t("低", "低", "Low")
     "medium" -> L10n.t("中", "中", "Medium")

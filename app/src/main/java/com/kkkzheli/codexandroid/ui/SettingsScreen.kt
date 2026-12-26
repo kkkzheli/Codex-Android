@@ -46,6 +46,7 @@ import com.kkkzheli.codexandroid.BuildConfig
 import com.kkkzheli.codexandroid.R
 import com.kkkzheli.codexandroid.app.AppUiState
 import com.kkkzheli.codexandroid.app.L10n
+import com.kkkzheli.codexandroid.providers.ProviderDraft
 import com.kkkzheli.codexandroid.ui.theme.CodexColors
 
 const val AUTHOR_GITHUB_URL = "https://github.com/kkkzheli"
@@ -64,7 +65,7 @@ fun SettingsScreen(
     onDeviceCodeLogin: () -> Unit,
     onReopenUrl: () -> Unit,
     onSendTest: () -> Unit,
-    onSaveProvider: (editingId: String?, name: String, id: String, baseUrl: String, apiKey: String, modelsText: String) -> String? = { _, _, _, _, _, _ -> null },
+    onSaveProvider: (ProviderDraft) -> String? = { null },
     onDeleteProvider: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -154,9 +155,9 @@ fun SettingsScreen(
                         SettingsRow(
                             title = L10n.t("模型路由", "模型路由", "Model routing"),
                             description = L10n.t(
-                                "接入 DeepSeek 等兼容 OpenAI Responses API 的模型厂商，并在输入框的模型菜单中切换来源",
-                                "接入 DeepSeek 等相容 OpenAI Responses API 的模型廠商，並在輸入框的模型選單中切換來源",
-                                "Connect DeepSeek and other OpenAI Responses-compatible vendors, then switch sources from the composer model menu",
+                                "一键接入 Anthropic Claude、DeepSeek、Gemini 等主流厂商（支持 Responses、Anthropic Messages 与 OpenAI 兼容 Chat 桥接），并在输入框的模型菜单中切换来源与模型类型",
+                                "一鍵接入 Anthropic Claude、DeepSeek、Gemini 等主流廠商（支援 Responses、Anthropic Messages 與 OpenAI 相容 Chat 橋接），並在輸入框的模型選單中切換來源與模型類型",
+                                "Connect Anthropic Claude, DeepSeek, Gemini and other mainstream vendors (Responses, Anthropic Messages and OpenAI-compatible Chat bridging), then switch source and model type from the composer menu",
                             ),
                             value = if (state.providers.isEmpty()) null else L10n.t("${state.providers.size} 个", "${state.providers.size} 個", "${state.providers.size}"),
                             showChevron = true,

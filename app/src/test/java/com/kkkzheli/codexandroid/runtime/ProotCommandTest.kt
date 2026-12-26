@@ -50,7 +50,7 @@ class ProotCommandTest {
                 "/usr/bin/env",
                 "-i",
                 "HOME=/root",
-                "PATH=${ProotCommand.CODEX_DIR}/bin:${ProotCommand.CODEX_DIR}/codex-path:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+                "PATH=${ProotCommand.CODEX_DIR}/bin:${ProotCommand.CODEX_DIR}/codex-path:${ProotCommand.CODEX_DIR}/codex-resources:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
                 "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt",
                 "CODEX_HOME=/root/.codex",
                 "/bin/true",

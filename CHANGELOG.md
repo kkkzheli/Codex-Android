@@ -3,6 +3,88 @@
 
 本项目所有值得记录的变更都写在这里。格式参考 Keep a Changelog，版本号遵循设计文档 §5.10（`0.x.y`，`versionCode` 单调递增）。
 
+## 0.2.4 — 2026-12-26
+
+**修复屏幕上的模型元数据警告、bubblewrap 报错、模型目录刷新超时与桥接思考事件顺序错误；新增 11 个主流厂商一键模板与 Anthropic Messages / OpenAI 兼容 Chat 本机桥接；各厂商推理强度档位与默认值按官方文档逐一匹配并移除「关闭」档；模型 ID 支持一键联网查询并自动填入；模型菜单彻底区分「模型类型」与「模型来源」，自定义模型支持推理强度；修复自定义厂商线程不显示在历史列表的问题。** `versionCode 6`，`versionName 0.2.4`。
+
+### Fixed — 当前错误提示与日志问题
+
+- **黄色警告 `Model metadata for deepseek-flash not found …`**：配置自定义厂商时由应用生成显式静态模型目录 `kkkzheli-model-catalog.json`，并在 `config.toml` 顶层写入 `model_catalog_json` 指向它；目录合并本机 `/root/.codex/models_cache.json`（缺失时回退到 APK 内嵌的 Codex 0.180.0 官方目录）与全部自定义模型（含推理档位、默认档位、上下文窗口、`instructions_template` 等完整 ModelInfo 字段）。自定义模型以 `visibility = "none"` 写入目录，只通过模型来源选择，不再触发引擎的 Synthetic 回退警告；同时保留对同类回退警告的日志降级兜底。
+- **`ERROR … could not find bubblewrap on path`**：`ProotCommand` 的 guest `PATH` 增加 `$CODEX_DIR/bin`、`$CODEX_DIR/codex-path` 与 `$CODEX_DIR/codex-resources`，Codex 0.180.0 自带的 bubblewrap 可被正常发现；真机日志中该 ERROR 已消失。
+- **`ERROR … failed to refresh available models` / `model catalog refresh after auth change failed or timed out`**：显式静态模型目录后不再回退到联网刷新模型目录，真机启动与长时间运行未再出现刷新超时错误；`classifyEngineLogLevel` 同时把可恢复的 bubblewrap / 模型刷新 / fallback metadata 提示归类为 WARN（除非包含启动失败），避免误导为致命错误。
+- **`ERROR codex_core::util: ReasoningSummaryPartAdded without active item`**：Anthropic 与 Chat 桥接器改为先发送 `response.output_item.added`（reasoning item），再发送 `response.reasoning_summary_part.added`；新增单测断言事件顺序，真机流式思考 + 回复正常且日志不再出现该错误。
+- **自定义厂商线程不出现在侧边栏 / 最近列表**：`thread/list` 请求显式携带空的 `modelProviders: []`（Codex 协议语义为包含全部来源）。此前该筛选项缺省时只返回默认来源线程，导致 DeepSeek / Anthropic / Chat 厂商创建的对话在重启后无法从历史中打开；修复后真机侧边栏立即列出自定义来源线程，并可正常打开、重命名、归档与删除。
+
+### Added — 模型 ID 一键联网查询并填入
+
+- 厂商编辑弹窗的模型 ID 字段新增「一键填入」按钮：填写 Base URL 与 API Key 后点击，应用在 IO 线程联网请求厂商的模型列表接口并自动回填当前可用的对话模型 ID，不再依赖模板里的示例模型名。
+- 新增纯 JVM 的 `ProviderModelFetcher`：
+  - 按接口格式解析地址：Anthropic 使用 `GET {root}/v1/models?limit=1000`（`x-api-key` + `anthropic-version: 2023-06-01`，按 `has_more` / `last_id` 自动翻页最多 8 页）；其余格式使用 `GET {base}/models`（`Authorization: Bearer`，并自动去掉用户误填的 `/chat/completions`、`/responses` 后缀）。
+  - 兼容多种厂商返回结构：OpenAI 兼容 `data[].id`、Anthropic `data[].id` + `display_name`、智谱 `models[].slug`、DashScope 原生 `output.models[].model`、Gemini `models/` 前缀自动剥离，以及 OpenRouter `architecture.output_modalities` / `output_modalities` 输出模态识别；同时解析 DeepSeek / OpenRouter 返回的 `supported_levels`、`context_window` 等元数据供后续使用。
+  - 自动过滤非对话模型：embedding / image / imagen / video / veo / sora / audio / speech / tts / whisper / realtime / rerank / moderation / OCR / guard / safety 等（OpenRouter 额外按输出模态过滤非 text 模型），避免把生图、向量、语音模型写入模型选择器。
+  - 填充策略：优先保留模板中厂商仍提供的模型与当前已填模型，再按厂商返回顺序补充新模型，去重后最多填入 30 个（防止把 OpenRouter / Qwen 的数百个模型一次性写入静态目录导致体积与选择器膨胀）；界面提示查询到的总数与填入数量。
+  - 网络与安全：沿用系统 Wi-Fi 代理，回环地址（`127.0.0.1` / `localhost` / `::1`）强制直连；不跟随重定向；超时 15s 连接 / 30s 读取；非 2xx 提取厂商错误消息并自动把 API Key 替换为 `***` 后显示；Base URL 为空、格式错误或 API Key 为空时给出明确中文 / 繁体 / 英文错误提示。
+- 真机验证（本机 mock 模型列表上游）：`GET /v1/models` 返回 5 个模型（含 embedding / image / tts），点击「一键填入」后模型 ID 字段更新为 `mock-chat, mock-chat-pro`，非对话模型全部被过滤；保存后厂商卡片显示「2 个模型」与「推理：低 / 中 / 高（默认 中）」，模型目录与桥接来源正确生成。
+
+### Changed — 推理强度档位按厂商官方规则匹配
+
+- 移除自定义厂商的「关闭 / 關閉 / Off」推理档位：`KNOWN_PROVIDER_EFFORTS` 不再包含 `none`；旧版已保存的 DeepSeek 等包含 `none` 的配置在解码时自动过滤，默认档位自动回退到官方默认值，无需重新添加。
+- 按各厂商 2026 年官方文档逐一校准模板档位与默认值：
+  - **OpenAI API**（gpt-6.3-astra 等）：低 / 中 / 高 / 超高 / 最高，默认中（官方 `low`–`max`，`medium` 为默认）；
+  - **Anthropic Claude**（Opus / Sonnet / Haiku 5.6/5.5）：低 / 中 / 高 / 超高 / 最高，默认中（`output_config.effort`）；
+  - **DeepSeek**（V4 系列 Responses API）：低 / 高 / 最高，默认高（官方有效档位 `low` / `high` / `max`；原「关闭」与不存在的「中 / 超高」移除）；
+  - **Google Gemini**（OpenAI 兼容 `reasoning_effort`）：极低(minimal) / 低 / 中 / 高，默认中；
+  - **Kimi / Moonshot**（K3）：低 / 高 / 最高，默认最高（官方直连仅接受 `low` / `high` / `max`，原模板误配为低 / 中 / 高、默认中，已修正）；
+  - **Qwen / 通义千问**（Qwen3.8 系列）：低 / 中 / 超高，默认超高（`low` / `medium` / `xhigh`）；
+  - **智谱 GLM**（GLM-5.4 / 5.3+）：低 / 高 / 最高，默认最高（官方 API 仅接受 `low` / `high` / `max`，原模板误含「中」且默认高，已修正）；
+  - **MiniMax M4**：低 / 中 / 高 / 超高 / 最高，默认最高；
+  - **xAI Grok 4.6**：低 / 中 / 高 / 超高，默认高（原默认中已修正为官方默认 `high`）；
+  - **OpenRouter**：低 / 中 / 高 / 超高 / 最高，默认中（网关按模型映射到最近档位）；
+  - **Mistral Large 4**：低 / 中 / 高，默认高（原默认中已修正为官方默认 `high`）。
+- 推理强度中文标签统一为：极低(minimal，仅官方需要的厂商) / 低 / 中 / 高 / 超高 / 最高（英文 Minimal / Low / Medium / High / Extra high / Max）；真机验证 DeepSeek 厂商卡片显示「推理：低 / 高 / 最高（默认 高）」，不再出现「关闭」。
+
+### Added — 主流厂商一键模板
+
+- 设置 → 模型路由 → 添加厂商新增 **11 个主流厂商模板**，点选后一键填入显示名称、标识 ID、Base URL、接口格式、模型示例、推理强度档位、默认档位、上下文窗口与接入说明，通常只需再填写 API Key，模型名可按需修改：
+  - **OpenAI API**（Responses 直连）：`gpt-6.3-astra` / `gpt-6.2-sol` / `gpt-6-luna`；
+  - **Anthropic Claude**（Anthropic Messages）：`claude-opus-5-6` / `claude-sonnet-5-6` / `claude-haiku-5-5`，推理档位 low / medium / high / xhigh / max；
+  - **DeepSeek**（Responses 直连）：`deepseek-flash` / `deepseek-v4-pro`，档位 关闭 / 低 / 高 / 最高（默认高）；
+  - **Google Gemini**（Chat 桥接）：`gemini-3.5-flash` / `gemini-3.1-pro-preview`；
+  - **Kimi (Moonshot)**（Responses 直连）：`kimi-k3.1-pro` / `kimi-k3`，档位 低 / 高 / 最高（默认最高）；
+  - **Qwen / 通义千问**（Responses 直连）：`qwen3.8-max` / `qwen3.8-flash` / `qwen4-max`；
+  - **智谱 GLM**（Responses 直连）：`glm-5.4` / `glm-5`，档位 低 / 高 / 最高（默认最高）；
+  - **MiniMax**（Responses 直连）：`MiniMax-M4`；
+  - **xAI Grok**（Chat 桥接）：`grok-4.6`；
+  - **OpenRouter**（Chat 桥接）：`anthropic/claude-opus-5-6` / `openai/gpt-6.1-sol` / `google/gemini-3.5-flash` / `deepseek/deepseek-v4-pro`；
+  - **Mistral AI**（Chat 桥接）：`mistral-large-latest` / `mistral-5-flash`。
+- 另提供 **Custom · Responses**、**Custom · Anthropic**、**Custom · OpenAI-compatible** 三个空白自定义模板，全部字段可手动编辑。
+- 旧版已保存的自定义厂商自动按内置模板迁移推理档位、默认档位与上下文窗口（例如旧 DeepSeek 配置迁移为 关闭 / 低 / 高 / 最高，默认高，上下文 1,000,000），无需重新添加。
+
+### Added — 本机桥接（Anthropic Messages / OpenAI 兼容 Chat → Codex Responses）
+
+- 新增纯 JVM 的本机回环 HTTP 服务 `ProviderBridgeServer`（仅绑定 `127.0.0.1` 随机端口）与三个桥接模块：
+  - `AnthropicBridge`：把 Codex Responses 请求转换为 Anthropic `POST {base}/v1/messages`（`x-api-key`、`anthropic-version: 2023-06-01`、`stream: true`、`max_tokens: 32000`、`system`、`messages`、`tools`、`tool_choice`、`output_config.effort`），并把 Anthropic SSE 转回 Codex Responses 事件（文本增量、思考摘要增量、带签名的 thinking / redacted_thinking 通过 `encrypted_content` 往返、`tool_use` 映射为 function_call / custom_tool_call、MCP namespace 工具、用量与缓存 Token）。推理强度映射：minimal / low → low，medium → medium，high → high，xhigh → xhigh，max / ultra → max，none 时省略。
+  - `ChatCompletionsBridge`：把 Codex Responses 请求转换为 OpenAI 兼容 `POST {base}/chat/completions`（system / developer 合并为 system 消息、图片为 `image_url`、assistant `tool_calls` 合并、`role: tool` 结果、function + custom 工具 schema、顶层 `reasoning_effort`），并把流式 `content` / `reasoning_content` / `reasoning` / `tool_calls` / `usage` / `error` / `[DONE]` 转回 Codex Responses 事件；默认不发送 `stream_options` 与 `parallel_tool_calls` 以兼容更多厂商。
+  - `ProviderBridgeServer`：路径 `/proxy/{providerId}/responses`，Bearer 令牌与厂商 API Key 常量时间校验；上游连接读取系统代理但**回环地址强制 `Proxy.NO_PROXY`**，避免本机测试与本地网关被 Wi-Fi 代理劫持；非 2xx 响应把状态码与提取后的厂商错误消息原样转发给 Codex（日志与响应中的 API Key 自动脱敏）；支持 `Expect: 100-continue`、Content-Length 与 chunked、长流式读取与取消。
+- 新增 `network_security_config.xml`：在保持 `usesCleartextTraffic="false"` 的前提下，仅对 `localhost` 与 `127.0.0.1` 放行明文 HTTP，用于本机桥接；第三方厂商连接仍只走 HTTPS。
+- API Key 只在启动引擎时通过进程环境变量传入，桥接与上游请求均不把 Key 写入 `config.toml`、应用日志或异常文本。
+
+### Changed — 模型选择菜单与推理强度
+
+- 修复底栏与菜单固定显示「自定义 / Custom」的误导：新增 `modelPickerLabel`，按当前模型来源显示真实模型名（自定义来源显示模型 ID，官方来源显示桌面端模型名，未选择时显示「未选择模型」），底部模型标签随所选模型实时变化；真机验证选择 `mock-claude` / `mock-chat` 时分别显示 `mock-claude 中` / `mock-chat 中`，不再出现「自定义」。
+- 模型菜单主页面重构为清晰的层级：
+  - **模型类型**：显示当前来源下选中的模型名与箭头，点击进入该来源的模型列表（标题如「模型类型 · DeepSeek」）；
+  - **模型来源**：显示当前来源名称与箭头，点击进入来源列表（官方内置、各自定义厂商及其 Base URL 与接口格式）；
+  - **推理强度**：对官方与自定义模型均显示滑块（使用该模型声明的 `supportedReasoningEfforts` 档位，并标注默认档位；`none` 显示为 关闭 / 關閉 / Off）；
+  - **速度**：保留官方 Fast / Ultrafast 档位区块。
+- 自定义模型不再被当作「无推理强度」：`ModelProviders.syntheticModels`、静态目录与编码 / 解码均支持推理档位与默认档位；真机验证自定义模型滑块可从「高」调到「低」并立即生效。
+- 来源列表、模型列表与编辑弹窗全部三语（英文默认 / 简体中文 / 繁体中文）。
+
+### Testing
+
+- 单元测试 270 个全部通过（新增 `ProviderTemplatesTest`、`ProviderModelFetcherTest`、`EngineLogLevelTest`、`BridgeTestSupport`、`AnthropicBridgeTest`、`ChatCompletionsBridgeTest`、`ProviderBridgeServerTest`，并扩展 `ModelProvidersTest`、`DesktopCopyTest`、`ProotCommandTest`、`ThreadApiTest`；覆盖模板完整性 / 各厂商官方档位 / 校验 / 迁移、模型列表地址与鉴权头、OpenAI / Anthropic / 智谱 / DashScope / OpenRouter 返回解析、Anthropic 分页、非对话模型过滤与填充优先级、错误脱敏、静态目录生成与写入 / 清理、配置顺序与桥接地址、Anthropic 与 Chat 请求映射、思考签名与 redacted thinking 往返、工具与 MCP namespace、推理强度映射、SSE 翻译与事件顺序、回环代理旁路、鉴权失败与上游 4xx/5xx 转发、线程列表 `modelProviders: []` 等）。
+- 真机验证（华为 测试机，Android 10，debug 覆盖安装）：冷启动日志无模型元数据警告、无 bubblewrap ERROR、无模型刷新超时 ERROR；模型路由页 14 个模板全部可见；添加 Anthropic 桥接来源（本机 mock 上游）后完成完整对话，思考链与回复正常渲染且日志无 `ReasoningSummaryPartAdded without active item`；再添加 OpenAI 兼容 Chat 桥接来源完成完整对话，请求命中 `/v1/chat/completions`（Bearer 鉴权、`reasoning_effort` 正确、无 `parallel_tool_calls` / `stream_options`），思考链与回复正常渲染；验证菜单「模型类型 / 模型来源」分离、底栏模型名跟随、推理强度滑块可用；修复后侧边栏历史立即显示自定义来源线程；新增「一键填入」后使用本机 mock 上游验证联网查询并回填模型 ID（`mock-chat, mock-chat-pro`，过滤 embedding / image / tts）、保存后卡片与静态目录正确；DeepSeek 卡片显示「推理：低 / 高 / 最高（默认 高）」；已删除全部测试厂商与测试线程、恢复 DeepSeek 来源，移除临时 `adb reverse` 端口与 mock 上游。
+
 ## 0.2.3 — 2026-12-26
 
 **日志页新增完整日期筛选、时段筛选与错误标注，读取全部历史日期与全部条目。** `versionCode 5`，`versionName 0.2.3`。

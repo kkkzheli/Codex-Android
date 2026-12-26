@@ -123,6 +123,7 @@ class AppServerClient(private val rpc: JsonRpcClient) {
         val params = buildJsonObject {
             put("limit", limit)
             put("archived", archived)
+            put("modelProviders", buildJsonArray {})
             if (cursor != null) put("cursor", cursor)
             if (searchTerm != null) put("searchTerm", searchTerm)
         }

@@ -101,4 +101,30 @@ class DesktopCopyTest {
         assertFalse(accessModeIsWarning(RunMode.AUTO))
         assertTrue(accessModeIsWarning(RunMode.FULL_ACCESS))
     }
+
+    @Test
+    fun model_picker_label_tracks_selected_model_and_never_says_custom() {
+        val custom = ModelInfo(
+            id = "custom:deepseek:deepseek-flash",
+            model = "deepseek-flash",
+            displayName = "deepseek-flash",
+            isDefault = true,
+            hidden = false,
+            defaultReasoningEffort = "high",
+            supportedReasoningEfforts = listOf("none", "low", "high", "max"),
+            providerId = "deepseek",
+        )
+        assertEquals("deepseek-flash", modelPickerLabel(custom, "deepseek-flash"))
+        val official = custom.copy(
+            id = "gpt-6-luna",
+            model = "gpt-6-luna",
+            displayName = "GPT-6-Luna",
+            providerId = null,
+        )
+        assertEquals("6 Luna", modelPickerLabel(official, "gpt-6-luna"))
+        assertEquals("deepseek-flash", modelPickerLabel(null, "deepseek-flash"))
+        assertEquals("未选择模型", modelPickerLabel(null, null))
+        assertEquals("未选择模型", modelPickerLabel(null, "  "))
+        assertFalse(modelPickerLabel(custom, "deepseek-flash") == "自定义")
+    }
 }

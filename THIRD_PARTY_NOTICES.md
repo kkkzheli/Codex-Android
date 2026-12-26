@@ -37,6 +37,7 @@
 - 许可证：**Apache-2.0**（包内 `package/package.json` 中 `"license": "Apache-2.0"`）。
 - 上游项目：<https://github.com/openai/codex>（Copyright OpenAI）。
 - 包内附带 `codex-resources/voice/NOTICE.md` 及 `codex-resources/voice/licenses/` 下的第三方许可证：PCRE2、libffi、Opus、proxy-libintl、sljit、zlib、LGPL-2.1 等；这些声明随 Codex 发行包一并保留在 APK 内的 rootfs 中（`/usr/local/lib/codex/vendor/aarch64-unknown-linux-musl/codex-resources/voice/`）。
+- 自 0.2.4 起，APK 的 `app/src/main/assets/model_catalog/` 内嵌同一版本 Codex 上游仓库的模型目录（`codex-models-0.180.0.json`，来自上游 `models.json`）与基础指令（`base-instructions-0.180.0.md`，来自上游 `prompt.md`），用于在本地生成自定义厂商模型的离线静态目录（`model_catalog_json`）。同样适用 **Apache-2.0** 许可，Copyright OpenAI；未修改其内容。
 
 ## 6. Mozilla CA 证书包（cacert.pem）
 

@@ -6,7 +6,7 @@
 
 一个原生 Android 应用（Kotlin + Jetpack Compose + Material 3）：在手机本地通过 PRoot 运行**官方 OpenAI Codex 引擎**（Codex CLI 0.180.0 `app-server`），同时内置一套桌面风格 **ChatGPT / Codex 桌面端**的界面，直接连接 OpenAI 云端获取实时模型目录、账户资料、额度与用量。
 
-当前版本 **v0.2.3**：日志页新增完整日期筛选（日历弹窗 + 全部历史日期）、时段筛选（全天 / 凌晨 / 上午 / 下午 / 晚上）、日期错误计数徽标、顶部红色错误标注条与「仅错误」筛选，并移除 90 天与单日 3000 条限制，读取全部历史日期与全部日志；延续 v0.2.2 的启动闪退 / 登录按钮闪现修复、官方 Fast 提速档位（`/fast` 与模型菜单速度选择）、自定义模型厂商路由（设置 → 模型路由，支持 DeepSeek 等 Responses API 兼容厂商）、设置页 GitHub 仓库 / 个人主页链接与**桌面端 Codex 风格默认展开思考链**（简约星芒 SVG 图标 + 流式动效，摘要与详细推理同时呈现）；保留手机操控 MCP、语音转文字与桌面端界面桌面风格。
+当前版本 **v0.2.4**：新增 **11 个主流厂商一键模板**（OpenAI API、Anthropic Claude、DeepSeek、Google Gemini、Kimi、Qwen、智谱 GLM、MiniMax、xAI Grok、OpenRouter、Mistral）与 3 个自定义模板，**各厂商推理强度档位与默认值按官方文档逐一匹配**（移除「关闭」档，DeepSeek / Kimi / GLM 为官方低 / 高 / 最高，Anthropic / OpenAI / MiniMax / OpenRouter 为低 / 中 / 高 / 超高 / 最高，Gemini 含官方 minimal，Grok 为低 / 中 / 高 / 超高，Mistral 为低 / 中 / 高）；模型 ID 支持**一键联网填入**（自动调用厂商模型列表接口、过滤非对话模型并更新模型名）；在原有 Responses 直连之外，新增 **Anthropic Messages** 与 **OpenAI 兼容 Chat Completions** 两种格式的**本机桥接**（自动转换为 Codex Responses，支持流式文本、思考链、工具调用、图片与推理强度；只需填写 API Key 与模型名）；并修复自定义模型元数据缺失警告、bubblewrap PATH 报错、模型目录刷新超时、思考事件顺序错误与自定义厂商线程不出现在历史列表等问题；模型菜单彻底区分「模型类型 / 模型来源」，自定义模型支持推理强度滑块，底部模型标签实时跟随所选模型而不再固定显示「自定义」。延续 v0.2.3 的完整日期 / 时段日志筛选与 v0.2.2 的 Fast 提速、思考链、手机操控 MCP 与桌面端界面桌面风格。
 
 ## 功能一览
 
@@ -21,12 +21,12 @@
 | 数学公式 | 内嵌 KaTeX 0.19.2：`$$…$$` / `\[…\]` 独立公式与 `$…$` / `\(…\)` 行内公式（流式期间纯文本回退） |
 | 图片生成 | 进行中显示桌面同款流光扫光占位面板「正在生成图片…」，完成后图片淡入缩放出现；失败原因（如额度用尽）以横幅显示 |
 | MCP 交互窗 | `mcpToolCall` 卡片：应用徽标、应用名 / 工具名、运行中 / 成功 / 失败状态、可展开详情（服务、状态、参数、进度记录、结果输出、耗时）、错误横幅与重新连接 / 重新认证按钮、折叠时结果摘要 |
-| Codex 模式 | 完整会话界面（**默认展开的思考链卡片**：简约星芒 SVG 图标、流式 shimmer、「思考中」流式占位、可折叠，摘要与详细推理同时展示，无摘要时明确提示加密推理；计划、命令卡片、文件变更 diff、审批底部弹层、停止 / 追加）；线程新建 / 重命名 / 归档 / 删除；模型、推理强度与**官方 Fast 速度档位**（模型菜单「速度」区块，按官方 `model/list` 下发档位显示，`/fast` 切换，开启后显示「… Fast」）；**自定义模型来源**（模型菜单「模型来源」页切换 ChatGPT / DeepSeek 等已配置厂商）；三种运行模式（手动审批 / 自动审批 / 完全访问）；工作区文件附件（`@uploads/…`）；渲染协议全部 item 类型（MCP 工具调用及进度 / 动态工具 / 网络搜索 / 图片生成与查看 / 上下文压缩 / 代码审查 / 多代理协作）；圆形发送 / 停止按钮在文字过长时不变形 |
+| Codex 模式 | 完整会话界面（**默认展开的思考链卡片**：简约星芒 SVG 图标、流式 shimmer、「思考中」流式占位、可折叠，摘要与详细推理同时展示，无摘要时明确提示加密推理；计划、命令卡片、文件变更 diff、审批底部弹层、停止 / 追加）；线程新建 / 重命名 / 归档 / 删除；模型、推理强度与**官方 Fast 速度档位**（模型菜单「速度」区块，按官方 `model/list` 下发档位显示，`/fast` 切换，开启后显示「… Fast」）；**模型类型与模型来源分离**（主菜单第一行显示当前实际模型并可进入该来源的模型列表，第二行显示模型来源并可切换 ChatGPT / 已配置厂商；底栏显示真实模型名而不再写死「自定义」）；**自定义模型推理强度**（按各厂商官方档位显示滑块，例如 DeepSeek 低 / 高 / 最高、OpenAI / Anthropic 低 / 中 / 高 / 超高 / 最高，默认档位与官方一致）；三种运行模式（手动审批 / 自动审批 / 完全访问）；工作区文件附件（`@uploads/…`）；渲染协议全部 item 类型（MCP 工具调用及进度 / 动态工具 / 网络搜索 / 图片生成与查看 / 上下文压缩 / 代码审查 / 多代理协作）；圆形发送 / 停止按钮在文字过长时不变形 |
 | 手机操控 | 自动注册 `android_phone` MCP（仅 127.0.0.1 + 随机令牌）：打开网址（默认浏览器）、网页搜索、按名称/包名启动应用、列出应用、回桌面、读写剪贴板、系统分享、打开系统设置；聊天里说“帮我打开浏览器访问 baidu.com”即可直接操作手机；加号菜单中的插件来自引擎 `plugin/installed` 已安装项（如 Browser Use 需在 ChatGPT 插件页重新连接） |
 | 语音输入 | 录音（16 kHz WAV）→ ChatGPT 后端转写并写入输入框；录音中显示红色圆形停止按钮与进度；首次使用申请麦克风权限 |
 | 上下文与用量 | 输入框上方「● 上下文 N%」胶囊 → 上下文占用弹窗（窗口、已用、比例、输入/输出/推理/缓存 Token、压缩上下文）；剩余用量弹窗（额度窗口、剩余比例、重置时间、进度条、积分、升级链接）；Token 统计（今日 / 累计 / 单日峰值 / 连续天数 / 最长回合时长） |
 | 斜杠命令 | `/model` `/fast` `/plan` `/goal` `/review` `/compact` `/status` `/usage` `/mcp` `/new` `/clear` `/settings` `/help`（输入 `/` 弹出面板，发送时同样生效；新会话可直接 `/goal`、`/review`；`/compact` 完成后显示“上下文已压缩”卡片；`/fast` 切换官方 Fast 提速档位；`/mcp` 显示工具数、认证与运行时状态并可重新认证） |
-| 模型路由 | 设置 → 模型路由：通用接入兼容 OpenAI **Responses API** 的模型厂商（DeepSeek、网关、自建服务等）；填写名称、ID、Base URL、API Key 与模型 ID；写入受管的 `[model_providers.<id>]` 配置，API Key 仅经进程环境变量传入、不落配置文件/日志；保存后自动重启引擎生效 |
+| 模型路由 | 设置 → 模型路由：**11 个主流厂商一键模板**（OpenAI API、Anthropic Claude、DeepSeek、Google Gemini、Kimi、Qwen、智谱 GLM、MiniMax、xAI Grok、OpenRouter、Mistral）+ 3 个自定义模板，点选后自动填入名称、Base URL、接口格式、模型示例、**与官方一致的推理档位 / 默认档位**与上下文窗口，通常只需再填 API Key；**模型 ID「一键填入」**：联网请求厂商模型列表（OpenAI 兼容 `GET {base}/models`、Anthropic 分页 `GET /v1/models`，兼容智谱 `models[].slug` 与 DashScope `output.models[].model`，并识别 OpenRouter 输出模态），自动过滤 embedding / 图片 / 视频 / 音频 / TTS / 重排等非对话模型，优先保留模板与当前模型后填入最多 30 个对话模型 ID；支持 **Responses 直连**、**Anthropic Messages 本机桥接**（`/v1/messages` ↔ Codex Responses）与 **OpenAI 兼容 Chat 本机桥接**（`/chat/completions` ↔ Codex Responses），桥接仅监听 `127.0.0.1` 并双向转换流式文本、思考链、工具调用、图片与推理强度；自定义模型可设置推理档位 / 默认档位 / 上下文窗口；写入受管的 `[model_providers.<id>]` 与静态模型目录（`model_catalog_json`），API Key 仅保存在本机私有 SharedPreferences 并经进程环境变量传入，不写入 `config.toml` 或日志；保存后自动重启引擎生效；自定义厂商线程同样显示在侧边栏历史中 |
 | 日志 | 设置 → 运行日志：读取所有历史日期的 Codex app-server 日志（`logs_*.sqlite`，全部条目）与应用日志（`files/applogs/app-YYYY-MM-DD.log`）；「选择日期…」日历弹窗 + 全部有日志日期芯片（显示当日错误数，如「错 75」）；时段筛选（全天 / 凌晨 0–6 / 上午 6–12 / 下午 12–18 / 晚上 18–24）；级别筛选（全部 / 警告与错误 / 仅错误）；顶部红色错误标注条「本时段标注错误 N 条」，点击只看错误；ERROR 红色、WARN 橙色带浅色背景与左侧色条，中文级别徽标（错误 / 警告 / 信息 / 调试 / 追踪），自动清除 ANSI 控制符，长消息可展开全文 |
 | 设置 | 账户、退出登录、模型路由、运行日志、关于、**GitHub 仓库**（<https://github.com/kkkzheli/Codex-Android>）、**个人主页**（<https://github.com/kkkzheli>）、诊断与引擎自检 |
 | 侧边栏 | ChatGPT / Codex 模式切换；新聊天、资料库（搜索全部对话与任务）、代码审查（未提交 / 基础分支 / 提交 / 自定义）、插件、财务（剩余用量）、更多（帮助文档 / 检查更新 / 关于 / 退出登录）；项目分组线程、最近列表、账户头像与菜单 |
@@ -44,7 +44,9 @@
 - 语音转文字需要已登录 ChatGPT 且网络可访问 `chatgpt.com`；不依赖设备自带语音识别服务。
 - Fast / Ultrafast 提速档位由 OpenAI 模型目录与账号权限决定（模型菜单「速度」区块只显示官方下发的档位）；当前账号目录未下发档位时显示「未提供提速档位」，可改用较低推理强度提速，Fast 会消耗更多额度。
 - 当前 Codex 模型目录的 `default_reasoning_summary = none`，官方接口只返回加密推理内容而不提供可读思考摘要；应用在思考阶段始终显示带星芒图标的「思考中」卡片，模型返回可读摘要时完整展示，无摘要时明确提示，不伪造思考链。
-- 自定义模型厂商仅支持兼容 OpenAI **Responses API** 的端点（Codex 0.180 已不支持 `wire_api = "chat"`）；自定义模型不显示推理强度滑块，模型 ID 以厂商官方文档为准（DeepSeek 示例：`https://api.deepseek.com/`，`deepseek-flash` / `deepseek-v4-pro`）。
+- 自定义模型厂商支持 **Responses 直连**、**Anthropic Messages 本机桥接**与 **OpenAI 兼容 Chat 本机桥接**；模型 ID、可用推理档位与上下文窗口以模板和厂商官方文档为准，可手动修改。推理强度档位按各厂商官方 API 匹配，不提供「关闭 / Off」档（如需关闭思考请由厂商控制台或官方参数控制）：OpenAI API / Anthropic / MiniMax 为低 / 中 / 高 / 超高 / 最高，DeepSeek / Kimi K3 / 智谱 GLM-5.3+ 为低 / 高 / 最高，Google Gemini 为极低(minimal) / 低 / 中 / 高，xAI Grok 4.6 为低 / 中 / 高 / 超高，Qwen3.8 为低 / 中 / 超高，Mistral Large 4 为低 / 中 / 高，OpenRouter 为低 / 中 / 高 / 超高 / 最高；厂商更新档位后可在模板基础上按官方文档调整。Anthropic Messages 桥接需要厂商支持标准 `tool_use` / `thinking` 流式协议与足够大的工具列表（Codex 会发送约 300+ 工具定义）；Chat 桥接的思维链与工具调用能力取决于厂商是否返回 `reasoning_content` 与 `tool_calls`。
+- 模型 ID「一键填入」需要厂商提供模型列表接口且 API Key 有权限；若厂商未开放 `/models`（或返回格式特殊）会显示错误信息，仍可手动填写模型 ID。填入结果最多保留 30 个对话模型（优先模板与当前模型），其余可在字段中手动增删。
+- 配置自定义厂商后会写入显式静态模型目录（本机 `models_cache.json` 优先，缺失时回退到 APK 内嵌的 Codex 0.180.0 官方目录），因此自定义模型不再触发「Model metadata not found」警告，同时引擎不再联网刷新模型目录；官方内置来源的模型列表可能停留在本机缓存 / 内嵌 0.180.0 目录。
 - 设备码登录 UI 已接入，主要验证路径为浏览器 OAuth。
 
 ## 安装
@@ -52,10 +54,10 @@
 需要 Android 10（API 29）及以上、arm64 设备。
 
 ```powershell
-adb install -r Codex-Android-0.2.3-release.apk
+adb install -r Codex-Android-0.2.4-release.apk
 ```
 
-- Debug 包：`Codex-Android-0.2.3-debug.apk`（与 release 包签名不同，二者互相覆盖安装前需先卸载）。
+- Debug 包：`Codex-Android-0.2.4-debug.apk`（与 release 包签名不同，二者互相覆盖安装前需先卸载）。
 - 首次打开会自动解压运行环境（需要约 700 MB 可用空间与数十秒），之后启动很快。
 - 若网络需要代理才能访问 OpenAI：在手机 **Wi-Fi 设置中配置 HTTP 代理**即可，应用会自动读取系统代理并传给引擎。
 - 在登录页选择「登录 ChatGPT」完成登录后即可使用；侧边栏「更多 → 检查更新」可随时检查新版本。
@@ -81,6 +83,7 @@ $env:JAVA_HOME = 'C:\Program Files\Android\Android Studio\jbr'
 
 - 运行时版本与 SHA-256 锁定在 `scripts/runtime.lock.json`；`preBuild` 会校验运行时资产是否齐全。
 - KaTeX 0.19.2 资源随仓库提交在 `app/src/main/assets/katex/`（MIT，见 `THIRD_PARTY_NOTICES.md`）。
+- 离线模型目录与基础指令资源位于 `app/src/main/assets/model_catalog/`（来自 Codex 0.180.0，Apache-2.0，见 `THIRD_PARTY_NOTICES.md`）。
 - Release 签名：`keystore.properties`（`storeFile`、`storePassword`、`keyAlias`、`keyPassword`、`certSha256`）放在仓库外；未提供时 release 会回退到 debug 签名，仅供本地验证，请勿分发。
 
 ### 为什么是 `targetSdk 28` 和仅 arm64
@@ -94,7 +97,7 @@ $env:JAVA_HOME = 'C:\Program Files\Android\Android Studio\jbr'
 - `KkkzheliIntegrity` 在启动时校验 APK 签名证书 SHA-256，不一致时进入 `KkkzheliTamperedScreen` 并禁用功能。
 - 登录凭据只保存在应用私有目录的 rootfs 内（`/root/.codex/auth.json`）；自定义厂商 API Key 仅保存在应用私有 SharedPreferences（`allowBackup=false`），启动引擎时通过进程环境变量传入，不写入 `config.toml`、日志或仓库；仓库与 APK 中不包含任何账号 token、聊天记录、家庭网络地址。
 - 引擎日志在写入界面前做脱敏（Bearer、`access_token`、`refresh_token`、`id_token`、`api_key`、`authorization`、`password` 等）。
-- `android:allowBackup="false"`；`usesCleartextTraffic="false"`，仅 HTTPS。
+- `android:allowBackup="false"`；`usesCleartextTraffic="false"`，仅通过 `network_security_config` 对回环地址 `localhost` / `127.0.0.1` 放行明文（供本机桥接与测试使用），其余网络一律 HTTPS。
 - 本项目不绕过 OpenAI 的地区、账号或付费限制，只使用标准 HTTPS 访问 OpenAI；网络可达性取决于你的网络环境（应用只沿用手机系统代理设置）。
 
 ## 许可证

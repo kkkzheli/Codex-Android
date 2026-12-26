@@ -3,6 +3,7 @@ package com.kkkzheli.codexandroid.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -156,35 +157,95 @@ fun ModelEffortPopup(
             ModelPopupPage.Effort -> Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
             ) {
-                Text(
-                    text = state.selectedEffort?.let { effortLabel(it) } ?: stringResource(R.string.session_model_default_tag),
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = CodexColors.TextPrimary,
-                )
                 Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
                         .clickable { page = ModelPopupPage.Models }
-                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                        .padding(horizontal = 4.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = stringResource(R.string.composer_model_custom),
-                        fontSize = 13.sp,
-                        color = CodexColors.TextSecondary,
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = L10n.t("模型类型", "模型類型", "Model type"),
+                            fontSize = 11.sp,
+                            color = CodexColors.TextMuted,
+                        )
+                        Text(
+                            text = modelPickerLabel(modelInfo, state.selectedModel),
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = CodexColors.TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     Icon(
                         imageVector = Icons.Default.KeyboardArrowRight,
                         contentDescription = null,
                         tint = CodexColors.TextSecondary,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(18.dp),
                     )
                 }
-                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { page = ModelPopupPage.Providers }
+                        .padding(horizontal = 4.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = L10n.t("模型来源", "模型來源", "Model source"),
+                            fontSize = 11.sp,
+                            color = CodexColors.TextMuted,
+                        )
+                        Text(
+                            text = activeProviderName,
+                            fontSize = 13.sp,
+                            color = CodexColors.TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Default.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = CodexColors.TextSecondary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(CodexColors.Divider),
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = L10n.t("推理强度", "推理強度", "Reasoning effort"),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = CodexColors.TextSecondary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = state.selectedEffort?.let { effortLabel(it) }
+                            ?: modelInfo?.defaultReasoningEffort?.takeIf { it.isNotBlank() }?.let { effortLabel(it) }
+                            ?: stringResource(R.string.session_model_default_tag),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = CodexColors.AccentSoft,
+                    )
+                }
                 if (efforts.isNotEmpty()) {
                     val index = effortIndex(efforts, state.selectedEffort).let { if (it < 0) 0 else it }
                     Slider(
@@ -206,20 +267,37 @@ fun ModelEffortPopup(
                             .fillMaxWidth()
                             .height(34.dp),
                     )
+                    if (efforts.size > 1) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween,
+                        ) {
+                            Text(effortLabel(efforts.first()), fontSize = 10.sp, color = CodexColors.TextMuted)
+                            Text(effortLabel(efforts.last()), fontSize = 10.sp, color = CodexColors.TextMuted)
+                        }
+                    }
                 } else {
                     Text(
                         text = stringResource(R.string.composer_effort_unavailable),
                         fontSize = 12.sp,
                         color = CodexColors.TextMuted,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
                     )
                 }
+                Spacer(Modifier.height(8.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(CodexColors.Divider),
+                )
                 Spacer(Modifier.height(8.dp))
                 Text(
                     text = L10n.t("速度", "速度", "Speed"),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     color = CodexColors.TextSecondary,
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
                 )
                 SpeedOptionRow(
                     title = L10n.t("标准", "標準", "Standard"),
@@ -244,30 +322,7 @@ fun ModelEffortPopup(
                         ),
                         fontSize = 11.sp,
                         color = CodexColors.TextMuted,
-                        modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 4.dp),
-                    )
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { page = ModelPopupPage.Providers }
-                        .padding(horizontal = 6.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = L10n.t("模型来源：$activeProviderName", "模型來源：$activeProviderName", "Model source: $activeProviderName"),
-                        fontSize = 13.sp,
-                        color = CodexColors.TextSecondary,
-                        modifier = Modifier.weight(1f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Icon(
-                        imageVector = Icons.Default.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = CodexColors.TextSecondary,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
                     )
                 }
             }
@@ -277,14 +332,29 @@ fun ModelEffortPopup(
                     .fillMaxWidth()
                     .padding(vertical = 2.dp),
             ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { page = ModelPopupPage.Effort }
+                        .padding(start = 16.dp, end = 12.dp, top = 6.dp, bottom = 2.dp),
+                ) {
+                    Text(
+                        text = "‹ " + L10n.t("返回", "返回", "Back"),
+                        fontSize = 12.sp,
+                        color = CodexColors.AccentSoft,
+                    )
+                }
                 Text(
                     text = L10n.t("模型来源", "模型來源", "Model source"),
                     fontSize = 13.sp,
                     color = CodexColors.TextSecondary,
-                    modifier = Modifier.padding(start = 16.dp, top = 6.dp, bottom = 6.dp),
+                    modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 6.dp),
                 )
-                val sources = listOf(Triple(ModelProviders.OPENAI, "ChatGPT / OpenAI", "")) +
-                    state.providers.map { Triple(it.id, it.name, it.baseUrl) }
+                val sources = listOf(
+                    Triple(ModelProviders.OPENAI, "ChatGPT / OpenAI", L10n.t("官方内置", "官方內建", "Official built-in")),
+                ) + state.providers.map {
+                    Triple(it.id, it.name, "${it.baseUrl} · ${providerFormatLabel(it.format)}")
+                }
                 sources.forEach { (id, name, subtitle) ->
                     val selected = id == activeProvider
                     Row(
@@ -295,7 +365,7 @@ fun ModelEffortPopup(
                             .background(if (selected) CodexColors.MenuSelected else Color.Transparent)
                             .clickable {
                                 onSelectProvider(id)
-                                page = ModelPopupPage.Effort
+                                page = ModelPopupPage.Models
                             }
                             .padding(horizontal = 10.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -330,7 +400,11 @@ fun ModelEffortPopup(
                     }
                 }
                 Text(
-                    text = L10n.t("可在 设置 → 模型路由 中添加 DeepSeek 等厂商", "可在 設定 → 模型路由 中新增 DeepSeek 等廠商", "Add DeepSeek or other vendors in Settings → Model routing"),
+                    text = L10n.t(
+                        "可在 设置 → 模型路由 中添加 Anthropic、DeepSeek 等厂商",
+                        "可在 設定 → 模型路由 中新增 Anthropic、DeepSeek 等廠商",
+                        "Add Anthropic, DeepSeek and other vendors in Settings → Model routing",
+                    ),
                     fontSize = 11.sp,
                     color = CodexColors.TextMuted,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -342,12 +416,30 @@ fun ModelEffortPopup(
                     .fillMaxWidth()
                     .padding(vertical = 2.dp),
             ) {
-                Text(
-                    text = L10n.t("选择模型 · $activeProviderName", "選擇模型 · $activeProviderName", "Choose model · $activeProviderName"),
-                    fontSize = 13.sp,
-                    color = CodexColors.TextSecondary,
-                    modifier = Modifier.padding(start = 16.dp, top = 6.dp, bottom = 6.dp),
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = L10n.t("模型类型 · $activeProviderName", "模型類型 · $activeProviderName", "Model type · $activeProviderName"),
+                        fontSize = 13.sp,
+                        color = CodexColors.TextSecondary,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = L10n.t("切换来源", "切換來源", "Change source"),
+                        fontSize = 11.sp,
+                        color = CodexColors.AccentSoft,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { page = ModelPopupPage.Providers }
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                    )
+                }
                 if (providerModels.isEmpty()) {
                     Text(
                         text = stringResource(R.string.composer_model_empty),
@@ -372,7 +464,7 @@ fun ModelEffortPopup(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = desktopModelName(model.displayName),
+                            text = modelPickerLabel(model, model.model),
                             fontSize = 15.sp,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                             color = CodexColors.TextPrimary,

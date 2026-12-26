@@ -21,7 +21,7 @@ object ProotCommand {
     const val CODEX_BIN = "$CODEX_DIR/bin/codex"
 
     private const val GUEST_PATH =
-        "$CODEX_DIR/bin:$CODEX_DIR/codex-path:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+        "$CODEX_DIR/bin:$CODEX_DIR/codex-path:$CODEX_DIR/codex-resources:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
     fun build(
         paths: ProotPaths,

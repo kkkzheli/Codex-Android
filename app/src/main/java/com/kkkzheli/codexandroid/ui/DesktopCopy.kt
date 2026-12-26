@@ -47,6 +47,17 @@ fun composerPlaceholder(hasThread: Boolean): String =
 fun effortOptions(model: ModelInfo?): List<String> =
     model?.supportedReasoningEfforts.orEmpty()
 
+/** Label for the currently selected model; never falls back to the misleading generic "Custom". */
+fun modelPickerLabel(model: ModelInfo?, selectedSlug: String?): String {
+    if (model != null) {
+        if (model.providerId != null) return model.displayName.ifBlank { model.model }
+        return desktopModelName(model.displayName).ifBlank { model.model }
+    }
+    val slug = selectedSlug?.trim().orEmpty()
+    if (slug.isNotEmpty()) return slug
+    return L10n.t("未选择模型", "未選擇模型", "No model selected")
+}
+
 fun effortIndex(efforts: List<String>, current: String?): Int {
     if (current == null) return -1
     return efforts.indexOfFirst { it.equals(current, ignoreCase = true) }

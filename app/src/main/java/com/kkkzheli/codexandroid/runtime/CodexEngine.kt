@@ -455,15 +455,7 @@ class CodexEngine(
         val timestamp = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
         val line = "[$timestamp] ${redact(message)}"
         _logs.update { (it + line).takeLast(MAX_LOG_LINES) }
-        val level = when {
-            message.contains("错误", ignoreCase = true) || message.contains("Error", ignoreCase = true) ||
-                message.contains("失败", ignoreCase = true) || message.contains("Failed", ignoreCase = true) ||
-                message.contains("异常", ignoreCase = true) -> "ERROR"
-
-            message.contains("警告", ignoreCase = true) || message.contains("Warning", ignoreCase = true) -> "WARN"
-            else -> "INFO"
-        }
-        AppLog.log(level, "engine", line)
+        AppLog.log(classifyEngineLogLevel(message), "engine", line)
     }
 
     private fun redact(line: String): String {
@@ -484,5 +476,24 @@ class CodexEngine(
             Regex("(?i)(Bearer\\s+)[A-Za-z0-9._~+/=-]+"),
             Regex("(?i)(\"?(?:access_token|refresh_token|id_token|api_key|authorization|password)\"?\\s*[:=]\\s*\"?)[^\",\\s}]+"),
         )
+    }
+}
+
+/** Known recoverable Codex stderr lines are warnings, not hard engine errors. */
+internal fun classifyEngineLogLevel(message: String): String {
+    val lower = message.lowercase(Locale.US)
+    val recoverableMarkers = listOf(
+        "could not find bubblewrap on path",
+        "failed to refresh available models",
+        "model catalog refresh after auth change failed or timed out",
+        "defaulting to fallback metadata",
+    )
+    if (recoverableMarkers.any { lower.contains(it) } && !lower.contains("start failed")) return "WARN"
+    return when {
+        message.contains("错误", ignoreCase = true) || message.contains("Error", ignoreCase = true) ||
+            message.contains("失败", ignoreCase = true) || message.contains("Failed", ignoreCase = true) ||
+            message.contains("异常", ignoreCase = true) -> "ERROR"
+        message.contains("警告", ignoreCase = true) || message.contains("Warning", ignoreCase = true) -> "WARN"
+        else -> "INFO"
     }
 }

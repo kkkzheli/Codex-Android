@@ -2,8 +2,11 @@
 package com.kkkzheli.codexandroid.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,7 +21,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -27,10 +29,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -40,22 +45,45 @@ import androidx.compose.ui.unit.sp
 import com.kkkzheli.codexandroid.app.AppUiState
 import com.kkkzheli.codexandroid.app.L10n
 import com.kkkzheli.codexandroid.providers.CustomModelProvider
+import com.kkkzheli.codexandroid.providers.DEFAULT_PROVIDER_EFFORT
+import com.kkkzheli.codexandroid.providers.DEFAULT_PROVIDER_EFFORTS
+import com.kkkzheli.codexandroid.providers.ModelProviders
+import com.kkkzheli.codexandroid.providers.ProviderDraft
+import com.kkkzheli.codexandroid.providers.ProviderFormat
+import com.kkkzheli.codexandroid.providers.ProviderModelFetcher
+import com.kkkzheli.codexandroid.providers.ProviderTemplate
+import com.kkkzheli.codexandroid.providers.ProviderTemplates
+import com.kkkzheli.codexandroid.runtime.SystemProxy
 import com.kkkzheli.codexandroid.ui.theme.CodexColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+internal fun providerFormatLabel(format: ProviderFormat): String = when (format) {
+    ProviderFormat.RESPONSES -> L10n.t("Responses 直连", "Responses 直連", "Responses direct")
+    ProviderFormat.ANTHROPIC -> L10n.t("Anthropic Messages · 本机桥接", "Anthropic Messages · 本機橋接", "Anthropic Messages · on-device bridge")
+    ProviderFormat.OPENAI_CHAT -> L10n.t("OpenAI 兼容 Chat · 本机桥接", "OpenAI 相容 Chat · 本機橋接", "OpenAI-compatible Chat · on-device bridge")
+}
 
 private data class ProviderEditorState(
-    val editingId: String?,
+    val editingId: String? = null,
     val name: String = "",
     val id: String = "",
     val baseUrl: String = "",
     val apiKey: String = "",
     val models: String = "",
+    val format: ProviderFormat = ProviderFormat.RESPONSES,
+    val efforts: List<String> = DEFAULT_PROVIDER_EFFORTS,
+    val defaultEffort: String = DEFAULT_PROVIDER_EFFORT,
+    val contextWindow: Int = 0,
+    val templateKey: String? = null,
 )
 
 @Composable
 fun ProviderSettingsScreen(
     state: AppUiState,
     onBack: () -> Unit,
-    onSaveProvider: (editingId: String?, name: String, id: String, baseUrl: String, apiKey: String, modelsText: String) -> String?,
+    onSaveProvider: (ProviderDraft) -> String?,
     onDeleteProvider: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -84,9 +112,9 @@ fun ProviderSettingsScreen(
                 Spacer(Modifier.height(6.dp))
                 Text(
                     text = L10n.t(
-                        "通过通用方式接入任意兼容 OpenAI Responses API 的模型厂商（DeepSeek、网关、自建服务等）。保存后自动重启引擎，在输入框的模型菜单里选择「模型来源」即可切换。",
-                        "透過通用方式接入任意相容 OpenAI Responses API 的模型廠商（DeepSeek、閘道、自建服務等）。儲存後自動重啟引擎，在輸入框的模型選單裡選擇「模型來源」即可切換。",
-                        "Connect any OpenAI Responses-compatible vendor (DeepSeek, gateways, self-hosted services) in one generic way. Saving restarts the engine; pick the source from the composer model menu's Model source page.",
+                        "接入主流模型厂商（Anthropic Claude、DeepSeek、Google Gemini、Kimi、通义千问、智谱 GLM、MiniMax、xAI Grok、OpenRouter、Mistral、OpenAI API 等）或任意兼容端点。点选模板后通常只需填写 API Key 与模型名；Anthropic Messages / OpenAI 兼容 Chat 格式会经本机桥接自动转换为 Codex Responses。",
+                        "接入主流模型廠商（Anthropic Claude、DeepSeek、Google Gemini、Kimi、通義千問、智譜 GLM、MiniMax、xAI Grok、OpenRouter、Mistral、OpenAI API 等）或任意相容端點。點選模板後通常只需填寫 API Key 與模型名稱；Anthropic Messages / OpenAI 相容 Chat 格式會經本機橋接自動轉換為 Codex Responses。",
+                        "Connect mainstream vendors (Anthropic Claude, DeepSeek, Google Gemini, Kimi, Qwen, Zhipu GLM, MiniMax, xAI Grok, OpenRouter, Mistral, OpenAI API and more) or any compatible endpoint. After picking a template you usually only enter the API key and model IDs; Anthropic Messages and OpenAI-compatible Chat formats are translated on-device to Codex Responses.",
                     ),
                     fontSize = 13.sp,
                     lineHeight = 19.sp,
@@ -114,9 +142,9 @@ fun ProviderSettingsScreen(
                 if (state.providers.isEmpty()) {
                     Text(
                         text = L10n.t(
-                            "还没有自定义厂商。点击下方按钮添加，例如 DeepSeek。",
-                            "還沒有自訂廠商。點擊下方按鈕新增，例如 DeepSeek。",
-                            "No custom providers yet. Tap below to add one, for example DeepSeek.",
+                            "还没有自定义厂商。点击下方「添加厂商」，选择主流模板即可一键填入。",
+                            "還沒有自訂廠商。點擊下方「新增廠商」，選擇主流模板即可一鍵填入。",
+                            "No custom providers yet. Tap Add provider below and pick a mainstream template to fill everything in one tap.",
                         ),
                         fontSize = 13.sp,
                         lineHeight = 19.sp,
@@ -125,12 +153,18 @@ fun ProviderSettingsScreen(
                     )
                 }
                 state.providers.forEach { provider ->
+                    val effortList = provider.efforts.joinToString(" / ") { effortLabel(it) }
+                    val keyState = if (provider.apiKey.isBlank()) {
+                        L10n.t("未配置密钥", "未設定金鑰", "no API key")
+                    } else {
+                        L10n.t("已配置密钥", "已設定金鑰", "API key saved")
+                    }
                     ProviderCard(
                         name = provider.name,
-                        subtitle = provider.baseUrl + " · " + L10n.t(
-                            "${provider.models.size} 个模型 · ${if (provider.apiKey.isBlank()) "未配置密钥" else "已配置密钥"}",
-                            "${provider.models.size} 個模型 · ${if (provider.apiKey.isBlank()) "未設定金鑰" else "已設定金鑰"}",
-                            "${provider.models.size} model(s) · ${if (provider.apiKey.isBlank()) "no API key" else "API key saved"}",
+                        subtitle = provider.baseUrl + "\n" + L10n.t(
+                            "${providerFormatLabel(provider.format)} · ${provider.models.size} 个模型 · 推理：$effortList（默认 ${effortLabel(provider.defaultEffort)}）· $keyState",
+                            "${providerFormatLabel(provider.format)} · ${provider.models.size} 個模型 · 推理：$effortList（預設 ${effortLabel(provider.defaultEffort)}）· $keyState",
+                            "${providerFormatLabel(provider.format)} · ${provider.models.size} model(s) · reasoning: $effortList (default ${effortLabel(provider.defaultEffort)}) · $keyState",
                         ),
                         badge = "id: ${provider.id}",
                         actions = {
@@ -142,6 +176,13 @@ fun ProviderSettingsScreen(
                                     baseUrl = provider.baseUrl,
                                     apiKey = provider.apiKey,
                                     models = provider.models.joinToString(", "),
+                                    format = provider.format,
+                                    efforts = provider.efforts,
+                                    defaultEffort = provider.defaultEffort,
+                                    contextWindow = provider.contextWindow,
+                                    templateKey = ProviderTemplates.all.firstOrNull {
+                                        !it.isCustom && it.id == provider.id
+                                    }?.key,
                                 )
                             }) {
                                 Text(L10n.t("编辑", "編輯", "Edit"), color = CodexColors.AccentSoft)
@@ -180,18 +221,21 @@ fun ProviderSettingsScreen(
                         )
                         Text(
                             text = L10n.t(
-                                "Codex 0.180 只支持 wire_api = \"responses\"，不再支持旧版 chat 接口；请填写厂商提供的 Responses 兼容 Base URL。\n" +
-                                    "DeepSeek 官方示例：Base URL 填 https://api.deepseek.com/ ，模型填 deepseek-flash, deepseek-v4-pro（以 DeepSeek 官方文档为准）。\n" +
-                                    "API Key 只保存在本机应用私有目录，启动引擎时通过环境变量传入，不写入 config.toml，也不会出现在日志里。\n" +
-                                    "厂商配置会写入 /root/.codex/config.toml 的 [model_providers.<id>] 区块；删除该厂商会同步移除。",
-                                "Codex 0.180 只支援 wire_api = \"responses\"，不再支援舊版 chat 介面；請填寫廠商提供的 Responses 相容 Base URL。\n" +
-                                    "DeepSeek 官方範例：Base URL 填 https://api.deepseek.com/ ，模型填 deepseek-flash, deepseek-v4-pro（以 DeepSeek 官方文件為準）。\n" +
-                                    "API Key 只保存在本機應用程式私有目錄，啟動引擎時透過環境變數傳入，不寫入 config.toml，也不會出現在日誌裡。\n" +
-                                    "廠商設定會寫入 /root/.codex/config.toml 的 [model_providers.<id>] 區塊；刪除該廠商會同步移除。",
-                                "Codex 0.180 only supports wire_api = \"responses\"; the legacy chat API is no longer accepted. Enter the vendor's Responses-compatible Base URL.\n" +
-                                    "DeepSeek official example: Base URL https://api.deepseek.com/ , models deepseek-flash, deepseek-v4-pro (check DeepSeek's docs for current IDs).\n" +
-                                    "The API key stays in this app's private storage and is passed to the engine through an environment variable; it is never written to config.toml or logs.\n" +
-                                    "Provider tables are written to [model_providers.<id>] in /root/.codex/config.toml and removed when you delete the provider.",
+                                "• Responses 直连：适用于官方支持 OpenAI Responses API 的厂商（OpenAI API、DeepSeek、Kimi、智谱 GLM、通义千问、MiniMax 等）。\n" +
+                                    "• Anthropic Messages：填写 Anthropic（或兼容 Anthropic 的）Base URL 与 API Key，本机自动把 /v1/messages 与 Codex Responses 双向转换，支持思维链、工具调用与推理强度。\n" +
+                                    "• OpenAI 兼容 Chat：适用于 Gemini、xAI Grok、OpenRouter、Mistral 等只提供 Chat Completions 的厂商，本机自动双向转换。\n" +
+                                    "• 模板会预填 Base URL、接口格式、模型示例与可调推理强度；你只需填写 API Key，并可修改模型名。\n" +
+                                    "• 所有自定义模型会写入静态模型目录元数据，不再出现“Model metadata not found”警告；API Key 只保存在本机应用私有目录，启动引擎时通过环境变量传入，不写入 config.toml，也不会出现在日志里。",
+                                "• Responses 直連：適用於官方支援 OpenAI Responses API 的廠商（OpenAI API、DeepSeek、Kimi、智譜 GLM、通義千問、MiniMax 等）。\n" +
+                                    "• Anthropic Messages：填寫 Anthropic（或相容 Anthropic 的）Base URL 與 API Key，本機自動把 /v1/messages 與 Codex Responses 雙向轉換，支援思維鏈、工具呼叫與推理強度。\n" +
+                                    "• OpenAI 相容 Chat：適用於 Gemini、xAI Grok、OpenRouter、Mistral 等只提供 Chat Completions 的廠商，本機自動雙向轉換。\n" +
+                                    "• 模板會預填 Base URL、介面格式、模型範例與可調推理強度；你只需填寫 API Key，並可修改模型名稱。\n" +
+                                    "• 所有自訂模型會寫入靜態模型目錄中繼資料，不再出現「Model metadata not found」警告；API Key 只保存在本機應用程式私有目錄，啟動引擎時透過環境變數傳入，不寫入 config.toml，也不會出現在日誌裡。",
+                                "• Responses direct: for vendors with an official OpenAI Responses API (OpenAI API, DeepSeek, Kimi, Zhipu GLM, Qwen, MiniMax and more).\n" +
+                                    "• Anthropic Messages: enter an Anthropic (or Anthropic-compatible) Base URL and API key; this app converts between /v1/messages and Codex Responses on-device, including thinking, tool calls and reasoning effort.\n" +
+                                    "• OpenAI-compatible Chat: for vendors that only offer Chat Completions (Gemini, xAI Grok, OpenRouter, Mistral and more); converted on-device.\n" +
+                                    "• Templates prefill the Base URL, wire format, example models and selectable reasoning efforts; you normally only add the API key and can edit model IDs.\n" +
+                                    "• Custom models are added to a static model catalog, so the \"Model metadata not found\" warning no longer appears. API keys stay in app-private storage, are passed to the engine via environment variables, are never written to config.toml and never appear in logs.",
                             ),
                             fontSize = 12.sp,
                             lineHeight = 18.sp,
@@ -207,8 +251,8 @@ fun ProviderSettingsScreen(
         ProviderEditorDialog(
             initial = initial,
             onDismiss = { editor = null },
-            onSave = { name, id, baseUrl, apiKey, models ->
-                val error = onSaveProvider(initial.editingId, name, id, baseUrl, apiKey, models)
+            onSave = { draft ->
+                val error = onSaveProvider(draft)
                 if (error == null) editor = null
                 error
             },
@@ -303,18 +347,77 @@ private fun ProviderCard(
 }
 
 @Composable
+private fun TemplateChip(
+    template: ProviderTemplate,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        color = if (selected) CodexColors.MenuSelected else CodexColors.Card,
+        shape = RoundedCornerShape(999.dp),
+        border = BorderStroke(1.dp, if (selected) CodexColors.AccentSoft else CodexColors.Divider),
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .clickable(onClick = onClick),
+    ) {
+        Text(
+            text = template.title,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = CodexColors.TextPrimary,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 private fun ProviderEditorDialog(
     initial: ProviderEditorState,
     onDismiss: () -> Unit,
-    onSave: (name: String, id: String, baseUrl: String, apiKey: String, models: String) -> String?,
+    onSave: (ProviderDraft) -> String?,
 ) {
     var name by remember { mutableStateOf(initial.name) }
     var id by remember { mutableStateOf(initial.id) }
     var baseUrl by remember { mutableStateOf(initial.baseUrl) }
     var apiKey by remember { mutableStateOf(initial.apiKey) }
     var models by remember { mutableStateOf(initial.models) }
+    var format by remember { mutableStateOf(initial.format) }
+    var efforts by remember { mutableStateOf(initial.efforts) }
+    var defaultEffort by remember { mutableStateOf(initial.defaultEffort) }
+    var contextWindow by remember { mutableStateOf(initial.contextWindow) }
+    var templateKey by remember { mutableStateOf(initial.templateKey) }
     var showKey by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var fetchingModels by remember { mutableStateOf(false) }
+    var fetchMessage by remember { mutableStateOf<String?>(null) }
+    var fetchError by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+
+    val selectedTemplate = ProviderTemplates.all.firstOrNull { it.key == templateKey }
+
+    fun applyTemplate(template: ProviderTemplate) {
+        templateKey = template.key
+        format = template.format
+        efforts = template.efforts
+        defaultEffort = template.defaultEffort
+        contextWindow = template.contextWindow
+        fetchMessage = null
+        fetchError = null
+        if (template.isCustom) {
+            name = ""
+            id = ""
+            baseUrl = ""
+            models = ""
+        } else {
+            name = template.displayName
+            id = template.id
+            baseUrl = template.baseUrl
+            models = template.modelsText()
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -330,22 +433,53 @@ private fun ProviderEditorDialog(
         text = {
             Column(
                 modifier = Modifier
-                    .heightIn(max = 460.dp)
+                    .heightIn(max = 480.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (initial.editingId == null) {
-                    OutlinedButton(
-                        onClick = {
-                            name = "DeepSeek"
-                            id = "deepseek"
-                            baseUrl = "https://api.deepseek.com/"
-                            if (models.isBlank()) models = "deepseek-flash, deepseek-v4-pro"
-                        },
-                        shape = RoundedCornerShape(999.dp),
+                    Text(
+                        text = L10n.t(
+                            "主流模型模板（点选一键填入，只需再填 API Key，模型名可按需修改）",
+                            "主流模型模板（點選一鍵填入，只需再填 API Key，模型名稱可按需修改）",
+                            "Mainstream templates (tap to fill; just add your API key and edit models if needed)",
+                        ),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = CodexColors.TextPrimary,
+                    )
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Text(L10n.t("填入 DeepSeek 示例", "填入 DeepSeek 範例", "Fill DeepSeek example"))
+                        ProviderTemplates.all.forEach { template ->
+                            TemplateChip(template, templateKey == template.key) { applyTemplate(template) }
+                        }
                     }
+                    if (selectedTemplate != null && selectedTemplate.note().isNotBlank()) {
+                        Text(
+                            text = selectedTemplate.note(),
+                            fontSize = 11.sp,
+                            lineHeight = 16.sp,
+                            color = CodexColors.TextMuted,
+                        )
+                    }
+                }
+                Surface(
+                    color = CodexColors.MenuSelected,
+                    shape = RoundedCornerShape(8.dp),
+                ) {
+                    Text(
+                        text = L10n.t(
+                            "接口格式：${providerFormatLabel(format)}",
+                            "介面格式：${providerFormatLabel(format)}",
+                            "Wire format: ${providerFormatLabel(format)}",
+                        ),
+                        fontSize = 11.sp,
+                        color = CodexColors.TextSecondary,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
                 }
                 OutlinedTextField(
                     value = name,
@@ -364,15 +498,23 @@ private fun ProviderEditorDialog(
                 OutlinedTextField(
                     value = baseUrl,
                     onValueChange = { baseUrl = it },
-                    label = { Text(L10n.t("Base URL（Responses API）", "Base URL（Responses API）", "Base URL (Responses API)")) },
-                    placeholder = { Text("https://api.deepseek.com/") },
+                    label = { Text(L10n.t("Base URL", "Base URL", "Base URL")) },
+                    placeholder = {
+                        Text(
+                            when (format) {
+                                ProviderFormat.RESPONSES -> "https://api.deepseek.com"
+                                ProviderFormat.ANTHROPIC -> "https://api.anthropic.com"
+                                ProviderFormat.OPENAI_CHAT -> "https://api.example.com/v1"
+                            },
+                        )
+                    },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
                     value = apiKey,
                     onValueChange = { apiKey = it },
-                    label = { Text(L10n.t("API Key", "API Key", "API Key")) },
+                    label = { Text(L10n.t("API Key（只保存在本机）", "API Key（只保存在本機）", "API Key (stored on-device only)")) },
                     visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
                     trailingIcon = {
                         TextButton(onClick = { showKey = !showKey }) {
@@ -389,17 +531,155 @@ private fun ProviderEditorDialog(
                     value = models,
                     onValueChange = { models = it },
                     label = { Text(L10n.t("模型 ID（逗号或换行分隔）", "模型 ID（逗號或換行分隔）", "Model IDs (comma or newline separated)")) },
-                    placeholder = { Text("deepseek-flash, deepseek-v4-pro") },
+                    placeholder = {
+                        Text(
+                            when (format) {
+                                ProviderFormat.RESPONSES -> "deepseek-flash, deepseek-v4-pro"
+                                ProviderFormat.ANTHROPIC -> "claude-opus-5-6, claude-sonnet-5-6"
+                                ProviderFormat.OPENAI_CHAT -> "gemini-3.5-flash, gemini-3.1-pro-preview"
+                            },
+                        )
+                    },
                     minLines = 2,
                     maxLines = 5,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = L10n.t(
+                            "联网查询厂商当前可用模型并自动填入",
+                            "聯網查詢廠商目前可用模型並自動填入",
+                            "Look up the vendor's current models online and fill them in",
+                        ),
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        color = CodexColors.TextMuted,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(
+                        enabled = !fetchingModels,
+                        onClick = {
+                            val base = baseUrl.trim()
+                            val key = apiKey.trim()
+                            fetchMessage = null
+                            fetchError = null
+                            when {
+                                base.isEmpty() -> fetchError = L10n.t("请先填写 Base URL", "請先填寫 Base URL", "Enter the Base URL first")
+                                !base.startsWith("https://", ignoreCase = true) && !base.startsWith("http://", ignoreCase = true) ->
+                                    fetchError = L10n.t("Base URL 必须以 http:// 或 https:// 开头", "Base URL 必須以 http:// 或 https:// 開頭", "Base URL must start with http:// or https://")
+                                key.isEmpty() -> fetchError = L10n.t("请先填写 API Key 再联网查询模型", "請先填寫 API Key 再聯網查詢模型", "Enter the API key before looking up models")
+                                else -> {
+                                    fetchingModels = true
+                                    val requestFormat = format
+                                    val templateIds = selectedTemplate?.models.orEmpty()
+                                    val appContext = context.applicationContext
+                                    scope.launch {
+                                        val outcome = withContext(Dispatchers.IO) {
+                                            try {
+                                                val proxy = runCatching { SystemProxy.detect(appContext) }.getOrNull()
+                                                Result.success(ProviderModelFetcher.fetch(requestFormat, base, key, proxy))
+                                            } catch (t: Throwable) {
+                                                if (t is kotlinx.coroutines.CancellationException) throw t
+                                                Result.failure(t)
+                                            }
+                                        }
+                                        fetchingModels = false
+                                        outcome.onSuccess { remote ->
+                                            if (remote.isEmpty()) {
+                                                fetchError = L10n.t("未查询到可用模型，请检查 API Key 与 Base URL", "未查詢到可用模型，請檢查 API Key 與 Base URL", "No models returned; check the API key and Base URL")
+                                            } else {
+                                                val existingIds = ModelProviders.parseModels(models)
+                                                val selected = ProviderModelFetcher.selectForFill(remote, existingIds, templateIds)
+                                                if (selected.isEmpty()) {
+                                                    fetchError = L10n.t(
+                                                        "查询到 ${remote.size} 个模型，但没有可用于对话的文本模型",
+                                                        "查詢到 ${remote.size} 個模型，但沒有可用於對話的文字模型",
+                                                        "Found ${remote.size} models, but none are text chat models",
+                                                    )
+                                                } else {
+                                                    models = selected.joinToString(", ") { it.id }
+                                                    fetchMessage = if (selected.size < remote.size) {
+                                                        L10n.t(
+                                                            "已联网查询到 ${remote.size} 个模型，已填入 ${selected.size} 个对话模型（其余非对话或超出上限的模型已省略）",
+                                                            "已聯網查詢到 ${remote.size} 個模型，已填入 ${selected.size} 個對話模型（其餘非對話或超出上限的模型已省略）",
+                                                            "Found ${remote.size} models online; filled ${selected.size} chat models (non-chat or over-limit entries omitted)",
+                                                        )
+                                                    } else {
+                                                        L10n.t(
+                                                            "已联网查询到 ${remote.size} 个模型，已全部填入",
+                                                            "已聯網查詢到 ${remote.size} 個模型，已全部填入",
+                                                            "Found ${remote.size} models online; filled all of them",
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }.onFailure { failure ->
+                                            val detail = failure.message ?: failure.toString()
+                                            fetchError = L10n.t("联网查询失败：$detail", "聯網查詢失敗：$detail", "Online lookup failed: $detail")
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                    ) {
+                        Text(
+                            text = if (fetchingModels) L10n.t("查询中…", "查詢中…", "Looking up…")
+                            else L10n.t("一键填入", "一鍵填入", "Fetch & fill"),
+                            fontSize = 12.sp,
+                        )
+                    }
+                }
+                fetchMessage?.let { message ->
+                    Text(
+                        text = message,
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp,
+                        color = CodexColors.AccentSoft,
+                    )
+                }
+                fetchError?.let { message ->
+                    Text(
+                        text = message,
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp,
+                        color = CodexColors.Danger,
+                    )
+                }
                 Text(
                     text = L10n.t(
-                        "需要 Responses API 兼容端点；保存后会自动重启引擎。",
-                        "需要 Responses API 相容端點；儲存後會自動重啟引擎。",
-                        "Requires a Responses-compatible endpoint; saving restarts the engine.",
+                        "推理强度档位：${efforts.joinToString(" / ") { effortLabel(it) }} · 默认：${effortLabel(defaultEffort)}" +
+                            if (contextWindow > 0) " · 上下文：${contextWindow / 1000}K" else "",
+                        "推理強度檔位：${efforts.joinToString(" / ") { effortLabel(it) }} · 預設：${effortLabel(defaultEffort)}" +
+                            if (contextWindow > 0) " · 上下文：${contextWindow / 1000}K" else "",
+                        "Reasoning efforts: ${efforts.joinToString(" / ") { effortLabel(it) }} · default: ${effortLabel(defaultEffort)}" +
+                            if (contextWindow > 0) " · context: ${contextWindow / 1000}K" else "",
                     ),
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                    color = CodexColors.TextSecondary,
+                )
+                Text(
+                    text = when (format) {
+                        ProviderFormat.RESPONSES -> L10n.t(
+                            "直接连接厂商 Responses API；API Key 仅存本机私有目录并通过环境变量传入引擎。保存后会自动重启引擎。",
+                            "直接連線廠商 Responses API；API Key 僅存本機私有目錄並透過環境變數傳入引擎。儲存後會自動重啟引擎。",
+                            "Connects directly to the vendor's Responses API. The API key stays in app-private storage and is passed to the engine via env; saving restarts the engine.",
+                        )
+                        ProviderFormat.ANTHROPIC -> L10n.t(
+                            "Anthropic Messages 请求由本机 127.0.0.1 桥接转换为 Codex Responses（支持思维链签名回传与工具调用）；API Key 不会离开本机。保存后会自动重启引擎。",
+                            "Anthropic Messages 請求由本機 127.0.0.1 橋接轉換為 Codex Responses（支援思維鏈簽章回傳與工具呼叫）；API Key 不會離開本機。儲存後會自動重啟引擎。",
+                            "Anthropic Messages requests are translated to Codex Responses by an on-device 127.0.0.1 bridge (thinking signatures and tool calls supported); the API key never leaves the device. Saving restarts the engine.",
+                        )
+                        ProviderFormat.OPENAI_CHAT -> L10n.t(
+                            "OpenAI 兼容 Chat Completions 请求由本机 127.0.0.1 桥接转换为 Codex Responses（支持流式文本、思维链与工具调用）；API Key 不会离开本机。保存后会自动重启引擎。",
+                            "OpenAI 相容 Chat Completions 請求由本機 127.0.0.1 橋接轉換為 Codex Responses（支援串流文字、思維鏈與工具呼叫）；API Key 不會離開本機。儲存後會自動重啟引擎。",
+                            "OpenAI-compatible Chat Completions requests are translated to Codex Responses by an on-device 127.0.0.1 bridge (streaming text, reasoning and tool calls supported); the API key never leaves the device. Saving restarts the engine.",
+                        )
+                    },
                     fontSize = 11.sp,
                     lineHeight = 16.sp,
                     color = CodexColors.TextMuted,
@@ -416,7 +696,20 @@ private fun ProviderEditorDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    val failure = onSave(name, id, baseUrl, apiKey, models)
+                    val failure = onSave(
+                        ProviderDraft(
+                            editingId = initial.editingId,
+                            name = name,
+                            id = id,
+                            baseUrl = baseUrl,
+                            apiKey = apiKey,
+                            modelsText = models,
+                            format = format,
+                            efforts = efforts,
+                            defaultEffort = defaultEffort,
+                            contextWindow = contextWindow,
+                        ),
+                    )
                     error = failure
                 },
             ) {

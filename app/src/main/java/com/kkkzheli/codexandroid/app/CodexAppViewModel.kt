@@ -29,8 +29,11 @@ import com.kkkzheli.codexandroid.runtime.ProcessRunner
 import com.kkkzheli.codexandroid.runtime.ProotCommand
 import com.kkkzheli.codexandroid.runtime.RuntimeBootstrap
 import com.kkkzheli.codexandroid.phone.PhoneBridgeServer
+import com.kkkzheli.codexandroid.bridge.ProviderBridgeServer
 import com.kkkzheli.codexandroid.providers.CustomModelProvider
 import com.kkkzheli.codexandroid.providers.ModelProviders
+import com.kkkzheli.codexandroid.providers.ProviderDraft
+import com.kkkzheli.codexandroid.providers.ProviderFormat
 import com.kkkzheli.codexandroid.runtime.RuntimePaths
 import com.kkkzheli.codexandroid.runtime.SystemProxy
 import com.kkkzheli.codexandroid.ui.AppNavigator
@@ -54,13 +57,24 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
 
 class CodexAppViewModel(application: Application) : AndroidViewModel(application) {
     private val _state = MutableStateFlow(AppUiState())
     val state: StateFlow<AppUiState> = _state.asStateFlow()
 
     private val phoneBridge = PhoneBridgeServer(application)
+    private val providerBridge = ProviderBridgeServer(
+        proxyUrl = { SystemProxy.detect(getApplication()) },
+        logger = { level, message -> AppLog.log(level, "bridge", message) },
+    )
     private val engine = CodexEngine(RuntimePaths.from(application), viewModelScope, phoneBridge = phoneBridge)
+    private val bundledModelsJson: String? by lazy {
+        loadAssetText("model_catalog/codex-models-0.180.0.json")
+    }
+    private val bundledBaseInstructions: String? by lazy {
+        loadAssetText("model_catalog/base-instructions-0.180.0.md")
+    }
     private val navigator = AppNavigator(Screen.Onboarding)
     private val prefs = application.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val threadsRequestId = AtomicInteger(0)
@@ -236,6 +250,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             else -> {
                 _state.update { current ->
                     val view = current.threadView ?: return@update current
+                    if (isCustomModelFallbackWarning(message)) return@update current
                     val updated = ThreadEventReducer.apply(view, message)
                     if (updated === view) current else current.copy(threadView = updated)
                 }
@@ -354,9 +369,11 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             return false
         }
         val currentProviders = _state.value.providers
-        ModelProviders.install(paths.rootfs, currentProviders)
+        installProviderConfig(paths.rootfs, currentProviders)
             .onSuccess {
-                if (currentProviders.isNotEmpty()) AppLog.log("INFO", "provider", "Installed ${currentProviders.size} custom provider(s)")
+                if (currentProviders.isNotEmpty()) {
+                    AppLog.log("INFO", "provider", "Installed ${currentProviders.size} custom provider(s) with static model catalog (bridge port=${providerBridge.port})")
+                }
             }
             .onFailure { failure -> AppLog.log("WARN", "provider", "Failed to install custom providers: ${failure.message ?: failure}") }
         val proxyUrl = SystemProxy.detect(app)
@@ -1018,30 +1035,77 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         AppLog.log("INFO", "provider", "Active provider -> $id")
     }
 
-    /** Saves a custom provider, rewrites config.toml and restarts the engine when running. Returns error code or null. */
-    fun saveProvider(
-        editingId: String?,
-        name: String,
-        idInput: String,
-        baseUrl: String,
-        apiKey: String,
-        modelsText: String,
-    ): String? {
-        val current = _state.value
-        val desiredId = ModelProviders.normalizeId(idInput.ifBlank { name })
-        val models = ModelProviders.parseModels(modelsText)
-        ModelProviders.validate(desiredId, name, baseUrl, models)?.let { return it }
-        if (current.providers.any { it.id == desiredId && it.id != editingId }) return "id_duplicate"
-        val finalKey = apiKey.trim().ifEmpty {
-            current.providers.firstOrNull { it.id == editingId }?.apiKey.orEmpty()
+    private fun installProviderConfig(rootfs: File, providers: List<CustomModelProvider>): Result<Unit> {
+        providerBridge.updateProviders(providers)
+        val bridgePort = if (providers.any { it.format != ProviderFormat.RESPONSES }) {
+            providerBridge.ensureStarted().port
+        } else {
+            providerBridge.port.takeIf { it > 0 }
         }
-        val provider = CustomModelProvider(desiredId, name.trim(), baseUrl.trim(), finalKey, models)
-        val updated = if (editingId != null) {
-            current.providers.map { if (it.id == editingId) provider else it }
+        return ModelProviders.install(
+            rootfs = rootfs,
+            providers = providers,
+            bridgePort = bridgePort,
+            bundledModelsJson = bundledModelsJson,
+            baseInstructions = bundledBaseInstructions,
+        )
+    }
+
+    private fun loadAssetText(name: String): String? = runCatching {
+        val app = getApplication<Application>()
+        app.assets.open(name).use { raw ->
+            raw.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        }
+    }.onFailure { failure ->
+        AppLog.log("WARN", "provider", "Failed to load bundled asset $name: ${failure.message ?: failure}")
+    }.getOrNull()
+
+    private fun isCustomModelFallbackWarning(message: JsonObject): Boolean {
+        if (message.string("method") != "warning" && message.string("method") != "error") return false
+        val params = message["params"] as? JsonObject ?: return false
+        val text = params.string("message")
+            ?: ((params["error"] as? JsonObject)?.get("message") as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
+            ?: return false
+        if (!text.contains("Defaulting to fallback metadata")) return false
+        val match = Regex("Model metadata for `([^`]+)` not found").find(text) ?: return false
+        val slug = match.groupValues[1]
+        val customSlugs = _state.value.providers.flatMap { it.models }.toSet()
+        if (slug !in customSlugs) return false
+        AppLog.log("WARN", "provider", "Suppressed fallback metadata warning for custom model $slug")
+        return true
+    }
+
+    /** Saves a custom provider, rewrites config.toml and restarts the engine when running. Returns error code or null. */
+    fun saveProvider(draft: ProviderDraft): String? {
+        val current = _state.value
+        val desiredId = ModelProviders.normalizeId(draft.id.ifBlank { draft.name })
+        val models = ModelProviders.parseModels(draft.modelsText)
+        ModelProviders.validate(desiredId, draft.name, draft.baseUrl, models)?.let { return it }
+        if (current.providers.any { it.id == desiredId && it.id != draft.editingId }) return "id_duplicate"
+        val finalKey = draft.apiKey.trim().ifEmpty {
+            current.providers.firstOrNull { it.id == draft.editingId }?.apiKey.orEmpty()
+        }
+        val rawProvider = CustomModelProvider(
+            id = desiredId,
+            name = draft.name.trim(),
+            baseUrl = draft.baseUrl.trim(),
+            apiKey = finalKey,
+            models = models,
+            format = draft.format,
+            efforts = draft.efforts,
+            defaultEffort = draft.defaultEffort,
+            contextWindow = draft.contextWindow.coerceAtLeast(0),
+        )
+        val provider = rawProvider.copy(
+            efforts = ModelProviders.normalizedEfforts(rawProvider),
+            defaultEffort = ModelProviders.normalizedDefaultEffort(rawProvider),
+        )
+        val updated = if (draft.editingId != null) {
+            current.providers.map { if (it.id == draft.editingId) provider else it }
         } else {
             current.providers + provider
         }
-        val active = if (editingId != null && current.selectedProvider == editingId) desiredId else current.selectedProvider
+        val active = if (draft.editingId != null && current.selectedProvider == draft.editingId) desiredId else current.selectedProvider
         _state.update { it.copy(providers = updated, selectedProvider = active) }
         prefs.edit()
             .putString(KEY_PROVIDERS, ModelProviders.encode(updated))
@@ -1049,11 +1113,13 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             .apply()
         val paths = RuntimePaths.from(getApplication())
         if (paths.rootfs.isDirectory) {
-            ModelProviders.install(paths.rootfs, updated).onFailure { failure ->
+            runCatching { installProviderConfig(paths.rootfs, updated) }.onFailure { failure ->
                 AppLog.log("WARN", "provider", "Failed to write provider config: ${failure.message ?: failure}")
             }
+        } else {
+            providerBridge.updateProviders(updated)
         }
-        AppLog.log("INFO", "provider", "Saved provider $desiredId (base=${baseUrl.trim()}, models=${models.size})")
+        AppLog.log("INFO", "provider", "Saved provider $desiredId (format=${provider.format.storageKey}, base=${provider.baseUrl}, models=${models.size})")
         if (engine.state.value is CodexEngine.State.Ready) restartEngine()
         return null
     }
@@ -1075,9 +1141,11 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             .apply()
         val paths = RuntimePaths.from(getApplication())
         if (paths.rootfs.isDirectory) {
-            ModelProviders.install(paths.rootfs, updated).onFailure { failure ->
+            runCatching { installProviderConfig(paths.rootfs, updated) }.onFailure { failure ->
                 AppLog.log("WARN", "provider", "Failed to write provider config: ${failure.message ?: failure}")
             }
+        } else {
+            providerBridge.updateProviders(updated)
         }
         AppLog.log("INFO", "provider", "Deleted provider $id")
         if (engine.state.value is CodexEngine.State.Ready) restartEngine()
@@ -2109,6 +2177,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
     override fun onCleared() {
         engine.stop()
         phoneBridge.stop()
+        providerBridge.stop()
         super.onCleared()
     }
 
