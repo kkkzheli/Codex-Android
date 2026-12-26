@@ -356,7 +356,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun refreshAccount() {
-        if (!_state.value.engineReady) return
+        if (engine.state.value !is CodexEngine.State.Ready) return
         viewModelScope.launch {
             val account = runCatching { engine.account() }.getOrNull()
             _state.update { it.copy(account = describeAccount(account)) }
@@ -364,7 +364,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun refreshModels() {
-        if (!_state.value.engineReady) return
+        if (engine.state.value !is CodexEngine.State.Ready) return
         viewModelScope.launch {
             val models = runCatching { engine.listModels() }.getOrNull().orEmpty()
             val visible = models.filter { !it.hidden }
