@@ -17,6 +17,7 @@ class RuntimeBootstrap(
         try {
             onStep("检查运行环境")
             if (BootstrapMarker.isReady(paths.marker, paths.rootfs)) {
+                ensureCaCertificates(onStep)
                 onStep("运行环境已就绪")
                 return@withContext Result.success(Unit)
             }
@@ -26,6 +27,7 @@ class RuntimeBootstrap(
             extractRootfs(onStep)
             extractCodex(onStep)
             prepareRuntimeConfig(onStep)
+            ensureCaCertificates(onStep)
             writeMarker()
             Result.success(Unit)
         } catch (t: Throwable) {
@@ -122,8 +124,16 @@ class RuntimeBootstrap(
             File(paths.rootfs, directory).mkdirs()
         }
         writeResolvConf()
-        if (!File(paths.rootfs, "etc/ssl/certs/ca-certificates.crt").exists()) {
-            onStep("提示：rootfs 内暂未包含 ca-certificates，后续工具链安装时补齐")
+    }
+
+    private fun ensureCaCertificates(onStep: (String) -> Unit) {
+        if (CaCertificates.isInstalled(paths.rootfs)) return
+        onStep("安装 CA 证书")
+        val bundle = File(paths.rootfs, CaCertificates.GUEST_PATH)
+        bundle.parentFile?.mkdirs()
+        copyAsset(CaCertificates.ASSET_PATH, bundle)
+        if (!CaCertificates.isInstalled(paths.rootfs)) {
+            throw IOException("CA bundle missing from APK: ${CaCertificates.ASSET_PATH}")
         }
     }
 

@@ -32,99 +32,268 @@ fun DiagnosticsScreen(
     state: DiagnosticsUiState,
     onRetry: () -> Unit,
     onClear: () -> Unit,
+    onStartEngine: () -> Unit,
+    onStopEngine: () -> Unit,
+    onBrowserLogin: () -> Unit,
+    onDeviceCodeLogin: () -> Unit,
+    onReopenUrl: () -> Unit,
+    onSendTest: () -> Unit,
 ) {
     Surface(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 24.dp),
+            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
-                Text(
-                    text = "Codex Android",
-                    style = MaterialTheme.typography.headlineMedium,
-                )
+                Column {
+                    Text(
+                        text = "Codex Android",
+                        style = MaterialTheme.typography.headlineMedium,
+                    )
+                    Text(
+                        text = "Phase 0 · 环境验证（非官方应用）",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
+
             item {
-                Text(
-                    text = "Phase 0 · 运行环境验证",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            item {
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                    ),
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (state.busy) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp,
-                                )
-                                Spacer(Modifier.width(10.dp))
-                            }
-                            Text(
-                                text = when {
-                                    state.busy -> "正在准备运行环境…"
-                                    state.error == null && state.smokeOutput != null -> "PRoot 自检完成"
-                                    else -> "等待重试"
-                                },
-                                style = MaterialTheme.typography.titleMedium,
-                            )
-                        }
-                        state.steps.forEach { step ->
-                            Text(
-                                text = "• $step",
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                        }
-                        state.error?.let { error ->
-                            Text(
-                                text = error,
-                                color = MaterialTheme.colorScheme.error,
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                        }
+                SectionCard(title = if (state.smokePassed) "PRoot 自检完成" else "运行环境", busy = state.busy) {
+                    if (state.steps.isEmpty()) {
+                        Text(
+                            text = "尚未开始",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    state.steps.forEach { step ->
+                        Text(
+                            text = "• $step",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    state.error?.let { error ->
+                        Text(
+                            text = error,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
                     }
                 }
             }
+
             state.smokeOutput?.let { output ->
                 item {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "PRoot 输出",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    SelectionContainer {
                         Text(
-                            text = "PRoot 自检输出",
-                            style = MaterialTheme.typography.titleMedium,
+                            text = output,
+                            fontFamily = FontFamily.Monospace,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.fillMaxWidth(),
                         )
+                    }
+                }
+            }
+
+            item {
+                SectionCard(title = "Codex 引擎", busy = state.engineBusy) {
+                    Text(
+                        text = "状态：${state.engineState}",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    state.modelsSummary?.let { summary ->
+                        Text(
+                            text = "模型：$summary",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(
+                            onClick = onStartEngine,
+                            enabled = !state.engineBusy && !state.engineReady && state.smokePassed,
+                        ) {
+                            Text("启动引擎")
+                        }
+                        OutlinedButton(
+                            onClick = onStopEngine,
+                            enabled = state.engineReady || state.engineBusy,
+                        ) {
+                            Text("停止引擎")
+                        }
+                    }
+                    if (state.systemProxyEnabled) {
+                        Text(
+                            text = "系统代理：已自动检测并传给引擎",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+
+            item {
+                SectionCard(title = "OpenAI 账号", busy = state.loginPending) {
+                    Text(
+                        text = "账号：${state.account}",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    state.loginHint?.let { hint ->
+                        Text(
+                            text = hint,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    state.deviceCode?.let { code ->
+                        SelectionContainer {
+                            Column {
+                                Text(
+                                    text = "验证码：${code.userCode}",
+                                    style = MaterialTheme.typography.titleLarge,
+                                )
+                                Text(
+                                    text = code.verificationUrl,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                    state.loginUrl?.let { url ->
                         SelectionContainer {
                             Text(
-                                text = output,
-                                fontFamily = FontFamily.Monospace,
+                                text = url,
                                 style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.fillMaxWidth(),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(onClick = onBrowserLogin, enabled = state.engineReady) {
+                            Text("浏览器登录")
+                        }
+                        OutlinedButton(onClick = onDeviceCodeLogin, enabled = state.engineReady) {
+                            Text("设备码登录")
+                        }
+                    }
+                    if (state.loginUrl != null || state.deviceCode != null) {
+                        OutlinedButton(onClick = onReopenUrl) {
+                            Text("重新打开登录页面")
                         }
                     }
                 }
             }
+
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button(onClick = onRetry, enabled = !state.busy) {
-                        Text("重试")
+                SectionCard(title = "最小对话测试", busy = state.turnRunning) {
+                    Text(
+                        text = "发送固定提示词，验证在线模型能流式返回。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Button(
+                        onClick = onSendTest,
+                        enabled = state.engineReady && !state.turnRunning,
+                    ) {
+                        Text(if (state.turnRunning) "等待回复…" else "发送测试消息")
                     }
-                    OutlinedButton(onClick = onClear, enabled = !state.busy) {
+                    if (state.streamingText.isNotEmpty() || state.turnRunning) {
+                        SelectionContainer {
+                            Text(
+                                text = state.streamingText.ifEmpty { "…" },
+                                style = MaterialTheme.typography.bodyLarge,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 4.dp),
+                            )
+                        }
+                    }
+                    state.turnResult?.let { result ->
+                        Text(
+                            text = "完成：$result",
+                            color = MaterialTheme.colorScheme.primary,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    state.turnError?.let { error ->
+                        Text(
+                            text = "失败：$error",
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+            }
+
+            if (state.logs.isNotEmpty()) {
+                item {
+                    Text(
+                        text = "引擎日志（最近 ${minOf(state.logs.size, 60)} 条）",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    SelectionContainer {
+                        Text(
+                            text = state.logs.takeLast(60).joinToString("\n"),
+                            fontFamily = FontFamily.Monospace,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(onClick = onRetry, enabled = !state.busy && !state.engineBusy) {
+                        Text("重新自检")
+                    }
+                    OutlinedButton(onClick = onClear, enabled = !state.busy && !state.engineBusy) {
                         Text("清除环境重建")
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SectionCard(
+    title: String,
+    busy: Boolean,
+    content: @Composable () -> Unit,
+) {
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+        ),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (busy) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                    )
+                    Spacer(Modifier.width(10.dp))
+                }
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            }
+            content()
         }
     }
 }

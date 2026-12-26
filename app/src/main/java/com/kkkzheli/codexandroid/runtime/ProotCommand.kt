@@ -72,9 +72,20 @@ object ProotCommand {
         return ProcessSpec(argv = argv, env = processEnv)
     }
 
-    fun appServer(paths: ProotPaths): ProcessSpec =
-        build(paths, listOf(CODEX_BIN, "app-server", "--listen", "stdio://"))
+    fun appServer(paths: ProotPaths, proxyUrl: String? = null): ProcessSpec =
+        build(paths, listOf(CODEX_BIN, "app-server", "--listen", "stdio://"), proxyEnv(proxyUrl))
 
     fun shell(paths: ProotPaths, script: String): ProcessSpec =
         build(paths, listOf("/bin/sh", "-c", script))
+
+    fun proxyEnv(proxyUrl: String?): Map<String, String> {
+        val url = proxyUrl?.trim().orEmpty()
+        if (url.isEmpty()) return emptyMap()
+        return linkedMapOf(
+            "HTTPS_PROXY" to url,
+            "HTTP_PROXY" to url,
+            "ALL_PROXY" to url,
+            "NO_PROXY" to "localhost,127.0.0.1",
+        )
+    }
 }

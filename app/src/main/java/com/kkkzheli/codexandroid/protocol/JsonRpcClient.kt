@@ -66,6 +66,12 @@ class JsonRpcClient(
         }
     }
 
+    fun failPending(code: Int, message: String) {
+        for (key in pending.keys.toList()) {
+            pending.remove(key)?.completeExceptionally(JsonRpcException(code, message, null))
+        }
+    }
+
     suspend fun request(method: String, params: JsonObject? = null): JsonObject {
         val (id, deferred) = sendMutex.withLock {
             val newId = ++nextId
@@ -74,7 +80,8 @@ class JsonRpcClient(
             val message = buildJsonObject {
                 put("id", newId)
                 put("method", method)
-                if (params != null) put("params", params)
+                // Codex's ClientRequest schema requires `params` on every request, even when empty.
+                put("params", params ?: buildJsonObject { })
             }
             try {
                 transport.send(encode(message))

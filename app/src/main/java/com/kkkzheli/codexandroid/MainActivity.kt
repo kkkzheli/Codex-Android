@@ -21,6 +21,12 @@ class MainActivity : ComponentActivity() {
                     state = state,
                     onRetry = viewModel::prepareAndCheck,
                     onClear = viewModel::clearAndRetry,
+                    onStartEngine = viewModel::startEngine,
+                    onStopEngine = viewModel::stopEngine,
+                    onBrowserLogin = viewModel::loginWithBrowser,
+                    onDeviceCodeLogin = viewModel::loginWithDeviceCode,
+                    onReopenUrl = viewModel::reopenLoginUrl,
+                    onSendTest = viewModel::sendTestMessage,
                 )
             }
         }

@@ -62,6 +62,7 @@ val runtimeAssetPaths = listOf(
     "src/main/assets/runtime/debian-rootfs.tgz",
     "src/main/assets/runtime/codex-0.180.0-linux-arm64.tgz",
     "src/main/assets/runtime/runtime.json",
+    "src/main/assets/runtime/cacert.pem",
     "src/main/jniLibs/arm64-v8a/libproot.so",
     "src/main/jniLibs/arm64-v8a/libproot_loader.so",
     "src/main/jniLibs/arm64-v8a/libtalloc_impl.so",

@@ -63,6 +63,21 @@ class JsonRpcClientTest {
     }
 
     @Test
+    fun request_without_params_sends_empty_params_object() = runTest {
+        val transport = FakeTransport()
+        val client = newClient(transport)
+        val pending = async { client.request("account/read") }
+        runCurrent()
+
+        val sent = Json.parseToJsonElement(transport.sent.single()).jsonObject
+        assertEquals("{}", sent["params"].toString())
+
+        transport.emit("{\"id\":1,\"result\":{}}\n")
+        runCurrent()
+        pending.await()
+    }
+
+    @Test
     fun notifications_and_server_requests_are_routed() = runTest {
         val transport = FakeTransport()
         val client = newClient(transport)
@@ -161,6 +176,20 @@ class JsonRpcClientTest {
         client.respond(JsonPrimitive(9), buildJsonObject { put("text", "谢谢 🎉") })
         val response = Json.parseToJsonElement(transport.sent.last()).jsonObject
         assertEquals("谢谢 🎉", response["result"]!!.jsonObject.string("text"))
+    }
+
+    @Test
+    fun fail_pending_rejects_outstanding_requests() = runTest {
+        val transport = FakeTransport()
+        val client = newClient(transport)
+        val pending = async { runCatching { client.request("slow") } }
+        runCurrent()
+
+        client.failPending(-32000, "engine exited")
+
+        val thrown = pending.await().exceptionOrNull()
+        assertTrue("expected JsonRpcException, got $thrown", thrown is JsonRpcException)
+        assertEquals("engine exited", thrown?.message)
     }
 
     @Test

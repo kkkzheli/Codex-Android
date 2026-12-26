@@ -82,4 +82,23 @@ class ProotCommandTest {
 
         assertEquals(listOf("/bin/sh", "-c", "echo PROOT_OK"), spec.argv.takeLast(3))
     }
+
+    @Test
+    fun app_server_with_proxy_injects_proxy_env() {
+        val spec = ProotCommand.appServer(paths, proxyUrl = "http://127.0.0.1:8080")
+
+        assertTrue(spec.argv.contains("HTTPS_PROXY=http://127.0.0.1:8080"))
+        assertTrue(spec.argv.contains("HTTP_PROXY=http://127.0.0.1:8080"))
+        assertTrue(spec.argv.contains("ALL_PROXY=http://127.0.0.1:8080"))
+        assertTrue(spec.argv.contains("NO_PROXY=localhost,127.0.0.1"))
+    }
+
+    @Test
+    fun app_server_without_proxy_or_blank_proxy_has_no_proxy_env() {
+        val noProxy = ProotCommand.appServer(paths)
+        val blankProxy = ProotCommand.appServer(paths, proxyUrl = "   ")
+
+        assertTrue(noProxy.argv.none { it.startsWith("HTTPS_PROXY=") || it.startsWith("ALL_PROXY=") })
+        assertTrue(blankProxy.argv.none { it.startsWith("HTTPS_PROXY=") || it.startsWith("ALL_PROXY=") })
+    }
 }

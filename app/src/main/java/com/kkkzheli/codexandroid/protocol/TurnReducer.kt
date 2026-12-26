@@ -1,0 +1,44 @@
+package com.kkkzheli.codexandroid.protocol
+
+import kotlinx.serialization.json.JsonObject
+
+data class TurnProgress(
+    val items: Map<String, String> = emptyMap(),
+    val deltaText: String = "",
+    val completed: Boolean = false,
+    val status: String? = null,
+    val error: String? = null,
+)
+
+object TurnReducer {
+    fun reduce(state: TurnProgress, msg: JsonObject): TurnProgress {
+        val method = msg.string("method") ?: return state
+        val params = msg["params"] as? JsonObject ?: return state
+        return when (method) {
+            "item/agentMessage/delta" -> {
+                val delta = params.string("delta") ?: return state
+                state.copy(deltaText = state.deltaText + delta)
+            }
+
+            "item/completed" -> {
+                val item = params["item"] as? JsonObject ?: return state
+                if (item.string("type") != "agentMessage") return state
+                val id = item.string("id") ?: return state
+                val text = item.string("text") ?: ""
+                state.copy(items = state.items + (id to text))
+            }
+
+            "turn/completed" -> {
+                val turn = params["turn"] as? JsonObject ?: return state
+                val status = turn.string("status")
+                val error = (turn["error"] as? JsonObject)?.string("message")
+                state.copy(completed = true, status = status, error = error)
+            }
+
+            else -> state
+        }
+    }
+
+    fun finalText(state: TurnProgress): String =
+        if (state.items.isNotEmpty()) state.items.values.joinToString("") else state.deltaText
+}

@@ -1,0 +1,296 @@
+package com.kkkzheli.codexandroid.runtime
+
+import com.kkkzheli.codexandroid.protocol.AppServerClient
+import com.kkkzheli.codexandroid.protocol.BrowserLogin
+import com.kkkzheli.codexandroid.protocol.DeviceCodeLogin
+import com.kkkzheli.codexandroid.protocol.JsonRpcClient
+import com.kkkzheli.codexandroid.protocol.ModelInfo
+import com.kkkzheli.codexandroid.protocol.TurnProgress
+import com.kkkzheli.codexandroid.protocol.TurnReducer
+import com.kkkzheli.codexandroid.protocol.string
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.transformWhile
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonObject
+
+class StartGeneration {
+    private val counter = AtomicInteger(0)
+
+    fun next(): Int = counter.incrementAndGet()
+
+    fun invalidate() {
+        counter.incrementAndGet()
+    }
+
+    fun isCurrent(token: Int): Boolean = counter.get() == token
+}
+
+/**
+ * Owns the single on-device `codex app-server` child process and exposes the operations
+ * Phase 0 needs: initialization, account/login, models and one smoke-test turn.
+ */
+class CodexEngine(
+    private val paths: RuntimePaths,
+    private val parentScope: CoroutineScope,
+) {
+    sealed interface State {
+        data object Stopped : State
+        data object Starting : State
+        data object Ready : State
+        data class Failed(val message: String) : State
+    }
+
+    private val _state = MutableStateFlow<State>(State.Stopped)
+    val state: StateFlow<State> = _state.asStateFlow()
+
+    private val _logs = MutableStateFlow<List<String>>(emptyList())
+    val logs: StateFlow<List<String>> = _logs.asStateFlow()
+
+    private val _notifications = MutableSharedFlow<JsonObject>(extraBufferCapacity = 256)
+    val notifications: SharedFlow<JsonObject> = _notifications.asSharedFlow()
+
+    private val _serverRequests = MutableSharedFlow<JsonObject>(extraBufferCapacity = 64)
+    val serverRequests: SharedFlow<JsonObject> = _serverRequests.asSharedFlow()
+
+    private val stopping = AtomicBoolean(false)
+    private val startGeneration = StartGeneration()
+    private var runScope: CoroutineScope? = null
+    private var process: Process? = null
+    private var transport: ProcessCodexTransport? = null
+    private var rpc: JsonRpcClient? = null
+    private var client: AppServerClient? = null
+
+    suspend fun start(proxyUrl: String? = null): Result<Unit> {
+        if (_state.value is State.Ready) return Result.success(Unit)
+        if (_state.value is State.Starting) {
+            return Result.failure(IllegalStateException("Codex engine is already starting"))
+        }
+
+        stop()
+        stopping.set(false)
+        val generation = startGeneration.next()
+        _state.value = State.Starting
+        val effectiveProxy = proxyUrl?.trim().orEmpty()
+        addLog(if (effectiveProxy.isEmpty()) "正在启动 Codex 引擎…" else "正在启动 Codex 引擎（已启用代理）…")
+
+        val engineScope = CoroutineScope(parentScope.coroutineContext + SupervisorJob(parentScope.coroutineContext[Job]))
+        runScope = engineScope
+
+        return try {
+            val spec = ProotCommand.appServer(paths.toProotPaths(), effectiveProxy)
+            val started = ProcessBuilder(spec.argv).apply {
+                environment().clear()
+                environment().putAll(spec.env)
+            }.redirectErrorStream(false).start()
+            process = started
+
+            var runRpc: JsonRpcClient? = null
+            val newTransport = ProcessCodexTransport(
+                process = started,
+                scope = engineScope,
+                onStderr = onStderr@{ line ->
+                    if (!startGeneration.isCurrent(generation)) return@onStderr
+                    addLog("stderr: $line")
+                },
+                onExit = onExit@{ code ->
+                    // A late exit callback from a previous run must not fail the new engine.
+                    if (!startGeneration.isCurrent(generation)) return@onExit
+                    addLog("引擎进程退出：code=$code")
+                    runRpc?.failPending(-32000, "Codex engine exited (code=$code)")
+                    if (!stopping.get()) {
+                        _state.value = State.Failed("Codex engine exited (code=$code)")
+                    }
+                },
+            )
+            transport = newTransport
+            val newRpc = JsonRpcClient(newTransport, engineScope)
+            runRpc = newRpc
+            rpc = newRpc
+            newRpc.start()
+
+            engineScope.launch {
+                newRpc.notifications.collect { _notifications.emit(it) }
+            }
+            engineScope.launch {
+                newRpc.protocolErrors.collect { line -> addLog("protocol: $line") }
+            }
+            engineScope.launch {
+                newRpc.serverRequests.collect { request ->
+                    _serverRequests.emit(request)
+                    val method = request.string("method") ?: "unknown"
+                    addLog("服务端请求（Phase 0 不支持交互，已拒绝）：$method")
+                    val id = request["id"]
+                    if (id != null) {
+                        runCatching {
+                            newRpc.respondError(id, -32000, "approval UI not implemented in Phase 0")
+                        }
+                    }
+                }
+            }
+
+            val newClient = AppServerClient(newRpc)
+            client = newClient
+            val init = newClient.initialize()
+            addLog("initialize 成功：userAgent=${init.string("userAgent") ?: "n/a"}")
+            val account = newClient.readAccount()
+            addLog(if (account == null) "当前未登录" else "当前已登录：${account.string("type") ?: "unknown"}")
+            _state.value = State.Ready
+            Result.success(Unit)
+        } catch (t: Throwable) {
+            val message = t.message ?: t.toString()
+            if (!stopping.get()) {
+                _state.value = State.Failed(message)
+                addLog("启动失败：$message")
+            }
+            runCatching { transport?.close() }
+            runCatching { process?.destroy() }
+            Result.failure(t)
+        }
+    }
+
+    suspend fun account(): JsonObject? = requireClient().readAccount()
+
+    suspend fun beginBrowserLogin(): BrowserLogin = requireClient().startChatGptLogin()
+
+    suspend fun beginDeviceLogin(): DeviceCodeLogin = requireClient().startDeviceCodeLogin()
+
+    suspend fun listModels(): List<ModelInfo> = requireClient().listModels()
+
+    /**
+     * Runs a real turn on a fresh thread and returns the final assistant text.
+     * [onDelta] receives the accumulated assistant text so far whenever a delta arrives.
+     */
+    suspend fun sendTestTurn(text: String, onDelta: (String) -> Unit): Result<String> {
+        val server = client ?: return Result.failure(IllegalStateException("Codex engine is not ready"))
+        val activeScope = runScope ?: return Result.failure(IllegalStateException("Codex engine is not running"))
+
+        var collector: Job? = null
+        return try {
+            val models = server.listModels()
+            val model = models.firstOrNull { it.isDefault && !it.hidden }
+                ?: models.firstOrNull { !it.hidden }
+                ?: models.firstOrNull()
+                ?: error("no available models returned by model/list")
+            val threadId = server.startThread(model.model, "/root/workspace")
+            addLog("已创建线程：$threadId（模型 ${model.model}）")
+
+            val finished = CompletableDeferred<TurnProgress>()
+            val progressRef = AtomicReference(TurnProgress())
+            var activeTurnId: String? = null
+            collector = activeScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                try {
+                    notifications.collect { message ->
+                        val params = message["params"] as? JsonObject
+                        val eventThread = params?.string("threadId")
+                        if (eventThread != null && eventThread != threadId) return@collect
+                        val method = message.string("method")
+                        if (method == "turn/completed") {
+                            val eventTurnId = (params?.get("turn") as? JsonObject)?.string("id")
+                            val expected = activeTurnId
+                            if (expected != null && eventTurnId != null && eventTurnId != expected) return@collect
+                        }
+                        val before = progressRef.get()
+                        val after = TurnReducer.reduce(before, message)
+                        if (after === before) return@collect
+                        progressRef.set(after)
+                        if (method == "item/agentMessage/delta") {
+                            onDelta(after.deltaText)
+                        }
+                        if (after.completed) {
+                            finished.complete(after)
+                        }
+                    }
+                } catch (t: Throwable) {
+                    finished.completeExceptionally(t)
+                }
+            }
+
+            val turnId = server.startTurn(threadId, text)
+            activeTurnId = turnId
+            addLog("已提交 turn：$turnId")
+
+            val finalProgress = withTimeoutOrNull(180_000) { finished.await() }
+            if (finalProgress == null) {
+                addLog("等待 turn 完成超时")
+                return Result.failure(IllegalStateException("Timed out waiting for turn/completed"))
+            }
+            val error = finalProgress.error
+            if (error != null) {
+                addLog("turn 失败：$error")
+                return Result.failure(IllegalStateException("Turn failed: $error"))
+            }
+            val reply = TurnReducer.finalText(finalProgress)
+            addLog("turn 完成：status=${finalProgress.status}，回复 ${reply.length} 字符")
+            Result.success(reply)
+        } catch (t: Throwable) {
+            addLog("测试 turn 异常：${t.message ?: t}")
+            Result.failure(t)
+        } finally {
+            collector?.cancel()
+        }
+    }
+
+    fun stop() {
+        stopping.set(true)
+        startGeneration.invalidate()
+        runCatching { transport?.close() }
+        runCatching { process?.destroy() }
+        runCatching { runScope?.cancel() }
+        transport = null
+        process = null
+        rpc = null
+        client = null
+        runScope = null
+        if (_state.value !is State.Stopped) {
+            _state.value = State.Stopped
+        }
+    }
+
+    private fun requireClient(): AppServerClient =
+        client ?: throw IllegalStateException("Codex engine is not ready")
+
+    private fun addLog(message: String) {
+        val timestamp = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
+        val line = "[$timestamp] ${redact(message)}"
+        _logs.update { (it + line).takeLast(MAX_LOG_LINES) }
+    }
+
+    private fun redact(line: String): String {
+        var result = line
+        for (pattern in SECRET_PATTERNS) {
+            result = pattern.replace(result) { match ->
+                match.groupValues[1] + "[redacted]"
+            }
+        }
+        return result
+    }
+
+    companion object {
+        private const val MAX_LOG_LINES = 400
+
+        private val SECRET_PATTERNS = listOf(
+            Regex("(?i)(Bearer\\s+)[A-Za-z0-9._~+/=-]+"),
+            Regex("(?i)(\"?(?:access_token|refresh_token|id_token|api_key|authorization|password)\"?\\s*[:=]\\s*\"?)[^\",\\s}]+"),
+        )
+    }
+}

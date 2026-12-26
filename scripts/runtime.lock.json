@@ -15,6 +15,11 @@
     "size": 165824016,
     "sha256": "c023b0091a4ecbd300f3dccdda38c65b325149569afd3b23878a151ee6372c12"
   },
+  "caBundle": {
+    "url": "https://curl.se/ca/cacert.pem",
+    "size": 189475,
+    "sha256": "e356a5219f234da64b8589947e3a6f1ed9fc0906358c8d354d804bf3c0ff2f12"
+  },
   "debs": {
     "proot": {
       "url": "https://packages.termux.dev/apt/termux-main/pool/main/p/proot/proot_5.1.107.105_aarch64.deb",

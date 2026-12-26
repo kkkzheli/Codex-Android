@@ -4,6 +4,7 @@
 Outputs (git-ignored):
   app/src/main/assets/runtime/debian-rootfs.tgz
   app/src/main/assets/runtime/codex-0.180.0-linux-arm64.tgz
+  app/src/main/assets/runtime/cacert.pem
   app/src/main/assets/runtime/runtime.json
   app/src/main/jniLibs/arm64-v8a/libproot.so
   app/src/main/jniLibs/arm64-v8a/libproot_loader.so
@@ -276,11 +277,14 @@ def stage() -> None:
     rootfs_size = normalized_rootfs.stat().st_size
     codex = LOCK["codex"]
     download(codex["url"], CACHE / "codex-0.180.0-linux-arm64.tgz", codex["size"], codex["sha256"])
+    ca_bundle = LOCK["caBundle"]
+    download(ca_bundle["url"], CACHE / "cacert.pem", ca_bundle["size"], ca_bundle["sha256"], label="cacert.pem")
     for key, deb in LOCK["debs"].items():
         download(deb["url"], CACHE / f"{key}.deb", deb["size"], deb["sha256"], label=f"{key}.deb")
 
     shutil.copyfile(normalized_rootfs, ASSETS / "debian-rootfs.tgz")
     shutil.copyfile(CACHE / "codex-0.180.0-linux-arm64.tgz", ASSETS / "codex-0.180.0-linux-arm64.tgz")
+    shutil.copyfile(CACHE / "cacert.pem", ASSETS / "cacert.pem")
     jni_hashes = extract_jni_from_debs()
 
     manifest = {
@@ -289,6 +293,8 @@ def stage() -> None:
         "rootfsSha256": rootfs_sha256,
         "rootfsSize": rootfs_size,
         "codexSha256": LOCK["codex"]["sha256"],
+        "caBundleSha256": ca_bundle["sha256"],
+        "caBundleSize": ca_bundle["size"],
         "jniSha256": jni_hashes,
     }
     (ASSETS / "runtime.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
@@ -307,6 +313,7 @@ def verify_outputs(manifest: dict | None = None) -> None:
     expected_assets = {
         "debian-rootfs.tgz": (manifest["rootfsSize"], manifest["rootfsSha256"]),
         "codex-0.180.0-linux-arm64.tgz": (LOCK["codex"]["size"], LOCK["codex"]["sha256"]),
+        "cacert.pem": (LOCK["caBundle"]["size"], LOCK["caBundle"]["sha256"]),
     }
     for name, (size, sha) in expected_assets.items():
         if not file_matches(ASSETS / name, size, sha):
