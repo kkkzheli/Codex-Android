@@ -3,6 +3,18 @@ package com.kkkzheli.codexandroid.ui
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -13,6 +25,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -61,6 +74,9 @@ import com.kkkzheli.codexandroid.app.ComposerAttachment
 import com.kkkzheli.codexandroid.app.L10n
 import com.kkkzheli.codexandroid.protocol.RunMode
 import com.kkkzheli.codexandroid.ui.theme.CodexColors
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.sin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -153,34 +169,49 @@ fun CodexComposer(
                         AttachmentRow(attachments, onRemoveAttachment)
                         Spacer(Modifier.size(8.dp))
                     }
-                    BasicTextField(
-                        value = input,
-                        onValueChange = onInputChange,
-                        enabled = enabled && !sending,
-                        textStyle = TextStyle(
-                            color = CodexColors.TextPrimary,
-                            fontSize = 16.sp,
-                            lineHeight = 24.sp,
-                        ),
-                        cursorBrush = SolidColor(CodexColors.Accent),
-                        maxLines = 8,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 4.dp),
-                        decorationBox = { innerTextField ->
-                            Box {
-                                if (input.isEmpty()) {
-                                    Text(
-                                        text = placeholder,
-                                        fontSize = 16.sp,
-                                        lineHeight = 24.sp,
-                                        color = CodexColors.Placeholder,
-                                    )
-                                }
-                                innerTextField()
-                            }
-                        },
-                    )
+                    AnimatedContent(
+                        targetState = voiceRecording,
+                        transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(160)) },
+                        label = "composerInput",
+                    ) { recording ->
+                        if (recording) {
+                            RecordingWaveform(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 4.dp, vertical = 8.dp)
+                                    .height(32.dp),
+                            )
+                        } else {
+                            BasicTextField(
+                                value = input,
+                                onValueChange = onInputChange,
+                                enabled = enabled && !sending,
+                                textStyle = TextStyle(
+                                    color = CodexColors.TextPrimary,
+                                    fontSize = 16.sp,
+                                    lineHeight = 24.sp,
+                                ),
+                                cursorBrush = SolidColor(CodexColors.Accent),
+                                maxLines = 8,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 4.dp),
+                                decorationBox = { innerTextField ->
+                                    Box {
+                                        if (input.isEmpty()) {
+                                            Text(
+                                                text = placeholder,
+                                                fontSize = 16.sp,
+                                                lineHeight = 24.sp,
+                                                color = CodexColors.Placeholder,
+                                            )
+                                        }
+                                        innerTextField()
+                                    }
+                                },
+                            )
+                        }
+                    }
                     Spacer(Modifier.size(4.dp))
                     Row(
                         modifier = Modifier
@@ -222,89 +253,92 @@ fun CodexComposer(
                                 .padding(horizontal = 8.dp, vertical = 6.dp),
                         )
                         Spacer(Modifier.width(2.dp))
+                        val micTint by animateColorAsState(
+                            targetValue = if (voiceRecording) CodexColors.Danger else Color(0xFFE0E0E0),
+                            label = "micTint",
+                        )
                         ComposerGlyph(
                             icon = Icons.Outlined.Mic,
                             contentDescription = if (voiceRecording) L10n.t("停止录音", "停止錄音", "Stop recording") else stringResource(R.string.composer_mic),
                             onClick = onMicClick,
-                            tint = if (voiceRecording) CodexColors.Danger else Color(0xFFE0E0E0),
+                            tint = micTint,
                         )
-                        Spacer(Modifier.width(6.dp))
-                        val canSend = enabled && input.isNotBlank() && !voiceRecording && !voiceTranscribing
-                        when {
-                            voiceRecording -> CircleAction(
-                                icon = Icons.Default.Stop,
-                                contentDescription = L10n.t("停止录音", "停止錄音", "Stop recording"),
-                                onClick = onMicClick,
-                                enabled = true,
-                                background = CodexColors.Danger,
-                                tint = Color.White,
-                            )
-
-                            voiceTranscribing -> Box(
-                                modifier = Modifier
-                                    .requiredSize(36.dp)
-                                    .clip(CircleShape)
-                                    .background(CodexColors.SendDisabled),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    strokeWidth = 2.dp,
-                                    color = CodexColors.Accent,
-                                )
-                            }
-
-                            sending && input.isBlank() -> Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .background(CodexColors.SendDisabled),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    strokeWidth = 2.dp,
-                                    color = CodexColors.SendDisabledIcon,
-                                )
-                            }
-
-                            activeTurn && input.isBlank() -> CircleAction(
-                                icon = Icons.Default.Stop,
-                                contentDescription = stringResource(R.string.session_stop),
-                                onClick = onStop,
-                                enabled = enabled,
-                                background = Color(0xFFECECEC),
-                                tint = Color(0xFF0D0D0D),
-                            )
-
-                            activeTurn -> Row(verticalAlignment = Alignment.CenterVertically) {
-                                CircleAction(
-                                    icon = Icons.Default.Stop,
-                                    contentDescription = stringResource(R.string.session_stop),
-                                    onClick = onStop,
-                                    enabled = enabled,
-                                    background = CodexColors.SendDisabled,
-                                    tint = CodexColors.SendDisabledIcon,
-                                )
+                        AnimatedVisibility(
+                            visible = !voiceRecording,
+                            enter = fadeIn(tween(150)),
+                            exit = fadeOut(tween(120)),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
                                 Spacer(Modifier.width(6.dp))
-                                CircleAction(
-                                    icon = Icons.Default.ArrowUpward,
-                                    contentDescription = stringResource(R.string.session_steer),
-                                    onClick = onSteer,
-                                    enabled = canSend,
-                                    background = if (canSend) CodexColors.Accent else CodexColors.SendDisabled,
-                                    tint = if (canSend) Color.White else CodexColors.SendDisabledIcon,
-                                )
-                            }
+                                val canSend = enabled && input.isNotBlank() && !voiceTranscribing
+                                when {
+                                    voiceTranscribing -> Box(
+                                        modifier = Modifier
+                                            .requiredSize(36.dp)
+                                            .clip(CircleShape)
+                                            .background(CodexColors.SendDisabled),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(16.dp),
+                                            strokeWidth = 2.dp,
+                                            color = CodexColors.Accent,
+                                        )
+                                    }
 
-                            else -> CircleAction(
-                                icon = Icons.Default.ArrowUpward,
-                                contentDescription = stringResource(R.string.session_send),
-                                onClick = onSend,
-                                enabled = canSend,
-                                background = if (canSend) CodexColors.Accent else CodexColors.SendDisabled,
-                                tint = if (canSend) Color.White else CodexColors.SendDisabledIcon,
-                            )
+                                    sending && input.isBlank() -> Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(CircleShape)
+                                            .background(CodexColors.SendDisabled),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(16.dp),
+                                            strokeWidth = 2.dp,
+                                            color = CodexColors.SendDisabledIcon,
+                                        )
+                                    }
+
+                                    activeTurn && input.isBlank() -> CircleAction(
+                                        icon = Icons.Default.Stop,
+                                        contentDescription = stringResource(R.string.session_stop),
+                                        onClick = onStop,
+                                        enabled = enabled,
+                                        background = Color(0xFFECECEC),
+                                        tint = Color(0xFF0D0D0D),
+                                    )
+
+                                    activeTurn -> Row(verticalAlignment = Alignment.CenterVertically) {
+                                        CircleAction(
+                                            icon = Icons.Default.Stop,
+                                            contentDescription = stringResource(R.string.session_stop),
+                                            onClick = onStop,
+                                            enabled = enabled,
+                                            background = CodexColors.SendDisabled,
+                                            tint = CodexColors.SendDisabledIcon,
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        CircleAction(
+                                            icon = Icons.Default.ArrowUpward,
+                                            contentDescription = stringResource(R.string.session_steer),
+                                            onClick = onSteer,
+                                            enabled = canSend,
+                                            background = if (canSend) CodexColors.Accent else CodexColors.SendDisabled,
+                                            tint = if (canSend) Color.White else CodexColors.SendDisabledIcon,
+                                        )
+                                    }
+
+                                    else -> CircleAction(
+                                        icon = Icons.Default.ArrowUpward,
+                                        contentDescription = stringResource(R.string.session_send),
+                                        onClick = onSend,
+                                        enabled = canSend,
+                                        background = if (canSend) CodexColors.Accent else CodexColors.SendDisabled,
+                                        tint = if (canSend) Color.White else CodexColors.SendDisabledIcon,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -531,4 +565,38 @@ private fun decodeSampledBitmap(path: String, reqSize: Int): Bitmap? {
         val opts = BitmapFactory.Options().apply { inSampleSize = sample }
         BitmapFactory.decodeFile(path, opts)
     }.getOrNull()
+}
+
+private const val WAVE_BARS = 28
+
+@Composable
+private fun RecordingWaveform(modifier: Modifier = Modifier) {
+    val transition = rememberInfiniteTransition(label = "wave")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(1200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "wavePhase",
+    )
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        repeat(WAVE_BARS) { i ->
+            val t = (i.toFloat() / WAVE_BARS) * (2 * PI).toFloat() + phase
+            val h = (8f + abs(sin(t)) * 24f).dp
+            Spacer(Modifier.width(2.dp))
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .height(h)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(CodexColors.Danger),
+            )
+        }
+    }
 }
