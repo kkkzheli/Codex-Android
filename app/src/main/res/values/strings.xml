@@ -167,4 +167,47 @@
     <string name="sidebar_settings_shortcut">Ctrl+,</string>
     <string name="coming_soon">「%1$s」将在后续版本中提供</string>
     <string name="common_retry">重试</string>
+
+    <!-- Desktop parity: session / composer / popups -->
+    <string name="session_empty_question">我们要构建什么?</string>
+    <string name="session_open_sidebar">打开边栏</string>
+    <string name="session_thread_menu">会话菜单</string>
+    <string name="composer_placeholder_new">随心输入</string>
+    <string name="composer_placeholder_thread">和 Codex 一起工作</string>
+    <string name="composer_this_computer">此计算机</string>
+    <string name="composer_choose_project">选择项目</string>
+    <string name="composer_computer_title">运行环境</string>
+    <string name="composer_computer_message">在手机内的 Debian 环境中运行（PRoot）\n工作区：%1$s</string>
+    <string name="composer_project_title">选择项目</string>
+    <string name="composer_project_message">当前工作区：%1$s\n此版本固定使用手机内的工作区，切换项目将在后续版本提供。</string>
+    <string name="composer_model_custom">自定义</string>
+    <string name="composer_model_list_title">选择模型</string>
+    <string name="composer_model_empty">暂无可用模型</string>
+    <string name="composer_effort_unavailable">当前模型不支持调整推理强度</string>
+    <string name="composer_mic">语音输入</string>
+    <string name="composer_attach">添加</string>
+    <string name="access_menu_title">应如何批准 Codex 操作?</string>
+    <string name="access_menu_learn_more">了解更多</string>
+    <string name="access_menu_learn_more_title">批准方式</string>
+    <string name="access_menu_learn_more_message">请求批准：编辑外部文件、运行命令或使用互联网时始终询问你。\n\n帮我批准：仅对检测到的风险操作请求批准，其余操作自动允许。\n\n完全访问权限：可不受限制地访问互联网和你电脑上的任何文件，不再请求批准。</string>
+    <string name="session_turn_in_progress">正在处理…</string>
+    <string name="session_usage_detail">输入 %1$d · 输出 %2$d · 共 %3$d tokens</string>
+    <string name="session_scroll_to_bottom">滚动到底部</string>
+    <string name="add_menu_title">添加</string>
+    <string name="add_files">文件和文件夹</string>
+    <string name="add_goal">目标</string>
+    <string name="add_goal_desc">设置要持续追求的目标</string>
+    <string name="add_plan_mode">计划模式</string>
+    <string name="add_plan_mode_desc">开启计划模式</string>
+    <string name="add_draw">绘图</string>
+    <string name="add_draw_desc">绘制草图</string>
+    <string name="add_plugins">插件</string>
+    <string name="add_plugin_canva">Canva</string>
+    <string name="add_plugin_canva_desc">在对话中设计可编辑的图稿</string>
+    <string name="add_plugin_browser">Browser Use</string>
+    <string name="add_plugin_browser_desc">浏览并自动化网站</string>
+    <string name="add_plugin_calendar">Google Calendar</string>
+    <string name="add_plugin_calendar_desc">管理 Google 日历事件</string>
+    <string name="add_plugin_outlook">Outlook Email</string>
+    <string name="add_plugin_outlook_desc">整理 Outlook 收件箱</string>
 </resources>

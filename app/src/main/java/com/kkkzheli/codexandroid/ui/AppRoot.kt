@@ -157,7 +157,6 @@ private fun SessionPane(
         state = state,
         compact = compact,
         onOpenDrawer = onOpenDrawer,
-        onBack = { viewModel.back() },
         onInputChange = viewModel::updateInput,
         onSend = viewModel::send,
         onStop = viewModel::stop,

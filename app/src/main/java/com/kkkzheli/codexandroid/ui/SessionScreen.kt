@@ -1,12 +1,13 @@
 package com.kkkzheli.codexandroid.ui
 
+import android.content.Context
+import android.widget.Toast
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,55 +17,61 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.ViewSidebar
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import com.kkkzheli.codexandroid.R
 import com.kkkzheli.codexandroid.app.AppUiState
 import com.kkkzheli.codexandroid.protocol.ChatItem
-import com.kkkzheli.codexandroid.protocol.PlanStep
 import com.kkkzheli.codexandroid.protocol.RunMode
 import com.kkkzheli.codexandroid.protocol.ThreadView
+import com.kkkzheli.codexandroid.protocol.TokenUsage
 import com.kkkzheli.codexandroid.ui.components.CommandCard
 import com.kkkzheli.codexandroid.ui.components.ErrorBanner
 import com.kkkzheli.codexandroid.ui.components.FileChangeCard
@@ -74,16 +81,20 @@ import com.kkkzheli.codexandroid.ui.components.ReasoningCard
 import com.kkkzheli.codexandroid.ui.components.UnknownItem
 import com.kkkzheli.codexandroid.ui.components.UserMessageBubble
 import com.kkkzheli.codexandroid.ui.components.WarningBanner
+import com.kkkzheli.codexandroid.ui.theme.CodexColors
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
-@OptIn(ExperimentalMaterial3Api::class)
+private enum class ComposerPopup { None, Access, Model, Add }
+
+private enum class InfoDialog { Computer, Project }
+
 @Composable
 fun SessionScreen(
     state: AppUiState,
-    compact: Boolean = false,
-    onOpenDrawer: () -> Unit = {},
-    onBack: () -> Unit,
+    compact: Boolean,
+    onOpenDrawer: () -> Unit,
     onInputChange: (String) -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
@@ -96,248 +107,456 @@ fun SessionScreen(
     onSelectRunMode: (RunMode) -> Unit,
     onRename: (String) -> Unit,
     onArchive: () -> Unit,
-    onDelete: () -> Unit = {},
+    onDelete: () -> Unit,
     onApprove: (JsonElement, JsonObject) -> Unit,
     onReject: (JsonElement, String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var showModelPicker by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val marginPx = with(density) { 16.dp.roundToPx() }
+    val gapPx = with(density) { 8.dp.roundToPx() }
+    val headerMarginPx = with(density) { 8.dp.roundToPx() }
+
+    var threadMenuOpen by remember { mutableStateOf(false) }
     var showRename by remember { mutableStateOf(false) }
-    var menuOpen by remember { mutableStateOf(false) }
+    var showDelete by remember { mutableStateOf(false) }
+    var showLearnMore by remember { mutableStateOf(false) }
+    var infoDialog by remember { mutableStateOf<InfoDialog?>(null) }
+    var composerPopup by remember { mutableStateOf(ComposerPopup.None) }
     var scrollTick by remember { mutableStateOf(0) }
 
     val view = state.threadView
     val sessionThreadId = (state.screen as? Screen.Session)?.threadId
     val activeThreadId = view?.threadId ?: sessionThreadId
+    val hasThread = activeThreadId != null
     val summary = state.threads.firstOrNull { it.id == activeThreadId }
+    val fallbackTitle = view?.turns
+        ?.firstNotNullOfOrNull { turn -> turn.items.firstOrNull { it is ChatItem.UserMessage } as? ChatItem.UserMessage }
+        ?.text
+        ?.lineSequence()
+        ?.firstOrNull { it.isNotBlank() }
+        ?.trim()
+        ?.let { if (it.length > 40) it.take(39) + "…" else it }
     val title = when {
         summary != null -> threadTitle(summary)
-        activeThreadId == null -> stringResource(R.string.session_title_new)
-        else -> stringResource(R.string.session_title)
+        fallbackTitle != null -> fallbackTitle
+        hasThread -> stringResource(R.string.session_title)
+        else -> stringResource(R.string.session_title_new)
     }
-    val loadFailed = view == null && state.threadError != null && !state.threadLoading
-    val loading = view == null && !loadFailed && (state.threadLoading || activeThreadId != null)
-    val inputEnabled = state.engineReady && when {
-        view != null -> true
-        activeThreadId == null -> true
-        else -> false
-    }
-    val selectedModelLabel = state.models
-        .firstOrNull { it.model == state.selectedModel || it.id == state.selectedModel }
-        ?.displayName ?: state.selectedModel ?: stringResource(R.string.session_model_default)
+    val loadFailed = view == null && state.threadError != null && !state.threadLoading && hasThread
+    val loading = view == null && !loadFailed && (state.threadLoading || hasThread)
+    val isNewChat = !hasThread && view == null && !state.threadLoading && state.threadError == null
+    val inputEnabled = state.engineReady && (view != null || !hasThread)
+    val selectedModelInfo = state.models.firstOrNull { it.model == state.selectedModel || it.id == state.selectedModel }
+    val modelLabel = selectedModelInfo?.let { desktopModelName(it.displayName) }
+        ?: stringResource(R.string.composer_model_custom)
+    val effortText = state.selectedEffort?.let { effortLabel(it) }
+    val modelEffortLabel = listOfNotNull(modelLabel, effortText).joinToString(" ")
+    val placeholder = stringResource(if (hasThread) R.string.composer_placeholder_thread else R.string.composer_placeholder_new)
+    val running = view?.activeTurnId != null
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = title,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                navigationIcon = {
-                    if (compact) {
-                        IconButton(onClick = onOpenDrawer) {
-                            Icon(
-                                imageVector = Icons.Default.Menu,
-                                contentDescription = stringResource(R.string.session_back),
-                            )
-                        }
-                    }
-                },
-                actions = {
-                    TextButton(onClick = { showModelPicker = true }) {
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(
-                                text = selectedModelLabel,
-                                style = MaterialTheme.typography.labelLarge,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            state.selectedEffort?.let { effort ->
-                                Text(
-                                    text = effortLabel(effort),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
-                    Box {
-                        IconButton(onClick = { menuOpen = true }) {
-                            Icon(
-                                imageVector = Icons.Default.MoreVert,
-                                contentDescription = stringResource(R.string.threads_more_actions),
-                            )
-                        }
-                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.threads_rename)) },
-                                enabled = activeThreadId != null,
-                                onClick = {
-                                    menuOpen = false
-                                    showRename = true
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.threads_archive)) },
-                                enabled = activeThreadId != null,
-                                onClick = {
-                                    menuOpen = false
-                                    onArchive()
-                                },
-                            )
-                        }
-                    }
-                },
-            )
-        },
-        bottomBar = {
-            ChatInputBar(
-                input = state.input,
-                sending = state.sending,
-                activeTurn = view?.activeTurnId != null,
-                enabled = inputEnabled,
-                runMode = state.runMode,
-                onInputChange = onInputChange,
-                onSend = {
-                    scrollTick++
-                    onSend()
-                },
-                onStop = onStop,
-                onSteer = {
-                    scrollTick++
-                    onSteer()
-                },
-            )
-        },
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .padding(padding)
-                .fillMaxSize(),
-        ) {
+    Box(modifier = modifier.fillMaxSize().background(CodexColors.Main)) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            if (hasThread) {
+                SessionHeader(
+                    compact = compact,
+                    title = title,
+                    marginPx = headerMarginPx,
+                    onOpenDrawer = onOpenDrawer,
+                    menuOpen = threadMenuOpen,
+                    onToggleMenu = { threadMenuOpen = !threadMenuOpen },
+                    onDismissMenu = { threadMenuOpen = false },
+                    onRename = {
+                        threadMenuOpen = false
+                        showRename = true
+                    },
+                    onArchive = {
+                        threadMenuOpen = false
+                        onArchive()
+                    },
+                    onDelete = {
+                        threadMenuOpen = false
+                        showDelete = true
+                    },
+                )
+            } else if (compact && !loading) {
+                Box(modifier = Modifier.fillMaxWidth().padding(start = 8.dp, top = 6.dp)) {
+                    SidebarToggleButton(onOpenDrawer)
+                }
+            }
+
             EngineFailedBanner(state = state, onRestartEngine = onRestartEngine)
-            when {
-                loading -> {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
-                    }
-                }
 
-                loadFailed -> {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.session_load_error_title),
-                            style = MaterialTheme.typography.titleMedium,
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                when {
+                    loading -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(28.dp),
+                            strokeWidth = 2.5.dp,
+                            color = CodexColors.Accent,
                         )
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            text = state.threadError.orEmpty(),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.error,
-                            textAlign = TextAlign.Center,
+                    }
+
+                    loadFailed -> LoadFailedView(message = state.threadError.orEmpty(), onRetry = onRetry)
+
+                    view == null && isNewChat -> NewChatEmptyState()
+
+                    view == null -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(28.dp),
+                            strokeWidth = 2.5.dp,
+                            color = CodexColors.Accent,
                         )
-                        Spacer(Modifier.height(12.dp))
-                        Button(onClick = onRetry) {
-                            Text(stringResource(R.string.session_retry))
+                    }
+
+                    else -> Column(modifier = Modifier.fillMaxSize()) {
+                        state.threadError?.let { error ->
+                            NoticeBar(message = error, onDismiss = onDismissError)
                         }
+                        SessionChatList(
+                            view = view,
+                            scrollTick = scrollTick,
+                            modifier = Modifier.fillMaxSize(),
+                        )
                     }
                 }
+            }
 
-                view == null -> {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
+            Box(modifier = Modifier.fillMaxWidth()) {
+                CodexComposer(
+                    input = state.input,
+                    sending = state.sending,
+                    activeTurn = running,
+                    enabled = inputEnabled,
+                    runMode = state.runMode,
+                    isNewThread = isNewChat && !running,
+                    placeholder = placeholder,
+                    modelEffortLabel = modelEffortLabel,
+                    onInputChange = onInputChange,
+                    onSend = {
+                        scrollTick++
+                        composerPopup = ComposerPopup.None
+                        onSend()
+                    },
+                    onStop = onStop,
+                    onSteer = {
+                        scrollTick++
+                        composerPopup = ComposerPopup.None
+                        onSteer()
+                    },
+                    onAccessClick = {
+                        composerPopup = if (composerPopup == ComposerPopup.Access) ComposerPopup.None else ComposerPopup.Access
+                    },
+                    onModelClick = {
+                        composerPopup = if (composerPopup == ComposerPopup.Model) ComposerPopup.None else ComposerPopup.Model
+                    },
+                    onAttachClick = {
+                        composerPopup = if (composerPopup == ComposerPopup.Add) ComposerPopup.None else ComposerPopup.Add
+                    },
+                    onProjectClick = { infoDialog = InfoDialog.Project },
+                    onComputerClick = { infoDialog = InfoDialog.Computer },
+                    onMicClick = { toast(context, context.getString(R.string.composer_mic)) },
+                )
+                when (composerPopup) {
+                    ComposerPopup.Access -> Popup(
+                        popupPositionProvider = AboveAnchorPositionProvider(horizontalMarginPx = marginPx, gapPx = gapPx),
+                        onDismissRequest = { composerPopup = ComposerPopup.None },
+                        properties = PopupProperties(focusable = true),
                     ) {
-                        Text(
-                            text = stringResource(R.string.session_empty_title),
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = stringResource(R.string.session_empty_hint),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
+                        AccessModePopup(
+                            current = state.runMode,
+                            onSelect = { mode ->
+                                onSelectRunMode(mode)
+                                composerPopup = ComposerPopup.None
+                            },
+                            onLearnMore = {
+                                composerPopup = ComposerPopup.None
+                                showLearnMore = true
+                            },
                         )
                     }
-                }
 
-                else -> {
-                    state.threadError?.let { error ->
-                        NoticeBar(message = error, onDismiss = onDismissError)
+                    ComposerPopup.Model -> Popup(
+                        popupPositionProvider = AboveAnchorPositionProvider(
+                            alignEnd = true,
+                            horizontalMarginPx = marginPx,
+                            gapPx = gapPx,
+                        ),
+                        onDismissRequest = { composerPopup = ComposerPopup.None },
+                        properties = PopupProperties(focusable = true),
+                    ) {
+                        ModelEffortPopup(
+                            state = state,
+                            onSelectModel = onSelectModel,
+                            onSelectEffort = onSelectEffort,
+                        )
                     }
-                    SessionChatList(view = view, scrollTick = scrollTick, modifier = Modifier.fillMaxSize())
+
+                    ComposerPopup.Add -> Popup(
+                        popupPositionProvider = AboveAnchorPositionProvider(horizontalMarginPx = marginPx, gapPx = gapPx),
+                        onDismissRequest = { composerPopup = ComposerPopup.None },
+                        properties = PopupProperties(focusable = true),
+                    ) {
+                        AddMenuPopup(
+                            onItemClick = { label ->
+                                composerPopup = ComposerPopup.None
+                                toast(context, context.getString(R.string.coming_soon, label))
+                            },
+                        )
+                    }
+
+                    ComposerPopup.None -> Unit
                 }
             }
         }
     }
 
     state.pendingApprovals.firstOrNull()?.let { pending ->
-        ApprovalSheet(pending = pending, threadView = state.threadView, onApprove = onApprove, onReject = onReject)
-    }
-
-    if (showModelPicker) {
-        ModelPickerSheet(
-            state = state,
-            onDismiss = { showModelPicker = false },
-            onSelectModel = onSelectModel,
-            onSelectEffort = onSelectEffort,
-            onSelectRunMode = onSelectRunMode,
+        ApprovalSheet(
+            pending = pending,
+            threadView = state.threadView,
+            onApprove = onApprove,
+            onReject = onReject,
         )
     }
 
     if (showRename) {
-        var name by remember { mutableStateOf(summary?.name ?: "") }
+        RenameThreadDialog(
+            initial = summary?.name ?: title,
+            onDismiss = { showRename = false },
+            onConfirm = { name ->
+                showRename = false
+                onRename(name)
+            },
+        )
+    }
+    if (showDelete) {
+        DeleteThreadDialog(
+            onDismiss = { showDelete = false },
+            onConfirm = {
+                showDelete = false
+                onDelete()
+            },
+        )
+    }
+    if (showLearnMore) {
+        LearnMoreDialog(onDismiss = { showLearnMore = false })
+    }
+    infoDialog?.let { dialog ->
+        val workspace = "/root/workspace"
+        val titleRes: Int
+        val messageRes: Int
+        when (dialog) {
+            InfoDialog.Computer -> {
+                titleRes = R.string.composer_computer_title
+                messageRes = R.string.composer_computer_message
+            }
+
+            InfoDialog.Project -> {
+                titleRes = R.string.composer_project_title
+                messageRes = R.string.composer_project_message
+            }
+        }
         AlertDialog(
-            onDismissRequest = { showRename = false },
-            title = { Text(stringResource(R.string.session_rename_title)) },
-            text = {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text(stringResource(R.string.session_rename_label)) },
-                    singleLine = true,
-                )
-            },
+            onDismissRequest = { infoDialog = null },
+            containerColor = CodexColors.Menu,
+            titleContentColor = CodexColors.TextPrimary,
+            textContentColor = CodexColors.TextSecondary,
+            title = { Text(stringResource(titleRes)) },
+            text = { Text(stringResource(messageRes, workspace)) },
             confirmButton = {
-                TextButton(
-                    onClick = {
-                        val trimmed = name.trim()
-                        if (trimmed.isNotEmpty()) {
-                            showRename = false
-                            onRename(trimmed)
-                        }
-                    },
-                ) {
-                    Text(stringResource(R.string.session_confirm))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showRename = false }) {
-                    Text(stringResource(R.string.session_cancel))
+                TextButton(onClick = { infoDialog = null }) {
+                    Text(stringResource(R.string.session_confirm), color = CodexColors.AccentSoft)
                 }
             },
         )
     }
 }
 
+private fun toast(context: Context, text: String) {
+    Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+}
+
+@Composable
+private fun SidebarToggleButton(onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.ViewSidebar,
+            contentDescription = stringResource(R.string.session_open_sidebar),
+            tint = CodexColors.TextPrimary,
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+@Composable
+private fun SessionHeader(
+    compact: Boolean,
+    title: String,
+    marginPx: Int,
+    onOpenDrawer: () -> Unit,
+    menuOpen: Boolean,
+    onToggleMenu: () -> Unit,
+    onDismissMenu: () -> Unit,
+    onRename: () -> Unit,
+    onArchive: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(52.dp)
+            .padding(start = if (compact) 6.dp else 10.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (compact) SidebarToggleButton(onOpenDrawer)
+        Box {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(onClick = onToggleMenu)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = title,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = CodexColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 250.dp),
+                )
+                Icon(
+                    imageVector = Icons.Default.KeyboardArrowDown,
+                    contentDescription = stringResource(R.string.session_thread_menu),
+                    tint = CodexColors.TextSecondary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            if (menuOpen) {
+                Popup(
+                    popupPositionProvider = BelowAnchorPositionProvider(horizontalMarginPx = marginPx, gapPx = 2),
+                    onDismissRequest = onDismissMenu,
+                    properties = PopupProperties(focusable = true),
+                ) {
+                    CodexMenuCard(width = 200.dp) {
+                        CodexMenuItem(
+                            icon = Icons.Outlined.Edit,
+                            label = stringResource(R.string.threads_rename),
+                            onClick = onRename,
+                        )
+                        CodexMenuItem(
+                            icon = Icons.Outlined.Archive,
+                            label = stringResource(R.string.threads_archive),
+                            onClick = onArchive,
+                        )
+                        CodexMenuDivider()
+                        CodexMenuItem(
+                            icon = Icons.Outlined.Delete,
+                            label = stringResource(R.string.threads_delete),
+                            tint = CodexColors.Danger,
+                            iconTint = CodexColors.Danger,
+                            onClick = onDelete,
+                        )
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onToggleMenu),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.MoreHoriz,
+                contentDescription = stringResource(R.string.session_thread_menu),
+                tint = CodexColors.TextPrimary,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun NewChatEmptyState() {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(bottom = 36.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        CodexLogoMark(size = 56.dp, tint = CodexColors.TextSecondary)
+        Spacer(Modifier.height(22.dp))
+        Text(
+            text = stringResource(R.string.session_empty_question),
+            fontSize = 28.sp,
+            lineHeight = 34.sp,
+            fontWeight = FontWeight.Bold,
+            color = CodexColors.TextPrimary,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+private fun LoadFailedView(message: String, onRetry: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Default.ErrorOutline,
+            contentDescription = null,
+            tint = CodexColors.Danger,
+            modifier = Modifier.size(30.dp),
+        )
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = stringResource(R.string.session_load_error_title),
+            fontSize = 17.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = CodexColors.TextPrimary,
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = CodexColors.TextSecondary,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(16.dp))
+        Button(
+            onClick = onRetry,
+            shape = RoundedCornerShape(999.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = CodexColors.TextPrimary,
+                contentColor = Color(0xFF0D0D0D),
+            ),
+        ) {
+            Text(stringResource(R.string.session_retry), fontWeight = FontWeight.Medium)
+        }
+    }
+}
+
 @Composable
 private fun EngineFailedBanner(state: AppUiState, onRestartEngine: () -> Unit) {
     if (!state.engineState.startsWith("失败")) return
-    Surface(color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
+    Surface(color = CodexColors.Menu, modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -347,18 +566,18 @@ private fun EngineFailedBanner(state: AppUiState, onRestartEngine: () -> Unit) {
             Icon(
                 imageVector = Icons.Default.ErrorOutline,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.error,
+                tint = CodexColors.Danger,
                 modifier = Modifier.size(18.dp),
             )
             Spacer(Modifier.width(8.dp))
             Text(
                 text = state.engineState,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
+                color = CodexColors.Danger,
                 modifier = Modifier.weight(1f),
             )
             TextButton(onClick = onRestartEngine) {
-                Text(stringResource(R.string.session_restart_engine))
+                Text(stringResource(R.string.session_restart_engine), color = CodexColors.AccentSoft)
             }
         }
     }
@@ -366,7 +585,7 @@ private fun EngineFailedBanner(state: AppUiState, onRestartEngine: () -> Unit) {
 
 @Composable
 private fun NoticeBar(message: String, onDismiss: () -> Unit) {
-    Surface(color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
+    Surface(color = CodexColors.Menu, modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -376,21 +595,21 @@ private fun NoticeBar(message: String, onDismiss: () -> Unit) {
             Icon(
                 imageVector = Icons.Default.ErrorOutline,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.error,
+                tint = CodexColors.Danger,
                 modifier = Modifier.size(16.dp),
             )
             Spacer(Modifier.width(8.dp))
             Text(
                 text = message,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
+                color = CodexColors.Danger,
                 modifier = Modifier.weight(1f),
             )
             IconButton(onClick = onDismiss) {
                 Icon(
                     imageVector = Icons.Default.Close,
                     contentDescription = stringResource(R.string.session_dismiss_error),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = CodexColors.TextSecondary,
                 )
             }
         }
@@ -401,19 +620,24 @@ private fun NoticeBar(message: String, onDismiss: () -> Unit) {
 private fun SessionChatList(view: ThreadView, scrollTick: Int, modifier: Modifier = Modifier) {
     val entries = remember(view.turns, view.activeTurnId, view.warnings, view.lastError) { buildChatEntries(view) }
     val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val lastTurnId = view.turns.lastOrNull()?.id
+    val hasInProgressStatus = entries.any { it is ChatEntry.TurnStatus && it.status == "inProgress" }
+    val showIndicator = view.activeTurnId != null && !hasInProgressStatus
+    val tailCount = if (showIndicator) 1 else 0
 
     // Opening a thread lands on the latest message; sending starts at the bottom.
     LaunchedEffect(view.threadId, scrollTick) {
-        val target = entries.lastIndex
+        val target = entries.size + tailCount - 1
         if (target >= 0) listState.scrollToItem(target)
     }
 
     // Follow streaming output only while the list is already near the bottom.
     LaunchedEffect(view) {
-        if (entries.isEmpty()) return@LaunchedEffect
+        val lastIndex = entries.size + tailCount - 1
+        if (lastIndex < 0) return@LaunchedEffect
         val layout = listState.layoutInfo
         val lastVisible = layout.visibleItemsInfo.lastOrNull()
-        val lastIndex = entries.lastIndex
         if (lastVisible != null && lastVisible.index == lastIndex) {
             val overflow = lastVisible.offset + lastVisible.size - layout.viewportEndOffset
             if (overflow > 0) {
@@ -427,45 +651,56 @@ private fun SessionChatList(view: ThreadView, scrollTick: Int, modifier: Modifie
         }
     }
 
-    LazyColumn(
-        state = listState,
-        modifier = modifier,
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        items(entries, key = { it.key }) { entry ->
-            when (entry) {
-                is ChatEntry.Item -> ChatItemView(entry.item)
-                is ChatEntry.Plan -> PlanStepsCard(entry.steps)
-                is ChatEntry.TurnStatus -> TurnFooter(entry)
-                is ChatEntry.Warning -> WarningBanner(entry.message)
-                is ChatEntry.Error -> ErrorBanner(entry.message)
-            }
+    val atBottom by remember {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull()
+            last == null || last.index >= info.totalItemsCount - 2
         }
-        if (view.activeTurnId != null) {
-            item(key = "active-indicator") {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(R.string.session_working),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    }
+
+    Box(modifier = modifier) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            items(entries, key = { it.key }) { entry ->
+                when (entry) {
+                    is ChatEntry.Item -> ChatItemView(entry.item)
+                    is ChatEntry.Plan -> PlanStepsCard(entry.steps)
+                    is ChatEntry.TurnStatus -> TurnStatusRow(
+                        entry = entry,
+                        usage = if (entry.turnId == lastTurnId) view.tokenUsage else null,
                     )
+
+                    is ChatEntry.Warning -> WarningBanner(entry.message)
+                    is ChatEntry.Error -> ErrorBanner(entry.message)
                 }
             }
+            if (showIndicator) {
+                item(key = "active-indicator") { WorkingIndicator() }
+            }
         }
-        view.tokenUsage?.let { usage ->
-            item(key = "usage") {
-                Text(
-                    text = stringResource(
-                        R.string.session_usage,
-                        usage.inputTokens,
-                        usage.outputTokens,
-                        usage.totalTokens,
-                    ),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+        if (!atBottom && entries.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 8.dp)
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF2B2B2B))
+                    .clickable {
+                        scope.launch { listState.animateScrollToItem(entries.size + tailCount - 1) }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Default.KeyboardArrowDown,
+                    contentDescription = stringResource(R.string.session_scroll_to_bottom),
+                    tint = CodexColors.TextPrimary,
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }
@@ -476,7 +711,12 @@ private fun SessionChatList(view: ThreadView, scrollTick: Int, modifier: Modifie
 private fun ChatItemView(item: ChatItem) {
     when (item) {
         is ChatItem.UserMessage -> UserMessageBubble(item.text)
-        is ChatItem.AgentMessage -> MarkdownText(text = item.text, streaming = item.streaming)
+        is ChatItem.AgentMessage -> MarkdownText(
+            text = item.text,
+            streaming = item.streaming,
+            style = MaterialTheme.typography.bodyLarge,
+        )
+
         is ChatItem.Reasoning -> ReasoningCard(
             summary = item.summary,
             content = item.content,
@@ -491,177 +731,100 @@ private fun ChatItemView(item: ChatItem) {
 }
 
 @Composable
-private fun TurnFooter(entry: ChatEntry.TurnStatus) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            HorizontalDivider(
-                modifier = Modifier.weight(1f),
-                color = MaterialTheme.colorScheme.outlineVariant,
-            )
-            Spacer(Modifier.width(8.dp))
-            val label = when (entry.status) {
-                "completed" -> stringResource(R.string.session_turn_completed)
-                "interrupted" -> stringResource(R.string.session_turn_interrupted)
-                "failed" -> stringResource(R.string.session_turn_failed)
-                else -> entry.status
-            }
-            val parts = buildList {
-                add(label)
-                entry.durationMs?.let { add(formatDuration(it)) }
-            }
-            Text(
-                text = parts.joinToString(" · "),
-                style = MaterialTheme.typography.labelSmall,
-                color = if (entry.status == "failed") {
-                    MaterialTheme.colorScheme.error
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-            )
-        }
-        entry.error?.let { error -> ErrorBanner(error) }
+private fun WorkingIndicator() {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        CircularProgressIndicator(
+            modifier = Modifier.size(14.dp),
+            strokeWidth = 2.dp,
+            color = CodexColors.TextSecondary,
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = stringResource(R.string.session_turn_in_progress),
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Medium,
+            color = CodexColors.TextSecondary,
+        )
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun ModelPickerSheet(
-    state: AppUiState,
-    onDismiss: () -> Unit,
-    onSelectModel: (String) -> Unit,
-    onSelectEffort: (String) -> Unit,
-    onSelectRunMode: (RunMode) -> Unit,
-) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(
+private fun TurnStatusRow(entry: ChatEntry.TurnStatus, usage: TokenUsage?) {
+    var expanded by remember(entry.turnId) { mutableStateOf(false) }
+    val label = when (entry.status) {
+        "completed" -> stringResource(R.string.session_turn_completed)
+        "interrupted" -> stringResource(R.string.session_turn_interrupted)
+        "failed" -> stringResource(R.string.session_turn_failed)
+        "inProgress" -> stringResource(R.string.session_turn_in_progress)
+        else -> entry.status
+    }
+    val color = if (entry.status == "failed") CodexColors.Danger else CodexColors.TextSecondary
+    Column {
+        Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+                .clip(RoundedCornerShape(8.dp))
+                .clickable { expanded = !expanded }
+                .padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = stringResource(R.string.session_model_title),
-                style = MaterialTheme.typography.titleMedium,
-            )
-            if (state.models.isEmpty()) {
+            if (entry.status == "inProgress") {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(13.dp),
+                    strokeWidth = 1.5.dp,
+                    color = CodexColors.TextSecondary,
+                )
+            } else {
                 Text(
-                    text = stringResource(R.string.session_model_empty),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = label,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = color,
                 )
             }
-            state.models.forEach { model ->
-                val selected = model.model == state.selectedModel || model.id == state.selectedModel
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onSelectModel(model.model) }
-                        .padding(vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    RadioButton(selected = selected, onClick = { onSelectModel(model.model) })
-                    Spacer(Modifier.width(8.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = model.displayName,
-                                style = MaterialTheme.typography.bodyLarge,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (model.isDefault) {
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = stringResource(R.string.session_model_default_tag),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                        if (model.model.isNotBlank()) {
-                            Text(
-                                text = model.model,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            }
-            val current = state.models.firstOrNull { it.model == state.selectedModel || it.id == state.selectedModel }
-            val efforts = current?.supportedReasoningEfforts.orEmpty()
-            if (efforts.isNotEmpty()) {
-                HorizontalDivider(
-                    modifier = Modifier.padding(vertical = 10.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant,
-                )
+            if (entry.status == "inProgress") {
+                Spacer(Modifier.width(8.dp))
                 Text(
-                    text = stringResource(R.string.session_effort_title),
-                    style = MaterialTheme.typography.titleMedium,
+                    text = label,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = color,
                 )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.padding(top = 4.dp),
-                ) {
-                    efforts.forEach { effort ->
-                        FilterChip(
-                            selected = effort == state.selectedEffort,
-                            onClick = { onSelectEffort(effort) },
-                            label = { Text(effortLabel(effort)) },
-                        )
-                    }
-                }
             }
-            HorizontalDivider(
-                modifier = Modifier.padding(vertical = 10.dp),
-                color = MaterialTheme.colorScheme.outlineVariant,
+            Spacer(Modifier.width(2.dp))
+            Icon(
+                imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowRight,
+                contentDescription = null,
+                tint = color,
+                modifier = Modifier.size(18.dp),
             )
-            Text(
-                text = stringResource(R.string.run_mode_title),
-                style = MaterialTheme.typography.titleMedium,
-            )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.padding(top = 4.dp),
+        }
+        if (expanded) {
+            Column(
+                modifier = Modifier.padding(start = 4.dp, top = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                RunMode.entries.forEach { mode ->
-                    FilterChip(
-                        selected = state.runMode == mode,
-                        onClick = { onSelectRunMode(mode) },
-                        label = { Text(runModeLabel(mode)) },
+                entry.durationMs?.let { duration ->
+                    Text(
+                        text = formatDuration(duration),
+                        fontSize = 13.sp,
+                        color = CodexColors.TextSecondary,
+                    )
+                }
+                usage?.let { u ->
+                    Text(
+                        text = stringResource(R.string.session_usage_detail, u.inputTokens, u.outputTokens, u.totalTokens),
+                        fontSize = 13.sp,
+                        color = CodexColors.TextSecondary,
                     )
                 }
             }
-            Text(
-                text = runModeDescription(state.runMode),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        }
+        entry.error?.let { error ->
+            Spacer(Modifier.height(4.dp))
+            ErrorBanner(error)
         }
     }
 }
-
-@Composable
-private fun runModeLabel(mode: RunMode): String = stringResource(
-    when (mode) {
-        RunMode.MANUAL -> R.string.run_mode_manual
-        RunMode.AUTO -> R.string.run_mode_auto
-        RunMode.FULL_ACCESS -> R.string.run_mode_full
-    },
-)
-
-@Composable
-private fun runModeDescription(mode: RunMode): String = stringResource(
-    when (mode) {
-        RunMode.MANUAL -> R.string.run_mode_manual_desc
-        RunMode.AUTO -> R.string.run_mode_auto_desc
-        RunMode.FULL_ACCESS -> R.string.run_mode_full_desc
-    },
-)
 
 internal fun effortLabel(effort: String): String = when (effort.lowercase()) {
     "minimal" -> "极低"

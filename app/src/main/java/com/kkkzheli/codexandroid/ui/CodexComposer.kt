@@ -1,0 +1,322 @@
+package com.kkkzheli.codexandroid.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.outlined.Computer
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.kkkzheli.codexandroid.R
+import com.kkkzheli.codexandroid.protocol.RunMode
+import com.kkkzheli.codexandroid.ui.theme.CodexColors
+
+/**
+ * Desktop Codex composer: optional project bar ("此计算机 / 选择项目") on a new chat, a rounded
+ * #363636 input box with the access-mode label bottom-left and model/effort/mic/send bottom-right.
+ */
+@Composable
+fun CodexComposer(
+    input: String,
+    sending: Boolean,
+    activeTurn: Boolean,
+    enabled: Boolean,
+    runMode: RunMode,
+    isNewThread: Boolean,
+    placeholder: String,
+    modelEffortLabel: String,
+    onInputChange: (String) -> Unit,
+    onSend: () -> Unit,
+    onStop: () -> Unit,
+    onSteer: () -> Unit,
+    onAccessClick: () -> Unit,
+    onModelClick: () -> Unit,
+    onAttachClick: () -> Unit,
+    onProjectClick: () -> Unit,
+    onComputerClick: () -> Unit,
+    onMicClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(CodexColors.Main)
+            .navigationBarsPadding()
+            .imePadding()
+            .padding(horizontal = 16.dp)
+            .padding(top = 4.dp, bottom = 12.dp),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Column(modifier = Modifier.widthIn(max = 760.dp).fillMaxWidth()) {
+            if (isNewThread) {
+                Surface(
+                    color = CodexColors.ComposerBar,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ProjectChip(
+                            icon = Icons.Outlined.Computer,
+                            label = stringResource(R.string.composer_this_computer),
+                            tint = CodexColors.TextPrimary,
+                            onClick = onComputerClick,
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        ProjectChip(
+                            icon = Icons.Outlined.Folder,
+                            label = stringResource(R.string.composer_choose_project),
+                            tint = CodexColors.TextSecondary,
+                            onClick = onProjectClick,
+                        )
+                    }
+                }
+                Spacer(Modifier.size(6.dp))
+            }
+
+            Surface(
+                color = CodexColors.Composer,
+                shape = RoundedCornerShape(24.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 14.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
+                ) {
+                    BasicTextField(
+                        value = input,
+                        onValueChange = onInputChange,
+                        enabled = enabled && !sending,
+                        textStyle = TextStyle(
+                            color = CodexColors.TextPrimary,
+                            fontSize = 16.sp,
+                            lineHeight = 24.sp,
+                        ),
+                        cursorBrush = SolidColor(CodexColors.Accent),
+                        maxLines = 8,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp),
+                        decorationBox = { innerTextField ->
+                            Box {
+                                if (input.isEmpty()) {
+                                    Text(
+                                        text = placeholder,
+                                        fontSize = 16.sp,
+                                        lineHeight = 24.sp,
+                                        color = CodexColors.Placeholder,
+                                    )
+                                }
+                                innerTextField()
+                            }
+                        },
+                    )
+                    Spacer(Modifier.size(4.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 36.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ComposerGlyph(
+                            icon = Icons.Default.Add,
+                            contentDescription = stringResource(R.string.composer_attach),
+                            onClick = onAttachClick,
+                        )
+                        Spacer(Modifier.width(2.dp))
+                        val warning = accessModeIsWarning(runMode)
+                        Text(
+                            text = accessModeTitle(runMode),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = if (warning) CodexColors.Orange else CodexColors.TextPrimary,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(onClick = onAccessClick)
+                                .padding(horizontal = 6.dp, vertical = 6.dp),
+                        )
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            text = modelEffortLabel,
+                            fontSize = 14.sp,
+                            color = CodexColors.TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(onClick = onModelClick)
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                        )
+                        Spacer(Modifier.width(2.dp))
+                        ComposerGlyph(
+                            icon = Icons.Outlined.Mic,
+                            contentDescription = stringResource(R.string.composer_mic),
+                            onClick = onMicClick,
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        val canSend = enabled && input.isNotBlank()
+                        when {
+                            sending && input.isBlank() -> Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(CodexColors.SendDisabled),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = CodexColors.SendDisabledIcon,
+                                )
+                            }
+
+                            activeTurn && input.isBlank() -> CircleAction(
+                                icon = Icons.Default.Stop,
+                                contentDescription = stringResource(R.string.session_stop),
+                                onClick = onStop,
+                                enabled = enabled,
+                                background = Color(0xFFECECEC),
+                                tint = Color(0xFF0D0D0D),
+                            )
+
+                            activeTurn -> Row(verticalAlignment = Alignment.CenterVertically) {
+                                CircleAction(
+                                    icon = Icons.Default.Stop,
+                                    contentDescription = stringResource(R.string.session_stop),
+                                    onClick = onStop,
+                                    enabled = enabled,
+                                    background = CodexColors.SendDisabled,
+                                    tint = CodexColors.SendDisabledIcon,
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                CircleAction(
+                                    icon = Icons.Default.ArrowUpward,
+                                    contentDescription = stringResource(R.string.session_steer),
+                                    onClick = onSteer,
+                                    enabled = canSend,
+                                    background = if (canSend) CodexColors.Accent else CodexColors.SendDisabled,
+                                    tint = if (canSend) Color.White else CodexColors.SendDisabledIcon,
+                                )
+                            }
+
+                            else -> CircleAction(
+                                icon = Icons.Default.ArrowUpward,
+                                contentDescription = stringResource(R.string.session_send),
+                                onClick = onSend,
+                                enabled = canSend,
+                                background = if (canSend) CodexColors.Accent else CodexColors.SendDisabled,
+                                tint = if (canSend) Color.White else CodexColors.SendDisabledIcon,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProjectChip(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(16.dp),
+        )
+        Spacer(Modifier.width(7.dp))
+        Text(
+            text = label,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            color = tint,
+        )
+    }
+}
+
+@Composable
+private fun ComposerGlyph(icon: ImageVector, contentDescription: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = Color(0xFFE0E0E0),
+            modifier = Modifier.size(21.dp),
+        )
+    }
+}
+
+@Composable
+private fun CircleAction(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    enabled: Boolean,
+    background: Color,
+    tint: Color,
+) {
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .clip(CircleShape)
+            .background(background)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.size(19.dp),
+        )
+    }
+}
