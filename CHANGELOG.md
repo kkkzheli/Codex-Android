@@ -3,6 +3,61 @@
 
 本项目所有值得记录的变更都写在这里。格式参考 Keep a Changelog，版本号遵循设计文档 §5.10（`0.x.y`，`versionCode` 单调递增）。
 
+## 0.2.2 — 2026-12-26
+
+**修复启动约 10 秒必现的闪退与登录按钮闪现，新增官方 Fast 提速档位、自定义模型厂商路由（DeepSeek 等 Responses API）、桌面端风格默认展开思考链、按日期分色高亮日志页与设置页 GitHub 链接。** `versionCode 4`，`versionName 0.2.2`。
+
+### Fixed — 启动闪退（OutOfMemoryError）
+
+- 根因：0.2.1 在引擎就绪后自动调用 `plugin/list` 读取已安装插件，而 Codex app-server 0.180.0 的 `plugin/list` 会返回整份远程插件目录（本机缓存 `remote_plugin_catalog/*.json` 达 **338 MB** 单行 JSON），`JsonRpcClient` 把这一整行读进 `StringBuilder`，约 10 秒内耗尽 384 MB 堆并闪退（设备日志：`OutOfMemoryError at JsonRpcClient.feed`）。
+- 改用官方轻量接口 `plugin/installed`（仅返回已安装插件；真机探测响应仅 64 字节），不再拉取整份目录。
+- `JsonRpcClient` 增加单行上限（默认 1600 万字符），超限后丢弃该行直到换行并上报 `oversized message dropped` 协议错误，不再无限制占用内存；`ProcessCodexTransport` 输出通道由无界改为 256 块有界队列，对子进程输出施加背压。
+- 新增单测：超长行跨块/同块丢弃后仍能正确解析后续 JSON-RPC 消息；`plugin/installed` 请求参数校验。
+
+### Fixed — 启动时登录按钮一闪而过
+
+- 启动时若本地已存在有效 ChatGPT 凭据（`/root/.codex/auth.json` 中有 token），直接进入会话界面启动引擎，不再先停在带「浏览器登录 / 设备码登录」按钮的引导页等 `account/read` 返回后再跳走。
+- `refreshAccount()` 仅在 `account/read` 成功且确实未登录时才切回引导页；调用失败不会误判为未登录。
+
+### Added — 官方 Fast / Ultrafast 提速档位
+
+- 依据 OpenAI 官方配置文档（`service_tier`、`features.fast_mode`、`features.ultrafast_mode`）与 Codex app-server 0.180.0 协议（`model/list` 的 `serviceTiers` / `defaultServiceTier`，`thread/start`、`thread/resume` 的 `serviceTier`，`turn/start` 的 `serviceTierForTurn`）实现提速：
+  - 模型菜单新增「速度」区块：标准 + 当前模型/账号由官方 `model/list` 下发的全部档位（例如真机实测全部模型均提供 `priority` / Fast：1.5x–2x 速度、消耗更多额度；不同模型/账号档位不同）。
+  - 选中后新线程、恢复线程与每一轮对话都会携带对应 `serviceTier`，切回标准时显式发送 `serviceTierForTurn: "default"`；选择会被持久化，模型切换时自动校验可用档位。
+  - 新增 `/fast` 斜杠命令切换加速档位；不可用时给出明确提示，并提示可降低推理强度来提速。
+  - 输入框模型标签显示当前档位（如 `… Fast`），切换时给出「速度更快，会消耗更多额度」提示。Fast 档位是否可用完全取决于官方模型目录与账号权限，应用不会伪造或强制下发未声明的档位。
+
+### Added — 自定义模型厂商路由（DeepSeek 及更多）
+
+- 设置 → 模型路由：通过通用方式接入任意兼容 OpenAI **Responses API** 的厂商（DeepSeek、各类网关、自建服务等）。可添加 / 编辑 / 删除厂商，字段包括显示名称、标识 ID、Base URL、API Key、模型 ID 列表；内置「填入 DeepSeek 示例」（`https://api.deepseek.com/`，`deepseek-flash, deepseek-v4-pro`，以官方文档为准）。
+- 原理与官方一致：把 `[model_providers.<id>]`（`name`、`base_url`、`env_key`、`wire_api = "responses"`、`requires_openai_auth = false`）写入 `/root/.codex/config.toml` 的受管区块（`kkkzheli-model-providers` 标记，保留其它配置）；启动引擎时通过进程环境变量传入 API Key（不写入 `config.toml`，不进入日志、不进备份，`allowBackup=false`）；创建/恢复线程时携带 `modelProvider`。
+- 输入框模型菜单新增「模型来源」页：可在 ChatGPT / OpenAI 与已配置厂商之间切换；模型列表页按当前来源过滤；切换到自定义来源后自动开始新对话，避免跨厂商复用旧线程。
+- 保存或删除厂商后自动重启引擎使配置生效；新增厂商配置合并/幂等/转义/校验/编解码/环境变量单测。真机用临时配置探测验证：`[model_providers.probe]` 能被 0.180.0 解析，`thread/start` 携带 `modelProvider` 与自定义模型名成功。
+- 说明：Codex 0.180 已移除旧版 `wire_api = "chat"`，只接受 `responses`，因此仅支持 Responses 兼容端点；DeepSeek 官方现已提供 Responses API 接入方式。
+
+### Added — 思考链展示（桌面端 Codex 风格）
+
+- 会话中的 `reasoning` 推理项改为**默认展开**的思考卡片，实时展示完整思考链：流式阶段显示脉动的简约星芒 SVG 矢量图标与「思考中…」shimmer 动效，过程文本随 `item/reasoning/summaryTextDelta` 与 `item/reasoning/textDelta` 增量刷新；完成后显示「思考过程」与思考摘要，若同时存在详细推理内容则以「详细内容」分隔展示，全部可选中复制。
+- 思考卡片左侧增加细竖线引导，沿用桌面端 Codex 的低对比次要文字样式；点击标题行可折叠 / 展开；流式开始尚无内容时提示「正在生成思考过程…」，模型未返回时给出明确说明。
+- 去重：摘要与详细内容相同时只显示一次；`item/completed` 若未携带文本则保留已流式累计的思考链，避免收尾时内容被清空。
+- ChatGPT 模式的思考行同步使用同款星芒图标并默认展开。
+- 新增 `ReasoningDisplayTest` 与 reducer 回归测试，覆盖空白裁剪、摘要/详情去重与完成事件保留流式内容。
+
+### Added — 运行日志界面（按日期、分级着色）
+
+- 设置 → 运行日志：可查看 Codex app-server 持久化日志（`/root/.codex/logs_*.sqlite`）与应用层按日写入的 `files/applogs/app-YYYY-MM-DD.log`，按本地日期分组切换（默认今天），支持「全部 / 仅警告与错误」筛选与刷新。
+- 级别着色：ERROR 红色、WARN 橙色（均带浅色背景与左侧色条高亮，正文加亮），INFO 蓝色、DEBUG / TRACE 灰色；每条显示时间、级别徽标、来源、目标模块与可展开全文的等宽消息。
+- 应用日志持久化：引擎启动/停止/失败、运行环境检查、模型来源、速度档位等关键事件按日期落盘；引擎日志自动按错误/警告/信息分级写入。
+
+### Added — 设置页简介优化
+
+- 设置页「关于」下方新增「GitHub 仓库」（`https://github.com/kkkzheli/Codex-Android`）与「个人主页」（`https://github.com/kkkzheli`）入口，点击直接用系统浏览器打开；新增「模型路由」「运行日志」入口行。
+
+### Testing
+
+- 单元测试增至 233 个，全部通过（新增 JSON-RPC 超长行丢弃、`plugin/installed`、`serviceTiers` 解析、速度档位/厂商参数透传、厂商配置合并与校验、日志分级/按日读写、思考链去重与流式保留等测试）。
+- 真机探测：`plugin/installed` 返回 64 字节；`model/list` 返回 12 个模型且均带 `priority`（Fast）档位；`thread/start` 接受临时自定义 provider 配置（探测后已还原配置并删除测试线程）。
+
 ## 0.2.1 — 2026-12-26
 
 **修复失效命令与“未支持的项目类型”，新增真正的手机操控（android_phone MCP）和可用的语音转文字。** `versionCode 3`，`versionName 0.2.1`。

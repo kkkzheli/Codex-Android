@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -44,7 +45,11 @@ import androidx.compose.ui.unit.sp
 import com.kkkzheli.codexandroid.BuildConfig
 import com.kkkzheli.codexandroid.R
 import com.kkkzheli.codexandroid.app.AppUiState
+import com.kkkzheli.codexandroid.app.L10n
 import com.kkkzheli.codexandroid.ui.theme.CodexColors
+
+const val AUTHOR_GITHUB_URL = "https://github.com/kkkzheli"
+const val REPO_GITHUB_URL = "https://github.com/kkkzheli/Codex-Android"
 
 @Composable
 fun SettingsScreen(
@@ -59,18 +64,22 @@ fun SettingsScreen(
     onDeviceCodeLogin: () -> Unit,
     onReopenUrl: () -> Unit,
     onSendTest: () -> Unit,
+    onSaveProvider: (editingId: String?, name: String, id: String, baseUrl: String, apiKey: String, modelsText: String) -> String? = { _, _, _, _, _, _ -> null },
+    onDeleteProvider: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    var showDiagnostics by rememberSaveable { mutableStateOf(false) }
+    var page by rememberSaveable { mutableStateOf("root") }
     var showLogout by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+
+    BackHandler(enabled = page != "root") { page = "root" }
 
     Box(modifier = modifier.fillMaxSize().background(CodexColors.Main)) {
-        if (showDiagnostics) {
-            BackHandler { showDiagnostics = false }
-            Column(modifier = Modifier.fillMaxSize().navigationBarsPadding()) {
+        when (page) {
+            "diagnostics" -> Column(modifier = Modifier.fillMaxSize().navigationBarsPadding()) {
                 SettingsTopBar(
                     label = stringResource(R.string.settings_title),
-                    onBack = { showDiagnostics = false },
+                    onBack = { page = "root" },
                 )
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     DiagnosticsScreen(
@@ -86,8 +95,17 @@ fun SettingsScreen(
                     )
                 }
             }
-        } else {
-            Column(modifier = Modifier.fillMaxSize().navigationBarsPadding()) {
+
+            "providers" -> ProviderSettingsScreen(
+                state = state,
+                onBack = { page = "root" },
+                onSaveProvider = onSaveProvider,
+                onDeleteProvider = onDeleteProvider,
+            )
+
+            "logs" -> LogsScreen(onBack = { page = "root" })
+
+            else -> Column(modifier = Modifier.fillMaxSize().navigationBarsPadding()) {
                 SettingsTopBar(
                     label = stringResource(R.string.settings_back_to_app),
                     onBack = onBack,
@@ -134,15 +152,48 @@ fun SettingsScreen(
                         Spacer(Modifier.height(24.dp))
                         SettingsSectionLabel(stringResource(R.string.settings_section_app))
                         SettingsRow(
+                            title = L10n.t("模型路由", "模型路由", "Model routing"),
+                            description = L10n.t(
+                                "接入 DeepSeek 等兼容 OpenAI Responses API 的模型厂商，并在输入框的模型菜单中切换来源",
+                                "接入 DeepSeek 等相容 OpenAI Responses API 的模型廠商，並在輸入框的模型選單中切換來源",
+                                "Connect DeepSeek and other OpenAI Responses-compatible vendors, then switch sources from the composer model menu",
+                            ),
+                            value = if (state.providers.isEmpty()) null else L10n.t("${state.providers.size} 个", "${state.providers.size} 個", "${state.providers.size}"),
+                            showChevron = true,
+                            onClick = { page = "providers" },
+                        )
+                        SettingsRow(
+                            title = L10n.t("运行日志", "執行日誌", "Logs"),
+                            description = L10n.t(
+                                "按日期查看应用与 Codex 引擎日志，警告与错误按级别着色高亮",
+                                "依日期檢視應用程式與 Codex 引擎日誌，警告與錯誤依級別著色凸顯",
+                                "Browse app and Codex engine logs by date, with warnings and errors highlighted by severity",
+                            ),
+                            showChevron = true,
+                            onClick = { page = "logs" },
+                        )
+                        SettingsRow(
                             title = stringResource(R.string.settings_about_title),
                             description = stringResource(R.string.settings_version, BuildConfig.VERSION_NAME) +
                                 " · " + stringResource(R.string.disclaimer),
                         )
                         SettingsRow(
+                            title = L10n.t("GitHub 仓库", "GitHub 儲存庫", "GitHub repository"),
+                            description = REPO_GITHUB_URL,
+                            showChevron = true,
+                            onClick = { openExternalUrl(context, REPO_GITHUB_URL) },
+                        )
+                        SettingsRow(
+                            title = L10n.t("个人主页", "個人主頁", "Author profile"),
+                            description = AUTHOR_GITHUB_URL,
+                            showChevron = true,
+                            onClick = { openExternalUrl(context, AUTHOR_GITHUB_URL) },
+                        )
+                        SettingsRow(
                             title = stringResource(R.string.settings_diagnostics_entry),
                             description = stringResource(R.string.settings_diagnostics_entry_desc),
                             showChevron = true,
-                            onClick = { showDiagnostics = true },
+                            onClick = { page = "diagnostics" },
                         )
                         Spacer(Modifier.height(32.dp))
                     }
@@ -179,7 +230,7 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SettingsTopBar(label: String, onBack: () -> Unit) {
+internal fun SettingsTopBar(label: String, onBack: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -217,7 +268,7 @@ private fun SettingsTopBar(label: String, onBack: () -> Unit) {
 }
 
 @Composable
-private fun SettingsSectionLabel(text: String) {
+internal fun SettingsSectionLabel(text: String) {
     Text(
         text = text,
         fontSize = 13.sp,

@@ -205,4 +205,43 @@ class JsonRpcClientTest {
 
         assertEquals("2026-12-26 INFO starting", error.await())
     }
+
+    @Test
+    fun oversized_line_is_dropped_and_following_messages_still_parse() = runTest {
+        val transport = FakeTransport()
+        val client = JsonRpcClient(transport, backgroundScope, maxLineChars = 64)
+        client.start()
+        runCurrent()
+        val error = async { client.protocolErrors.first() }
+        val note = async { client.notifications.first() }
+        runCurrent()
+
+        transport.emit("{\"method\":\"huge\",\"params\":\"")
+        transport.emit("x".repeat(200))
+        transport.emit("\"}\n")
+        runCurrent()
+
+        val dropped = error.await()
+        assertTrue("unexpected protocol error: $dropped", dropped.startsWith("oversized message dropped"))
+        transport.emit("{\"method\":\"ok\"}\n")
+        runCurrent()
+        assertEquals("ok", note.await().string("method"))
+    }
+
+    @Test
+    fun oversized_line_ending_in_same_chunk_still_delivers_next_line() = runTest {
+        val transport = FakeTransport()
+        val client = JsonRpcClient(transport, backgroundScope, maxLineChars = 32)
+        client.start()
+        runCurrent()
+        val error = async { client.protocolErrors.first() }
+        val note = async { client.notifications.first() }
+        runCurrent()
+
+        transport.emit("x".repeat(100) + "\n{\"method\":\"after\"}\n")
+        runCurrent()
+
+        assertTrue(error.await().startsWith("oversized message dropped"))
+        assertEquals("after", note.await().string("method"))
+    }
 }

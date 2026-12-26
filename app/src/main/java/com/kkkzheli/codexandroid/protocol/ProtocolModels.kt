@@ -20,6 +20,12 @@ data class DeviceCodeLogin(
     val userCode: String,
 )
 
+data class ModelServiceTier(
+    val id: String,
+    val name: String,
+    val description: String = "",
+)
+
 data class ModelInfo(
     val id: String,
     val model: String,
@@ -28,6 +34,9 @@ data class ModelInfo(
     val hidden: Boolean,
     val defaultReasoningEffort: String,
     val supportedReasoningEfforts: List<String> = emptyList(),
+    val serviceTiers: List<ModelServiceTier> = emptyList(),
+    val defaultServiceTier: String? = null,
+    val providerId: String? = null,
 )
 
 data class ThreadSummary(

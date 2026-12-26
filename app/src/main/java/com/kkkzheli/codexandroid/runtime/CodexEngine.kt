@@ -2,6 +2,7 @@
 package com.kkkzheli.codexandroid.runtime
 
 import com.kkkzheli.codexandroid.app.L10n
+import com.kkkzheli.codexandroid.logs.AppLog
 import com.kkkzheli.codexandroid.phone.AndroidPhoneMcp
 import com.kkkzheli.codexandroid.phone.PhoneBridgeServer
 import com.kkkzheli.codexandroid.protocol.AppServerClient
@@ -101,7 +102,10 @@ class CodexEngine(
     private var client: AppServerClient? = null
     private var runExit: CompletableDeferred<Int>? = null
 
-    suspend fun start(proxyUrl: String? = null): Result<Unit> {
+    suspend fun start(
+        proxyUrl: String? = null,
+        extraEnv: Map<String, String> = emptyMap(),
+    ): Result<Unit> {
         if (_state.value is State.Ready) return Result.success(Unit)
         if (_state.value is State.Starting) {
             return Result.failure(IllegalStateException("Codex engine is already starting"))
@@ -124,7 +128,7 @@ class CodexEngine(
         var runRpc: JsonRpcClient? = null
         return try {
             preparePhoneTools()
-            val spec = ProotCommand.appServer(paths.toProotPaths(), effectiveProxy)
+            val spec = ProotCommand.appServer(paths.toProotPaths(), effectiveProxy, extraEnv)
             val launched = launcher.launch(
                 spec = spec,
                 scope = engineScope,
@@ -218,7 +222,7 @@ class CodexEngine(
 
     suspend fun beginDeviceLogin(): DeviceCodeLogin = requireClient().startDeviceCodeLogin()
 
-    suspend fun listModels(): List<ModelInfo> = requireClient().listModels()
+    suspend fun listModels(providerId: String? = null): List<ModelInfo> = requireClient().listModels(providerId)
 
     suspend fun listThreads(
         limit: Int = 30,
@@ -235,7 +239,9 @@ class CodexEngine(
         model: String?,
         effort: String?,
         approvalPolicy: String = "untrusted",
-    ): JsonObject = requireClient().resumeThread(threadId, model, effort, approvalPolicy)
+        modelProvider: String? = null,
+        serviceTier: String? = null,
+    ): JsonObject = requireClient().resumeThread(threadId, model, effort, approvalPolicy, modelProvider, serviceTier)
 
     suspend fun renameThread(threadId: String, name: String) = requireClient().renameThread(threadId, name)
 
@@ -249,7 +255,9 @@ class CodexEngine(
         model: String?,
         effort: String?,
         approvalPolicy: String = "untrusted",
-    ): String = requireClient().startThread(model, WORKSPACE_CWD, effort, approvalPolicy)
+        modelProvider: String? = null,
+        serviceTier: String? = null,
+    ): String = requireClient().startThread(model, WORKSPACE_CWD, effort, approvalPolicy, modelProvider, serviceTier)
 
     suspend fun sendMessage(
         threadId: String,
@@ -257,7 +265,8 @@ class CodexEngine(
         model: String? = null,
         effort: String? = null,
         approvalPolicy: String? = null,
-    ): String = requireClient().startTurn(threadId, text, model, effort, approvalPolicy)
+        serviceTierForTurn: String? = null,
+    ): String = requireClient().startTurn(threadId, text, model, effort, approvalPolicy, serviceTierForTurn)
 
     suspend fun steer(threadId: String, expectedTurnId: String, text: String): String =
         requireClient().steerTurn(threadId, expectedTurnId, text)
@@ -446,6 +455,15 @@ class CodexEngine(
         val timestamp = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
         val line = "[$timestamp] ${redact(message)}"
         _logs.update { (it + line).takeLast(MAX_LOG_LINES) }
+        val level = when {
+            message.contains("错误", ignoreCase = true) || message.contains("Error", ignoreCase = true) ||
+                message.contains("失败", ignoreCase = true) || message.contains("Failed", ignoreCase = true) ||
+                message.contains("异常", ignoreCase = true) -> "ERROR"
+
+            message.contains("警告", ignoreCase = true) || message.contains("Warning", ignoreCase = true) -> "WARN"
+            else -> "INFO"
+        }
+        AppLog.log(level, "engine", line)
     }
 
     private fun redact(line: String): String {

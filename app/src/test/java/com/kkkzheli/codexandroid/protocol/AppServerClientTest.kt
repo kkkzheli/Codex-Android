@@ -37,6 +37,12 @@ class AppServerClientTest {
         return AppServerClient(rpc)
     }
 
+    private fun sentRequest(transport: FakeTransport, index: Int): JsonObject =
+        Json.parseToJsonElement(transport.sent[index]).jsonObject
+
+    private fun sentParams(transport: FakeTransport, index: Int): JsonObject =
+        sentRequest(transport, index)["params"]!!.jsonObject
+
     @Test
     fun initialize_sends_client_info_and_initialized_notification() = runTest {
         val transport = FakeTransport()
@@ -196,6 +202,113 @@ class AppServerClientTest {
             listOf(ModelInfo("m1", "gpt-6-luna", "GPT-6 Luna", true, false, "medium")),
             models,
         )
+    }
+
+    @Test
+    fun list_models_parses_service_tiers_and_forwards_provider() = runTest {
+        val transport = FakeTransport()
+        val client = clientWith(transport) { obj ->
+            if (obj.string("method") == "model/list") {
+                buildJsonObject {
+                    put(
+                        "data",
+                        buildJsonArray {
+                            add(
+                                buildJsonObject {
+                                    put("id", "m1")
+                                    put("model", "gpt-6-sol")
+                                    put("displayName", "GPT-6 Sol")
+                                    put("isDefault", true)
+                                    put("hidden", false)
+                                    put("defaultReasoningEffort", "medium")
+                                    put("supportedReasoningEfforts", buildJsonArray {})
+                                    put("defaultServiceTier", "default")
+                                    put(
+                                        "serviceTiers",
+                                        buildJsonArray {
+                                            add(
+                                                buildJsonObject {
+                                                    put("id", "fast")
+                                                    put("name", "Fast")
+                                                    put("description", "1.5x speed")
+                                                },
+                                            )
+                                            add(
+                                                buildJsonObject {
+                                                    put("id", "ultrafast")
+                                                    put("name", "Ultrafast")
+                                                    put("description", "Up to 4.5x speed")
+                                                },
+                                            )
+                                        },
+                                    )
+                                },
+                            )
+                        },
+                    )
+                    put("nextCursor", JsonNull)
+                }
+            } else {
+                null
+            }
+        }
+
+        val models = client.listModels(providerId = "deepseek")
+
+        assertEquals("deepseek", sentParams(transport, 0).string("modelProvider"))
+        assertEquals(listOf("fast", "ultrafast"), models.single().serviceTiers.map { it.id })
+        assertEquals("Fast", models.single().serviceTiers.first().name)
+        assertEquals("default", models.single().defaultServiceTier)
+        assertEquals("deepseek", models.single().providerId)
+    }
+
+    @Test
+    fun list_plugins_uses_lightweight_installed_endpoint() = runTest {
+        val transport = FakeTransport()
+        val client = clientWith(transport) { obj ->
+            if (obj.string("method") == "plugin/installed") {
+                buildJsonObject { put("marketplaces", buildJsonArray {}) }
+            } else {
+                null
+            }
+        }
+
+        client.listPlugins()
+
+        assertEquals("plugin/installed", sentRequest(transport, 0).string("method"))
+        assertEquals("[\"/root/workspace\"]", sentParams(transport, 0)["cwds"].toString())
+    }
+
+    @Test
+    fun speed_tier_and_provider_are_forwarded_to_thread_and_turn_requests() = runTest {
+        val transport = FakeTransport()
+        val client = clientWith(transport) { obj ->
+            when (obj.string("method")) {
+                "thread/start" -> buildJsonObject { put("thread", buildJsonObject { put("id", "th1") }) }
+                "thread/resume" -> buildJsonObject {}
+                "turn/start" -> buildJsonObject { put("turn", buildJsonObject { put("id", "tu1") }) }
+                else -> null
+            }
+        }
+
+        client.startThread(
+            "gpt-6-sol",
+            "/root/workspace",
+            modelProvider = "deepseek",
+            serviceTier = "fast",
+        )
+        assertEquals("deepseek", sentParams(transport, 0).string("modelProvider"))
+        assertEquals("fast", sentParams(transport, 0).string("serviceTier"))
+
+        client.resumeThread("th1", "deepseek-flash", null, modelProvider = "deepseek", serviceTier = "fast")
+        assertEquals("deepseek", sentParams(transport, 1).string("modelProvider"))
+        assertEquals("fast", sentParams(transport, 1).string("serviceTier"))
+
+        client.startTurn("th1", "hello", serviceTierForTurn = "fast")
+        assertEquals("fast", sentParams(transport, 2).string("serviceTierForTurn"))
+
+        client.startTurn("th1", "standard")
+        assertEquals("default", sentParams(transport, 3).string("serviceTierForTurn"))
     }
 
     @Test

@@ -206,7 +206,21 @@ object ThreadEventReducer {
                 val turnId = params.string("turnId") ?: return view
                 val itemObj = params["item"] as? JsonObject ?: return view
                 val item = parseItem(itemObj)
-                updateTurn(view, turnId) { turn -> turn.copy(items = upsertItem(turn.items, item)) }
+                updateTurn(view, turnId) { turn ->
+                    val previous = turn.items.firstOrNull { it.id == item.id }
+                    val merged = if (item is ChatItem.Reasoning && previous is ChatItem.Reasoning) {
+                        val summary = item.summary.ifEmpty { previous.summary }
+                        val content = item.content.ifEmpty { previous.content }
+                        if (summary !== item.summary || content !== item.content) {
+                            item.copy(summary = summary, content = content)
+                        } else {
+                            item
+                        }
+                    } else {
+                        item
+                    }
+                    turn.copy(items = upsertItem(turn.items, merged))
+                }
             }
 
             "item/agentMessage/delta" -> {

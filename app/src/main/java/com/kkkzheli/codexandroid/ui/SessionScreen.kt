@@ -79,6 +79,7 @@ import com.kkkzheli.codexandroid.R
 import com.kkkzheli.codexandroid.app.AppUiState
 import com.kkkzheli.codexandroid.app.ChatGptTab
 import com.kkkzheli.codexandroid.app.SlashCommand
+import com.kkkzheli.codexandroid.providers.ModelProviders
 import com.kkkzheli.codexandroid.usage.UsageFormat
 import com.kkkzheli.codexandroid.protocol.ChatItem
 import com.kkkzheli.codexandroid.protocol.RunMode
@@ -125,6 +126,8 @@ fun SessionScreen(
     onRestartEngine: () -> Unit,
     onSelectModel: (String) -> Unit,
     onSelectEffort: (String) -> Unit,
+    onSelectServiceTier: (String?) -> Unit = {},
+    onSelectProvider: (String) -> Unit = {},
     onSelectRunMode: (RunMode) -> Unit,
     onRename: (String) -> Unit,
     onArchive: () -> Unit,
@@ -209,11 +212,19 @@ fun SessionScreen(
     val loading = view == null && !loadFailed && (state.threadLoading || hasThread)
     val isNewChat = !hasThread && view == null && !state.threadLoading && state.threadError == null
     val inputEnabled = state.engineReady && (view != null || !hasThread)
-    val selectedModelInfo = state.models.firstOrNull { it.model == state.selectedModel || it.id == state.selectedModel }
+    val activeProviderKey = state.selectedProvider.takeIf { providerId ->
+        providerId != ModelProviders.OPENAI && state.providers.any { it.id == providerId }
+    }
+    val selectedModelInfo = state.models.firstOrNull {
+        it.providerId == activeProviderKey && (it.model == state.selectedModel || it.id == state.selectedModel)
+    }
     val modelLabel = selectedModelInfo?.let { desktopModelName(it.displayName) }
         ?: stringResource(R.string.composer_model_custom)
     val effortText = state.selectedEffort?.let { effortLabel(it) }
-    val modelEffortLabel = listOfNotNull(modelLabel, effortText).joinToString(" ")
+    val speedText = state.selectedServiceTier?.let { tierId ->
+        selectedModelInfo?.serviceTiers?.firstOrNull { it.id == tierId }?.name ?: tierId
+    }
+    val modelEffortLabel = listOfNotNull(modelLabel, effortText, speedText).joinToString(" ")
     val placeholder = when {
         workTab -> workPlaceholder()
         placeholderOverride != null -> placeholderOverride
@@ -412,6 +423,8 @@ fun SessionScreen(
                             state = state,
                             onSelectModel = onSelectModel,
                             onSelectEffort = onSelectEffort,
+                            onSelectServiceTier = onSelectServiceTier,
+                            onSelectProvider = onSelectProvider,
                         )
                     }
 

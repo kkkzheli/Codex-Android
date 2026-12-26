@@ -97,6 +97,22 @@ class SessionReducerTest {
     }
 
     @Test
+    fun reasoning_completion_without_text_keeps_streamed_chain() {
+        var v = started()
+        v = ThreadEventReducer.apply(
+            v,
+            msg("""{"method":"item/reasoning/summaryTextDelta","params":{"threadId":"t1","turnId":"u1","itemId":"r1","summaryIndex":0,"delta":"streamed thought"}}"""),
+        )
+        v = ThreadEventReducer.apply(
+            v,
+            itemCompleted("u1", """{"id":"r1","type":"reasoning","summary":[],"content":[]}"""),
+        )
+        val final = v.turns.single().items.single() as ChatItem.Reasoning
+        assertEquals(listOf("streamed thought"), final.summary)
+        assertFalse(final.streaming)
+    }
+
+    @Test
     fun command_execution_output_and_status_update() {
         var v = started()
         v = ThreadEventReducer.apply(

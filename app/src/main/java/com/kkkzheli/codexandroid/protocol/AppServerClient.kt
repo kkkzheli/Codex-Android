@@ -64,16 +64,15 @@ class AppServerClient(private val rpc: JsonRpcClient) {
         )
     }
 
-    suspend fun listModels(): List<ModelInfo> {
+    suspend fun listModels(providerId: String? = null): List<ModelInfo> {
         val models = mutableListOf<ModelInfo>()
         var cursor: String? = null
         var pages = 0
         while (pages < MAX_MODEL_PAGES) {
             pages++
-            val params = if (cursor == null) {
-                buildJsonObject { }
-            } else {
-                buildJsonObject { put("cursor", cursor) }
+            val params = buildJsonObject {
+                if (cursor != null) put("cursor", cursor)
+                if (providerId != null) put("modelProvider", providerId)
             }
             val result = rpc.request("model/list", params)
             val data = result["data"] as? JsonArray ?: break
@@ -84,6 +83,17 @@ class AppServerClient(private val rpc: JsonRpcClient) {
                 val efforts = (obj["supportedReasoningEfforts"] as? JsonArray)
                     ?.mapNotNull { (it as? JsonObject)?.string("reasoningEffort") }
                     ?: emptyList()
+                val tiers = (obj["serviceTiers"] as? JsonArray)
+                    ?.mapNotNull { el ->
+                        val tier = el as? JsonObject ?: return@mapNotNull null
+                        val tierId = tier.string("id") ?: return@mapNotNull null
+                        ModelServiceTier(
+                            id = tierId,
+                            name = tier.string("name") ?: tierId,
+                            description = tier.string("description") ?: "",
+                        )
+                    }
+                    ?: emptyList()
                 models += ModelInfo(
                     id = obj.string("id") ?: slug,
                     model = slug,
@@ -92,6 +102,9 @@ class AppServerClient(private val rpc: JsonRpcClient) {
                     hidden = false,
                     defaultReasoningEffort = obj.string("defaultReasoningEffort") ?: "",
                     supportedReasoningEfforts = efforts,
+                    serviceTiers = tiers,
+                    defaultServiceTier = obj.string("defaultServiceTier"),
+                    providerId = providerId,
                 )
             }
             val next = result.string("nextCursor") ?: break
@@ -147,6 +160,8 @@ class AppServerClient(private val rpc: JsonRpcClient) {
         model: String?,
         effort: String?,
         approvalPolicy: String = "untrusted",
+        modelProvider: String? = null,
+        serviceTier: String? = null,
     ): JsonObject {
         val params = buildJsonObject {
             put("threadId", threadId)
@@ -154,6 +169,8 @@ class AppServerClient(private val rpc: JsonRpcClient) {
             put("sandbox", "danger-full-access")
             if (model != null) put("model", model)
             if (effort != null) put("effort", effort)
+            if (modelProvider != null) put("modelProvider", modelProvider)
+            if (serviceTier != null) put("serviceTier", serviceTier)
         }
         return rpc.request("thread/resume", params)
     }
@@ -185,6 +202,8 @@ class AppServerClient(private val rpc: JsonRpcClient) {
         cwd: String,
         effort: String? = null,
         approvalPolicy: String = "untrusted",
+        modelProvider: String? = null,
+        serviceTier: String? = null,
     ): String {
         val params = buildJsonObject {
             if (model != null) put("model", model)
@@ -192,6 +211,8 @@ class AppServerClient(private val rpc: JsonRpcClient) {
             put("cwd", cwd)
             put("approvalPolicy", approvalPolicy)
             put("sandbox", "danger-full-access")
+            if (modelProvider != null) put("modelProvider", modelProvider)
+            if (serviceTier != null) put("serviceTier", serviceTier)
         }
         val result = rpc.request("thread/start", params)
         return result["thread"]?.jsonObject?.string("id")
@@ -204,6 +225,7 @@ class AppServerClient(private val rpc: JsonRpcClient) {
         model: String? = null,
         effort: String? = null,
         approvalPolicy: String? = null,
+        serviceTierForTurn: String? = null,
     ): String {
         val params = buildJsonObject {
             put("threadId", threadId)
@@ -212,6 +234,7 @@ class AppServerClient(private val rpc: JsonRpcClient) {
             if (model != null) put("model", model)
             if (effort != null) put("effort", effort)
             if (approvalPolicy != null) put("approvalPolicy", approvalPolicy)
+            put("serviceTierForTurn", serviceTierForTurn ?: "default")
         }
         val result = rpc.request("turn/start", params)
         return result["turn"]?.jsonObject?.string("id")
@@ -265,7 +288,9 @@ class AppServerClient(private val rpc: JsonRpcClient) {
         val params = buildJsonObject {
             put("cwds", buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive("/root/workspace")) })
         }
-        return rpc.request("plugin/list", params)
+        // plugin/list returns the entire remote catalog (hundreds of MB on 0.180.0), which OOMs the
+        // app; plugin/installed only returns installed plugins and is all the UI needs.
+        return rpc.request("plugin/installed", params)
     }
 
     suspend fun readThreadTokenUsage(threadId: String): com.kkkzheli.codexandroid.usage.ThreadTokenUsage? {

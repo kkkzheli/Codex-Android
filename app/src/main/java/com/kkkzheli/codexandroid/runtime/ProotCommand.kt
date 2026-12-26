@@ -73,8 +73,15 @@ object ProotCommand {
         return ProcessSpec(argv = argv, env = processEnv)
     }
 
-    fun appServer(paths: ProotPaths, proxyUrl: String? = null): ProcessSpec =
-        build(paths, listOf(CODEX_BIN, "app-server", "--listen", "stdio://"), proxyEnv(proxyUrl))
+    fun appServer(
+        paths: ProotPaths,
+        proxyUrl: String? = null,
+        guestEnv: Map<String, String> = emptyMap(),
+    ): ProcessSpec = build(
+        paths,
+        listOf(CODEX_BIN, "app-server", "--listen", "stdio://"),
+        proxyEnv(proxyUrl) + guestEnv,
+    )
 
     fun shell(paths: ProotPaths, script: String): ProcessSpec =
         build(paths, listOf("/bin/sh", "-c", script))

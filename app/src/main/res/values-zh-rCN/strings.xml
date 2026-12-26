@@ -69,6 +69,8 @@
     <string name="session_reasoning_title">思考过程</string>
     <string name="session_reasoning_streaming">思考中…</string>
     <string name="session_reasoning_detail">详细内容</string>
+    <string name="session_reasoning_waiting">正在生成思考过程…</string>
+    <string name="session_reasoning_toggle">展开或收起思考过程</string>
     <string name="session_plan_title">计划</string>
     <string name="session_command_title">命令</string>
     <string name="session_command_status_in_progress">运行中</string>

@@ -66,6 +66,8 @@ fun AppRoot(state: AppUiState, viewModel: CodexAppViewModel) {
             onDeviceCodeLogin = viewModel::loginWithDeviceCode,
             onReopenUrl = viewModel::reopenLoginUrl,
             onSendTest = viewModel::sendTestMessage,
+            onSaveProvider = viewModel::saveProvider,
+            onDeleteProvider = viewModel::deleteProvider,
         )
     }
 }
@@ -354,6 +356,8 @@ private fun SessionPane(
         onRestartEngine = viewModel::restartEngine,
         onSelectModel = viewModel::selectModel,
         onSelectEffort = viewModel::selectEffort,
+        onSelectServiceTier = viewModel::selectServiceTier,
+        onSelectProvider = viewModel::selectProvider,
         onSelectRunMode = viewModel::selectRunMode,
         onRename = viewModel::renameCurrentThread,
         onArchive = viewModel::archiveCurrentThread,

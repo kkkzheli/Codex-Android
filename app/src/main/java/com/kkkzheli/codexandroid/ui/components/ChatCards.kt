@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -82,8 +83,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -156,17 +161,36 @@ fun ReasoningCard(
     streaming: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    var expanded by remember { mutableStateOf(false) }
-    val visibleSummary = summary.filter { it.isNotBlank() }
-    val visibleContent = content.filter { it.isNotBlank() }
+    var expanded by remember { mutableStateOf(true) }
+    val display = buildReasoningDisplay(summary, content)
+    val pulse = rememberInfiniteTransition(label = "reasoning-glyph")
+    val glyphAlpha by pulse.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 900, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "reasoning-glyph-alpha",
+    )
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
                 .clickable { expanded = !expanded }
                 .padding(vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_thinking_glyph),
+                contentDescription = null,
+                modifier = Modifier
+                    .size(16.dp)
+                    .alpha(if (streaming) glyphAlpha else 0.85f),
+                tint = if (streaming) CodexColors.TextPrimary else CodexColors.TextSecondary,
+            )
+            Spacer(Modifier.width(8.dp))
             if (streaming) {
                 ShimmerText(
                     text = stringResource(R.string.session_reasoning_streaming),
@@ -174,13 +198,6 @@ fun ReasoningCard(
                     modifier = Modifier.weight(1f),
                 )
             } else {
-                Icon(
-                    imageVector = Icons.Default.Lightbulb,
-                    contentDescription = null,
-                    modifier = Modifier.size(15.dp),
-                    tint = CodexColors.TextSecondary,
-                )
-                Spacer(Modifier.width(8.dp))
                 Text(
                     text = stringResource(R.string.session_reasoning_title),
                     style = MaterialTheme.typography.bodyMedium,
@@ -190,46 +207,63 @@ fun ReasoningCard(
             }
             Icon(
                 imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                contentDescription = null,
+                contentDescription = stringResource(R.string.session_reasoning_toggle),
                 tint = CodexColors.TextSecondary,
                 modifier = Modifier.size(18.dp),
             )
         }
         if (expanded) {
-            Column(
-                modifier = Modifier.padding(start = 23.dp, end = 8.dp, bottom = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+            Row(
+                modifier = Modifier
+                    .padding(start = 7.dp, end = 4.dp, bottom = 6.dp)
+                    .drawBehind {
+                        drawRect(
+                            color = CodexColors.Divider,
+                            topLeft = Offset.Zero,
+                            size = Size(2.dp.toPx(), size.height),
+                        )
+                    }
+                    .padding(start = 13.dp),
             ) {
-                visibleSummary.forEach { part ->
-                    Text(
-                        text = part,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = CodexColors.TextSecondary,
-                    )
-                }
-                if (visibleContent.isNotEmpty()) {
-                    if (visibleSummary.isNotEmpty()) {
-                        HorizontalDivider(color = CodexColors.Divider)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (display.summary.isNotEmpty() || display.content.isNotEmpty()) {
+                        SelectionContainer {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                display.summary.forEach { part ->
+                                    Text(
+                                        text = part,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = CodexColors.TextSecondary,
+                                    )
+                                }
+                                if (display.content.isNotEmpty()) {
+                                    if (display.summary.isNotEmpty()) {
+                                        HorizontalDivider(color = CodexColors.Divider)
+                                        Text(
+                                            text = stringResource(R.string.session_reasoning_detail),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = CodexColors.TextMuted,
+                                        )
+                                    }
+                                    display.content.forEach { part ->
+                                        Text(
+                                            text = part,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = CodexColors.TextSecondary,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } else {
                         Text(
-                            text = stringResource(R.string.session_reasoning_detail),
-                            style = MaterialTheme.typography.labelSmall,
+                            text = stringResource(
+                                if (streaming) R.string.session_reasoning_waiting else R.string.session_reasoning_empty
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
                             color = CodexColors.TextMuted,
                         )
                     }
-                    visibleContent.forEach { part ->
-                        Text(
-                            text = part,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = CodexColors.TextSecondary,
-                        )
-                    }
-                }
-                if (visibleSummary.isEmpty() && visibleContent.isEmpty()) {
-                    Text(
-                        text = stringResource(R.string.session_reasoning_empty),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = CodexColors.TextMuted,
-                    )
                 }
             }
         }

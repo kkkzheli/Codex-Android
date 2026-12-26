@@ -18,6 +18,7 @@ enum class SlashCommand(
     val takesArg: Boolean = false,
 ) {
     MODEL("/model", "切换模型", "切換模型", "Switch model", "打开模型与推理强度选择", "開啟模型與推理強度選擇", "Open model and reasoning effort selection"),
+    FAST("/fast", "加速模式", "加速模式", "Fast mode", "切换 Fast/Ultrafast 加速档位（取决于模型与账号）", "切換 Fast/Ultrafast 加速檔位（取決於模型與帳號）", "Toggle Fast/Ultrafast speed tier (depends on model and account)"),
     PLAN("/plan", "计划模式", "計畫模式", "Plan mode", "让 Codex 先制定计划再执行（可附带说明）", "讓 Codex 先制定計畫再執行（可附帶說明）", "Have Codex plan before executing (optional note)"),
     GOAL("/goal", "设置目标", "設定目標", "Set goal", "为当前对话设置持续目标：/goal 目标描述", "為目前對話設定持續目標：/goal 目標描述", "Set a persistent goal for this conversation: /goal <objective>", takesArg = true),
     REVIEW("/review", "代码审查", "程式碼審查", "Code review", "审查未提交的更改、基础分支或指定提交", "審查未提交的變更、基礎分支或指定提交", "Review uncommitted changes, a base branch, or a commit"),

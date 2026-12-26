@@ -53,7 +53,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kkkzheli.codexandroid.R
 import com.kkkzheli.codexandroid.app.AppUiState
+import com.kkkzheli.codexandroid.app.L10n
 import com.kkkzheli.codexandroid.protocol.RunMode
+import com.kkkzheli.codexandroid.providers.ModelProviders
 import com.kkkzheli.codexandroid.ui.theme.CodexColors
 import kotlin.math.roundToInt
 
@@ -129,18 +131,27 @@ fun AccessModePopup(
     }
 }
 
-private enum class ModelPopupPage { Effort, Models }
+private enum class ModelPopupPage { Effort, Models, Providers }
 
 @Composable
 fun ModelEffortPopup(
     state: AppUiState,
     onSelectModel: (String) -> Unit,
     onSelectEffort: (String) -> Unit,
+    onSelectServiceTier: (String?) -> Unit = {},
+    onSelectProvider: (String) -> Unit = {},
 ) {
     var page by remember { mutableStateOf(ModelPopupPage.Effort) }
-    val modelInfo = state.models.firstOrNull { it.model == state.selectedModel || it.id == state.selectedModel }
+    val activeProvider = state.selectedProvider.takeIf { it == ModelProviders.OPENAI || state.providers.any { provider -> provider.id == it } }
+        ?: ModelProviders.OPENAI
+    val activeProviderKey = activeProvider.takeIf { it != ModelProviders.OPENAI }
+    val activeProviderName = ModelProviders.providerName(state.providers, activeProvider)
+    val providerModels = state.models.filter { it.providerId == activeProviderKey }
+    val modelInfo = providerModels.firstOrNull { it.model == state.selectedModel || it.id == state.selectedModel }
     val efforts = effortOptions(modelInfo)
-    CodexMenuCard(width = 280.dp) {
+    val tiers = modelInfo?.serviceTiers.orEmpty()
+    val selectedTier = state.selectedServiceTier?.takeIf { id -> tiers.any { it.id == id } }
+    CodexMenuCard(width = 300.dp) {
         when (page) {
             ModelPopupPage.Effort -> Column(
                 modifier = Modifier
@@ -202,6 +213,128 @@ fun ModelEffortPopup(
                         color = CodexColors.TextMuted,
                     )
                 }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = L10n.t("速度", "速度", "Speed"),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = CodexColors.TextSecondary,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
+                )
+                SpeedOptionRow(
+                    title = L10n.t("标准", "標準", "Standard"),
+                    description = L10n.t("默认生成速度", "預設生成速度", "Default generation speed"),
+                    selected = selectedTier == null,
+                    onClick = { onSelectServiceTier(null) },
+                )
+                tiers.forEach { tier ->
+                    SpeedOptionRow(
+                        title = tier.name.ifBlank { tier.id },
+                        description = tier.description,
+                        selected = selectedTier == tier.id,
+                        onClick = { onSelectServiceTier(tier.id) },
+                    )
+                }
+                if (tiers.isEmpty()) {
+                    Text(
+                        text = L10n.t(
+                            "当前模型/账号未提供提速档位；可把推理强度调低来提速",
+                            "目前模型/帳號未提供加速檔位；可把推理強度調低來加速",
+                            "No speed tiers offered for this model/account; lower reasoning effort to go faster",
+                        ),
+                        fontSize = 11.sp,
+                        color = CodexColors.TextMuted,
+                        modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 4.dp),
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { page = ModelPopupPage.Providers }
+                        .padding(horizontal = 6.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = L10n.t("模型来源：$activeProviderName", "模型來源：$activeProviderName", "Model source: $activeProviderName"),
+                        fontSize = 13.sp,
+                        color = CodexColors.TextSecondary,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Icon(
+                        imageVector = Icons.Default.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = CodexColors.TextSecondary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+
+            ModelPopupPage.Providers -> Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 2.dp),
+            ) {
+                Text(
+                    text = L10n.t("模型来源", "模型來源", "Model source"),
+                    fontSize = 13.sp,
+                    color = CodexColors.TextSecondary,
+                    modifier = Modifier.padding(start = 16.dp, top = 6.dp, bottom = 6.dp),
+                )
+                val sources = listOf(Triple(ModelProviders.OPENAI, "ChatGPT / OpenAI", "")) +
+                    state.providers.map { Triple(it.id, it.name, it.baseUrl) }
+                sources.forEach { (id, name, subtitle) ->
+                    val selected = id == activeProvider
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 6.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (selected) CodexColors.MenuSelected else Color.Transparent)
+                            .clickable {
+                                onSelectProvider(id)
+                                page = ModelPopupPage.Effort
+                            }
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = name,
+                                fontSize = 14.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                color = CodexColors.TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (subtitle.isNotBlank()) {
+                                Text(
+                                    text = subtitle,
+                                    fontSize = 11.sp,
+                                    color = CodexColors.TextMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        if (selected) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = null,
+                                tint = CodexColors.AccentSoft,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = L10n.t("可在 设置 → 模型路由 中添加 DeepSeek 等厂商", "可在 設定 → 模型路由 中新增 DeepSeek 等廠商", "Add DeepSeek or other vendors in Settings → Model routing"),
+                    fontSize = 11.sp,
+                    color = CodexColors.TextMuted,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
             }
 
             ModelPopupPage.Models -> Column(
@@ -210,12 +343,12 @@ fun ModelEffortPopup(
                     .padding(vertical = 2.dp),
             ) {
                 Text(
-                    text = stringResource(R.string.composer_model_list_title),
+                    text = L10n.t("选择模型 · $activeProviderName", "選擇模型 · $activeProviderName", "Choose model · $activeProviderName"),
                     fontSize = 13.sp,
                     color = CodexColors.TextSecondary,
                     modifier = Modifier.padding(start = 16.dp, top = 6.dp, bottom = 6.dp),
                 )
-                if (state.models.isEmpty()) {
+                if (providerModels.isEmpty()) {
                     Text(
                         text = stringResource(R.string.composer_model_empty),
                         fontSize = 14.sp,
@@ -223,7 +356,7 @@ fun ModelEffortPopup(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     )
                 }
-                state.models.forEach { model ->
+                providerModels.forEach { model ->
                     val selected = model.model == state.selectedModel || model.id == state.selectedModel
                     Row(
                         modifier = Modifier
@@ -245,10 +378,63 @@ fun ModelEffortPopup(
                             color = CodexColors.TextPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
                         )
+                        if (selected) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = null,
+                                tint = CodexColors.AccentSoft,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SpeedOptionRow(
+    title: String,
+    description: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                fontSize = 13.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (selected) CodexColors.AccentSoft else CodexColors.TextPrimary,
+            )
+            if (description.isNotBlank()) {
+                Text(
+                    text = description,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    color = CodexColors.TextMuted,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (selected) {
+            Icon(
+                imageVector = Icons.Default.Check,
+                contentDescription = null,
+                tint = CodexColors.AccentSoft,
+                modifier = Modifier.size(15.dp),
+            )
         }
     }
 }

@@ -16,8 +16,9 @@ import kotlinx.coroutines.sync.withLock
 /**
  * Bridges a running Codex app-server child process to [CodexTransport].
  *
- * Reads stdout as decoded UTF-8 chunks into an unbounded channel so no bytes are lost if the
- * JSON-RPC client subscribes slightly after process start. stderr lines are reported through
+ * Reads stdout as decoded UTF-8 chunks into a bounded channel so a burst of output applies
+ * backpressure to the child instead of filling the app heap. The collector starts immediately
+ * after process launch, so a few hundred chunks of headroom are enough to bridge startup.
  * [onStderr]; process termination is reported through [onExit].
  */
 class ProcessCodexTransport(
@@ -27,7 +28,7 @@ class ProcessCodexTransport(
     private val onExit: (Int) -> Unit = {},
     private val maxChunkChars: Int = 8_192,
 ) : CodexTransport {
-    private val chunks = Channel<String>(Channel.UNLIMITED)
+    private val chunks = Channel<String>(capacity = 256)
     override val incoming: Flow<String> = chunks.receiveAsFlow()
 
     private val sendMutex = Mutex()

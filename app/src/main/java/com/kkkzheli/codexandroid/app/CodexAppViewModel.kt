@@ -15,6 +15,8 @@ import com.kkkzheli.codexandroid.chatgpt.ChatGptAuth
 import com.kkkzheli.codexandroid.chatgpt.ChatGptClient
 import com.kkkzheli.codexandroid.chatgpt.ChatGptMessage
 import com.kkkzheli.codexandroid.chatgpt.ChatGptStreamEvent
+import com.kkkzheli.codexandroid.logs.AppLog
+import com.kkkzheli.codexandroid.protocol.ModelInfo
 import com.kkkzheli.codexandroid.protocol.RunMode
 import com.kkkzheli.codexandroid.protocol.ThreadEventReducer
 import com.kkkzheli.codexandroid.protocol.ThreadView
@@ -27,6 +29,8 @@ import com.kkkzheli.codexandroid.runtime.ProcessRunner
 import com.kkkzheli.codexandroid.runtime.ProotCommand
 import com.kkkzheli.codexandroid.runtime.RuntimeBootstrap
 import com.kkkzheli.codexandroid.phone.PhoneBridgeServer
+import com.kkkzheli.codexandroid.providers.CustomModelProvider
+import com.kkkzheli.codexandroid.providers.ModelProviders
 import com.kkkzheli.codexandroid.runtime.RuntimePaths
 import com.kkkzheli.codexandroid.runtime.SystemProxy
 import com.kkkzheli.codexandroid.ui.AppNavigator
@@ -76,6 +80,15 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
     private var autoUpdateChecked = false
 
     init {
+        AppLog.install(application.filesDir)
+        val hasSavedLogin = chatGptAuth.read() != null
+        if (hasSavedLogin) {
+            navigator.reset(Screen.Session(null))
+            _state.update { it.copy(screen = navigator.current, canGoBack = false) }
+            AppLog.log("INFO", "app", "Found saved login credentials; opening session directly")
+        } else {
+            AppLog.log("INFO", "app", "No saved login credentials; showing onboarding")
+        }
         viewModelScope.launch {
             engine.state.collect { engineState ->
                 _state.update {
@@ -100,12 +113,22 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         }
         val savedModel = prefs.getString(KEY_MODEL, null)
         val savedEffort = prefs.getString(KEY_EFFORT, null)
+        val savedServiceTier = prefs.getString(KEY_SERVICE_TIER, null)
         val savedRunMode = RunMode.fromStored(prefs.getString(KEY_RUN_MODE, null))
-        if (savedModel != null || savedEffort != null || savedRunMode != RunMode.MANUAL) {
+        val savedProviders = ModelProviders.decode(prefs.getString(KEY_PROVIDERS, null))
+        val savedProvider = prefs.getString(KEY_PROVIDER, null)
+            ?.takeIf { it == ModelProviders.OPENAI || savedProviders.any { provider -> provider.id == it } }
+            ?: ModelProviders.OPENAI
+        if (savedModel != null || savedEffort != null || savedServiceTier != null ||
+            savedProviders.isNotEmpty() || savedProvider != ModelProviders.OPENAI || savedRunMode != RunMode.MANUAL
+        ) {
             _state.update {
                 it.copy(
                     selectedModel = savedModel,
                     selectedEffort = savedEffort,
+                    selectedServiceTier = savedServiceTier,
+                    selectedProvider = savedProvider,
+                    providers = savedProviders,
                     runMode = savedRunMode,
                 )
             }
@@ -246,13 +269,14 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             val prepared = RuntimeBootstrap(app, paths).prepare { step ->
                 _state.update { it.copy(bootSteps = it.bootSteps + step) }
             }
-            val failure = prepared.exceptionOrNull()
-            if (failure != null) {
+            val prepareFailure = prepared.exceptionOrNull()
+            if (prepareFailure != null) {
+                AppLog.log("ERROR", "runtime", "Runtime preparation failed: ${prepareFailure.message ?: prepareFailure}")
                 _state.update {
                     it.copy(
                         busy = false,
                         bootStage = BootStage.Failed,
-                        bootError = L10n.t("环境准备失败：${failure.message ?: failure}", "環境準備失敗：${failure.message ?: failure}", "Environment preparation failed: ${failure.message ?: failure}"),
+                        bootError = L10n.t("环境准备失败：${prepareFailure.message ?: prepareFailure}", "環境準備失敗：${prepareFailure.message ?: prepareFailure}", "Environment preparation failed: ${prepareFailure.message ?: prepareFailure}"),
                     )
                 }
                 return@launch
@@ -329,12 +353,19 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             }
             return false
         }
+        val currentProviders = _state.value.providers
+        ModelProviders.install(paths.rootfs, currentProviders)
+            .onSuccess {
+                if (currentProviders.isNotEmpty()) AppLog.log("INFO", "provider", "Installed ${currentProviders.size} custom provider(s)")
+            }
+            .onFailure { failure -> AppLog.log("WARN", "provider", "Failed to install custom providers: ${failure.message ?: failure}") }
         val proxyUrl = SystemProxy.detect(app)
         _state.update {
             it.copy(systemProxyEnabled = proxyUrl != null, bootStage = BootStage.EngineStarting)
         }
         val startedAt = System.currentTimeMillis()
-        val result = engine.start(proxyUrl)
+        AppLog.log("INFO", "engine", "Starting Codex engine (proxy=${proxyUrl != null}, provider=${_state.value.selectedProvider})")
+        val result = engine.start(proxyUrl, ModelProviders.envFor(currentProviders))
         val elapsed = System.currentTimeMillis() - startedAt
         return if (result.isSuccess) {
             _state.update {
@@ -396,8 +427,9 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
     fun refreshAccount() {
         if (engine.state.value !is CodexEngine.State.Ready) return
         viewModelScope.launch {
-            val account = runCatching { engine.account() }.getOrNull()
-            val loggedIn = account != null
+            val read = runCatching { engine.account() }
+            val account = read.getOrNull()
+            val loggedIn = read.isSuccess && account != null
             _state.update { it.copy(accountLabel = describeAccount(account), accountPlanType = account?.string("planType"), loggedIn = loggedIn) }
             if (loggedIn) refreshUsage()
             if (loggedIn) checkForUpdatesOnStart()
@@ -406,6 +438,9 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                 syncNavigation()
                 refreshThreads()
                 if (_state.value.appMode == AppMode.CHATGPT) refreshChatGpt()
+            } else if (!loggedIn && read.isSuccess && navigator.current != Screen.Onboarding) {
+                navigator.reset(Screen.Onboarding)
+                syncNavigation()
             }
         }
     }
@@ -413,27 +448,55 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
     fun refreshModels() {
         if (engine.state.value !is CodexEngine.State.Ready) return
         viewModelScope.launch {
-            val models = runCatching { engine.listModels() }.getOrNull().orEmpty().filter { !it.hidden }
-            val default = models.firstOrNull { it.isDefault } ?: models.firstOrNull()
+            val providers = _state.value.providers
+            val baseModels = runCatching { engine.listModels() }.getOrNull().orEmpty().filter { !it.hidden }
+            val merged = baseModels.toMutableList()
+            for (provider in providers) {
+                // app-server 0.180 ignores modelProvider on model/list and returns the OpenAI
+                // catalog, so custom providers use the model IDs configured by the user.
+                merged += ModelProviders.syntheticModels(provider).mapIndexed { index, model ->
+                    if (index == 0) model.copy(isDefault = true) else model
+                }
+            }
             _state.update { current ->
-                val keepSaved = current.selectedModel?.takeIf { id -> models.any { it.model == id || it.id == id } }
+                val configuredProvider = current.selectedProvider.takeIf { pid ->
+                    pid == ModelProviders.OPENAI || current.providers.any { it.id == pid }
+                } ?: ModelProviders.OPENAI
+                val scoped = merged.filter { it.providerId == configuredProvider.takeIf { it != ModelProviders.OPENAI } }
+                val activeProvider = if (configuredProvider != ModelProviders.OPENAI && scoped.isEmpty()) ModelProviders.OPENAI else configuredProvider
+                val providerKey = activeProvider.takeIf { it != ModelProviders.OPENAI }
+                val list = if (providerKey != null) merged.filter { it.providerId == providerKey } else merged.filter { it.providerId == null }
+                val default = list.firstOrNull { it.isDefault } ?: list.firstOrNull()
+                val keepSaved = current.selectedModel?.takeIf { id -> list.any { it.model == id || it.id == id } }
                 val selected = keepSaved ?: default?.model
-                val selectedInfo = models.firstOrNull { it.model == selected || it.id == selected }
+                val selectedInfo = list.firstOrNull { it.model == selected || it.id == selected }
                 val savedEffort = current.selectedEffort
+                val customWithoutEffort = selectedInfo != null && selectedInfo.providerId != null &&
+                    selectedInfo.supportedReasoningEfforts.isEmpty()
                 val effort = when {
+                    customWithoutEffort -> null
                     selectedInfo == null -> savedEffort
                     savedEffort != null && (selectedInfo.supportedReasoningEfforts.isEmpty() || savedEffort in selectedInfo.supportedReasoningEfforts) -> savedEffort
                     selectedInfo.defaultReasoningEffort.isNotBlank() -> selectedInfo.defaultReasoningEffort
                     else -> null
                 }
+                val tierIds = selectedInfo?.serviceTiers.orEmpty().map { it.id }
+                val savedTier = current.selectedServiceTier
+                val tier = when {
+                    savedTier == null -> null
+                    savedTier in tierIds -> savedTier
+                    else -> selectedInfo?.defaultServiceTier?.takeIf { it in tierIds }
+                }
                 current.copy(
-                    models = models,
+                    models = merged,
                     modelsSummary = when {
                         default == null -> L10n.t("未获取到可用模型", "未取得可用模型", "No available models found")
-                        else -> L10n.t("${default.displayName}（${default.model}），可用 ${models.size} 个", "${default.displayName}（${default.model}），可用 ${models.size} 個", "${default.displayName} (${default.model}), ${models.size} available")
+                        else -> L10n.t("${default.displayName}（${default.model}），可用 ${list.size} 个", "${default.displayName}（${default.model}），可用 ${list.size} 個", "${default.displayName} (${default.model}), ${list.size} available")
                     },
                     selectedModel = selected,
                     selectedEffort = effort,
+                    selectedProvider = activeProvider,
+                    selectedServiceTier = tier,
                 )
             }
         }
@@ -699,7 +762,14 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         val existing = _state.value.threadView?.threadId ?: currentSessionThreadId()
         if (existing != null) {
             if (_state.value.threadView?.threadId != existing) {
-                engine.resumeThread(existing, _state.value.selectedModel, _state.value.selectedEffort, _state.value.runMode.approvalPolicy)
+                engine.resumeThread(
+                    existing,
+                    _state.value.selectedModel,
+                    _state.value.selectedEffort,
+                    _state.value.runMode.approvalPolicy,
+                    modelProvider = activeProviderKey(),
+                    serviceTier = _state.value.selectedServiceTier,
+                )
                 _state.update { current ->
                     if (current.threadView == null) {
                         current.copy(threadView = ThreadView(existing), threadError = null, threadLoading = false)
@@ -710,7 +780,13 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             }
             return existing
         }
-        val newId = engine.startNewThread(_state.value.selectedModel, _state.value.selectedEffort, _state.value.runMode.approvalPolicy)
+        val newId = engine.startNewThread(
+            _state.value.selectedModel,
+            _state.value.selectedEffort,
+            _state.value.runMode.approvalPolicy,
+            modelProvider = activeProviderKey(),
+            serviceTier = _state.value.selectedServiceTier,
+        )
         _state.update { current ->
             if (current.threadView == null) {
                 current.copy(threadView = ThreadView(newId), threadError = null, threadLoading = false)
@@ -732,7 +808,14 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             val result = runCatching {
                 val model = _state.value.selectedModel
                 val effort = _state.value.selectedEffort
-                engine.resumeThread(threadId, model, effort, _state.value.runMode.approvalPolicy)
+                engine.resumeThread(
+                    threadId,
+                    model,
+                    effort,
+                    _state.value.runMode.approvalPolicy,
+                    modelProvider = activeProviderKey(),
+                    serviceTier = _state.value.selectedServiceTier,
+                )
                 val thread = engine.readThread(threadId, includeTurns = true)
                 ThreadEventReducer.seedFromThread(thread)
             }
@@ -825,21 +908,179 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         _state.update { it.copy(threadError = null) }
     }
 
-    fun selectModel(model: String) {
+    private fun activeProviderKey(state: AppUiState = _state.value): String? =
+        state.selectedProvider.takeIf { it != ModelProviders.OPENAI && state.providers.any { provider -> provider.id == it } }
+
+    private fun activeProviderModels(state: AppUiState = _state.value): List<ModelInfo> {
+        val key = state.selectedProvider.takeIf { it == ModelProviders.OPENAI || state.providers.any { provider -> provider.id == it } }
+            ?: ModelProviders.OPENAI
+        val providerKey = key.takeIf { it != ModelProviders.OPENAI }
+        return state.models.filter { it.providerId == providerKey }
+    }
+
+    private fun selectModelInternal(model: String) {
         _state.update { current ->
-            val info = current.models.firstOrNull { it.model == model || it.id == model }
-            val effort = current.selectedEffort?.takeIf { saved ->
-                info != null && (info.supportedReasoningEfforts.isEmpty() || saved in info.supportedReasoningEfforts)
-            } ?: info?.defaultReasoningEffort?.takeIf { it.isNotBlank() }
-                ?: current.selectedEffort.takeIf { info == null }
-            current.copy(selectedModel = model, selectedEffort = effort)
+            val info = activeProviderModels(current).firstOrNull { it.model == model || it.id == model }
+            val customWithoutEffort = info != null && info.providerId != null && info.supportedReasoningEfforts.isEmpty()
+            val effort = when {
+                customWithoutEffort -> null
+                current.selectedEffort != null && info != null &&
+                    (info.supportedReasoningEfforts.isEmpty() || current.selectedEffort in info.supportedReasoningEfforts) -> current.selectedEffort
+                info != null && info.defaultReasoningEffort.isNotBlank() -> info.defaultReasoningEffort
+                info == null -> current.selectedEffort
+                else -> null
+            }
+            val tierIds = info?.serviceTiers.orEmpty().map { it.id }
+            val tier = when {
+                current.selectedServiceTier == null -> null
+                current.selectedServiceTier in tierIds -> current.selectedServiceTier
+                else -> info?.defaultServiceTier?.takeIf { it in tierIds }
+            }
+            current.copy(selectedModel = model, selectedEffort = effort, selectedServiceTier = tier)
         }
         saveModelPrefs()
+    }
+
+    fun selectModel(model: String) {
+        selectModelInternal(model)
     }
 
     fun selectEffort(effort: String) {
         _state.update { it.copy(selectedEffort = effort) }
         saveModelPrefs()
+    }
+
+    fun selectServiceTier(tierId: String?) {
+        val current = _state.value
+        val info = activeProviderModels(current).firstOrNull { it.model == current.selectedModel || it.id == current.selectedModel }
+        val tier = tierId?.takeIf { id -> info?.serviceTiers?.any { it.id == id } == true }
+        if (tier == current.selectedServiceTier) return
+        val tierName = info?.serviceTiers?.firstOrNull { it.id == tier }?.name ?: tier
+        _state.update {
+            it.copy(
+                selectedServiceTier = tier,
+                notice = if (tier == null) {
+                    L10n.t("已切换为标准速度", "已切換為標準速度", "Switched to Standard speed")
+                } else {
+                    L10n.t("已开启 $tierName 加速（速度更快，会消耗更多额度）", "已開啟 $tierName 加速（速度更快，會消耗更多額度）", "$tierName speed enabled (faster, uses more allowance)")
+                },
+            )
+        }
+        saveModelPrefs()
+        AppLog.log("INFO", "model", "Service tier -> ${tier ?: "default"}")
+    }
+
+    fun toggleFastSpeed() {
+        val current = _state.value
+        val info = activeProviderModels(current).firstOrNull { it.model == current.selectedModel || it.id == current.selectedModel }
+        val tiers = info?.serviceTiers.orEmpty()
+        if (tiers.isEmpty()) {
+            val message = L10n.t(
+                "当前模型/账号未提供提速档位（Fast/Ultrafast 由官方模型目录下发）",
+                "目前模型/帳號未提供加速檔位（Fast/Ultrafast 由官方模型目錄下發）",
+                "No speed tiers are offered for this model/account (Fast/Ultrafast is server-advertised)",
+            )
+            _state.update { it.copy(notice = message) }
+            return
+        }
+        if (current.selectedServiceTier != null) {
+            selectServiceTier(null)
+            return
+        }
+        val preferred = tiers.firstOrNull { it.id.equals("fast", ignoreCase = true) }
+            ?: tiers.firstOrNull { it.name.contains("fast", ignoreCase = true) || it.name.contains("加速", ignoreCase = true) }
+            ?: tiers.first()
+        selectServiceTier(preferred.id)
+    }
+
+    fun selectProvider(providerId: String) {
+        val current = _state.value
+        val id = providerId.takeIf { it == ModelProviders.OPENAI || current.providers.any { provider -> provider.id == it } }
+            ?: ModelProviders.OPENAI
+        if (id == current.selectedProvider) return
+        val providerKey = id.takeIf { it != ModelProviders.OPENAI }
+        val scoped = current.models.filter { it.providerId == providerKey }
+        val default = scoped.firstOrNull { it.isDefault } ?: scoped.firstOrNull()
+        val name = ModelProviders.providerName(current.providers, id)
+        val hadThread = current.threadView != null || currentSessionThreadId() != null
+        _state.update {
+            it.copy(
+                selectedProvider = id,
+                selectedModel = default?.model ?: it.selectedModel,
+                selectedEffort = default?.defaultReasoningEffort?.takeIf { effort -> effort.isNotBlank() } ?: it.selectedEffort,
+                selectedServiceTier = null,
+                notice = L10n.t("已切换模型来源：$name", "已切換模型來源：$name", "Model source switched to $name"),
+            )
+        }
+        saveModelPrefs()
+        if (hadThread) navigateToHome()
+        refreshModels()
+        AppLog.log("INFO", "provider", "Active provider -> $id")
+    }
+
+    /** Saves a custom provider, rewrites config.toml and restarts the engine when running. Returns error code or null. */
+    fun saveProvider(
+        editingId: String?,
+        name: String,
+        idInput: String,
+        baseUrl: String,
+        apiKey: String,
+        modelsText: String,
+    ): String? {
+        val current = _state.value
+        val desiredId = ModelProviders.normalizeId(idInput.ifBlank { name })
+        val models = ModelProviders.parseModels(modelsText)
+        ModelProviders.validate(desiredId, name, baseUrl, models)?.let { return it }
+        if (current.providers.any { it.id == desiredId && it.id != editingId }) return "id_duplicate"
+        val finalKey = apiKey.trim().ifEmpty {
+            current.providers.firstOrNull { it.id == editingId }?.apiKey.orEmpty()
+        }
+        val provider = CustomModelProvider(desiredId, name.trim(), baseUrl.trim(), finalKey, models)
+        val updated = if (editingId != null) {
+            current.providers.map { if (it.id == editingId) provider else it }
+        } else {
+            current.providers + provider
+        }
+        val active = if (editingId != null && current.selectedProvider == editingId) desiredId else current.selectedProvider
+        _state.update { it.copy(providers = updated, selectedProvider = active) }
+        prefs.edit()
+            .putString(KEY_PROVIDERS, ModelProviders.encode(updated))
+            .putString(KEY_PROVIDER, active)
+            .apply()
+        val paths = RuntimePaths.from(getApplication())
+        if (paths.rootfs.isDirectory) {
+            ModelProviders.install(paths.rootfs, updated).onFailure { failure ->
+                AppLog.log("WARN", "provider", "Failed to write provider config: ${failure.message ?: failure}")
+            }
+        }
+        AppLog.log("INFO", "provider", "Saved provider $desiredId (base=${baseUrl.trim()}, models=${models.size})")
+        if (engine.state.value is CodexEngine.State.Ready) restartEngine()
+        return null
+    }
+
+    fun deleteProvider(id: String) {
+        val current = _state.value
+        val updated = current.providers.filterNot { it.id == id }
+        val active = if (current.selectedProvider == id) ModelProviders.OPENAI else current.selectedProvider
+        _state.update {
+            it.copy(
+                providers = updated,
+                selectedProvider = active,
+                notice = L10n.t("已删除模型来源", "已刪除模型來源", "Model provider removed"),
+            )
+        }
+        prefs.edit()
+            .putString(KEY_PROVIDERS, ModelProviders.encode(updated))
+            .putString(KEY_PROVIDER, active)
+            .apply()
+        val paths = RuntimePaths.from(getApplication())
+        if (paths.rootfs.isDirectory) {
+            ModelProviders.install(paths.rootfs, updated).onFailure { failure ->
+                AppLog.log("WARN", "provider", "Failed to write provider config: ${failure.message ?: failure}")
+            }
+        }
+        AppLog.log("INFO", "provider", "Deleted provider $id")
+        if (engine.state.value is CodexEngine.State.Ready) restartEngine()
     }
 
     fun selectRunMode(mode: RunMode) {
@@ -862,6 +1103,8 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         prefs.edit()
             .putString(KEY_MODEL, current.selectedModel)
             .putString(KEY_EFFORT, current.selectedEffort)
+            .putString(KEY_SERVICE_TIER, current.selectedServiceTier)
+            .putString(KEY_PROVIDER, current.selectedProvider)
             .apply()
     }
 
@@ -879,8 +1122,16 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             val model = _state.value.selectedModel
             val effort = _state.value.selectedEffort
             val approvalPolicy = _state.value.runMode.approvalPolicy
+            val provider = activeProviderKey()
+            val serviceTier = _state.value.selectedServiceTier
             val result = runCatching {
-                val threadId = view?.threadId ?: engine.startNewThread(model, effort, approvalPolicy).also { newId ->
+                val threadId = view?.threadId ?: engine.startNewThread(
+                    model,
+                    effort,
+                    approvalPolicy,
+                    modelProvider = provider,
+                    serviceTier = serviceTier,
+                ).also { newId ->
                     _state.update { current ->
                         if (currentSessionThreadId() == sessionThreadId && current.threadView == null) {
                             current.copy(threadView = ThreadView(newId))
@@ -889,7 +1140,14 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                         }
                     }
                 }
-                engine.sendMessage(threadId, text, model, effort, approvalPolicy)
+                engine.sendMessage(
+                    threadId,
+                    text,
+                    model,
+                    effort,
+                    approvalPolicy,
+                    serviceTierForTurn = serviceTier,
+                )
             }
             result
                 .onSuccess { turnId ->
@@ -1243,6 +1501,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
     fun executeSlashCommand(command: SlashCommand, arg: String = "") {
         when (command) {
             SlashCommand.MODEL -> Unit
+            SlashCommand.FAST -> toggleFastSpeed()
             SlashCommand.PLAN -> _state.update { it.copy(input = L10n.t("请先制定详细计划，再按计划执行：", "請先制定詳細計畫，再按計畫執行：", "Make a detailed plan first, then carry it out: ") + arg) }
             SlashCommand.GOAL -> setThreadGoal(arg)
             SlashCommand.REVIEW -> openReviewDialog()
@@ -1863,6 +2122,9 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         const val PREFS_NAME = "codex_settings"
         const val KEY_MODEL = "selected_model"
         const val KEY_EFFORT = "selected_effort"
+        const val KEY_SERVICE_TIER = "selected_service_tier"
+        const val KEY_PROVIDERS = "custom_model_providers"
+        const val KEY_PROVIDER = "selected_provider"
         const val KEY_RUN_MODE = "run_mode"
         const val KEY_APP_MODE = "app_mode"
         const val KEY_CHATGPT_MODEL = "chatgpt_model"

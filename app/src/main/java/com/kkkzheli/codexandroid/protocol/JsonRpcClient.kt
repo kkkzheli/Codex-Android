@@ -36,6 +36,7 @@ class JsonRpcClient(
     private val transport: CodexTransport,
     private val scope: CoroutineScope,
     private val requestTimeoutMs: Long = 60_000,
+    private val maxLineChars: Int = DEFAULT_MAX_LINE_CHARS,
 ) {
     private val json = Json {
         explicitNulls = false
@@ -56,6 +57,8 @@ class JsonRpcClient(
     private var nextId = 0L
     private val pending = ConcurrentHashMap<String, CompletableDeferred<JsonObject>>()
     private val lineBuffer = StringBuilder()
+    private var discardingLine = false
+    private var discardedChars = 0L
     private val started = AtomicBoolean(false)
 
     fun start() {
@@ -135,13 +138,34 @@ class JsonRpcClient(
     }
 
     private suspend fun feed(chunk: String) {
-        lineBuffer.append(chunk)
-        while (true) {
-            val newline = lineBuffer.indexOf("\n")
+        var start = 0
+        while (start < chunk.length) {
+            val newline = chunk.indexOf('\n', start)
+            val end = if (newline < 0) chunk.length else newline
+            val length = end - start
+            if (discardingLine) {
+                discardedChars += length
+            } else if (lineBuffer.length.toLong() + length > maxLineChars.toLong()) {
+                lineBuffer.setLength(0)
+                if (lineBuffer.capacity() > 1_000_000) lineBuffer.trimToSize()
+                discardingLine = true
+                discardedChars = length.toLong()
+            } else {
+                lineBuffer.append(chunk, start, end)
+            }
             if (newline < 0) break
-            val rawLine = lineBuffer.substring(0, newline).trimEnd('\r')
-            lineBuffer.delete(0, newline + 1)
-            handleLine(rawLine)
+            if (discardingLine) {
+                val dropped = discardedChars
+                discardingLine = false
+                discardedChars = 0L
+                _protocolErrors.emit("oversized message dropped ($dropped chars)")
+            } else {
+                val rawLine = lineBuffer.toString().trimEnd('\r')
+                lineBuffer.setLength(0)
+                if (lineBuffer.capacity() > 1_000_000) lineBuffer.trimToSize()
+                handleLine(rawLine)
+            }
+            start = newline + 1
         }
     }
 
@@ -195,4 +219,8 @@ class JsonRpcClient(
 
     private fun encode(message: JsonObject): String =
         json.encodeToString(JsonObject.serializer(), message)
+
+    companion object {
+        const val DEFAULT_MAX_LINE_CHARS = 16_000_000
+    }
 }

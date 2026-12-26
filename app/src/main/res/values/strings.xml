@@ -69,6 +69,8 @@
     <string name="session_reasoning_title">Reasoning</string>
     <string name="session_reasoning_streaming">Thinking…</string>
     <string name="session_reasoning_detail">Details</string>
+    <string name="session_reasoning_waiting">Generating thought process…</string>
+    <string name="session_reasoning_toggle">Show or hide thought process</string>
     <string name="session_plan_title">Plan</string>
     <string name="session_command_title">Command</string>
     <string name="session_command_status_in_progress">Running</string>

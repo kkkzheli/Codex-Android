@@ -96,6 +96,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
@@ -800,19 +801,26 @@ fun ChatGptThinkingRow(
     streaming: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by remember { mutableStateOf(true) }
     val label = summary?.takeIf { it.isNotBlank() }
         ?: stringResource(if (streaming) R.string.chatgpt_thinking_streaming else R.string.chatgpt_thinking_toggle)
-    val hasDetail = !content.isNullOrBlank() || streaming
+    val hasDetail = !content.isNullOrBlank()
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(8.dp))
-                .clickable(enabled = hasDetail) { expanded = !expanded }
+                .clickable(enabled = hasDetail || expanded) { expanded = !expanded }
                 .padding(vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_thinking_glyph),
+                contentDescription = null,
+                tint = CodexColors.TextSecondary,
+                modifier = Modifier.size(15.dp),
+            )
+            Spacer(Modifier.width(7.dp))
             if (streaming) {
                 ShimmerText(
                     text = label,
@@ -827,7 +835,7 @@ fun ChatGptThinkingRow(
                     modifier = Modifier.weight(1f),
                 )
             }
-            if (hasDetail) {
+            if (hasDetail || streaming) {
                 Icon(
                     imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                     contentDescription = stringResource(R.string.chatgpt_thinking_toggle),
@@ -836,12 +844,12 @@ fun ChatGptThinkingRow(
                 )
             }
         }
-        if (expanded) {
+        if (expanded && (hasDetail || streaming)) {
             Text(
                 text = content?.takeIf { it.isNotBlank() } ?: stringResource(R.string.chatgpt_thinking_empty),
                 style = MaterialTheme.typography.bodyMedium,
                 color = CodexColors.TextSecondary,
-                modifier = Modifier.padding(start = 2.dp, end = 8.dp, bottom = 6.dp),
+                modifier = Modifier.padding(start = 22.dp, end = 8.dp, bottom = 6.dp),
             )
         }
     }
