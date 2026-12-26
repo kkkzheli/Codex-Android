@@ -1,6 +1,8 @@
 package com.kkkzheli.codexandroid.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,29 +13,34 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.kkkzheli.codexandroid.R
 import com.kkkzheli.codexandroid.app.AppUiState
+import com.kkkzheli.codexandroid.app.BootStage
+import com.kkkzheli.codexandroid.ui.theme.CodexColors
 
 @Composable
 fun OnboardingScreen(
@@ -45,239 +52,285 @@ fun OnboardingScreen(
     onStartEngine: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(modifier = modifier.fillMaxSize()) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+    Surface(modifier = modifier.fillMaxSize(), color = CodexColors.Main) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            item {
-                Column(modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp)) {
-                    Text(
-                        text = stringResource(R.string.app_name),
-                        style = MaterialTheme.typography.displaySmall,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        text = stringResource(R.string.onboarding_subtitle),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            item {
-                EnvironmentCard(
-                    state = state,
-                    onRetryBoot = onRetryBoot,
-                    onStartEngine = onStartEngine,
-                    modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp),
-                )
-            }
-            item {
-                LoginCard(
+            Spacer(Modifier.height(72.dp))
+            CodexLogoMark(size = 56.dp, tint = CodexColors.TextSecondary)
+            Spacer(Modifier.height(20.dp))
+            Text(
+                text = stringResource(R.string.onboarding_hero_title),
+                fontSize = 28.sp,
+                lineHeight = 34.sp,
+                fontWeight = FontWeight.Bold,
+                color = CodexColors.TextPrimary,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = stringResource(R.string.onboarding_subtitle),
+                fontSize = 15.sp,
+                color = CodexColors.TextSecondary,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(36.dp))
+
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 420.dp)
+                    .fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                EnvironmentSection(state = state, onRetryBoot = onRetryBoot, onStartEngine = onStartEngine)
+                LoginSection(
                     state = state,
                     onBrowserLogin = onBrowserLogin,
                     onDeviceCodeLogin = onDeviceCodeLogin,
                     onReopenUrl = onReopenUrl,
-                    modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp),
                 )
             }
-            item {
-                Text(
-                    text = stringResource(R.string.disclaimer),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.widthIn(max = 560.dp),
-                )
-            }
+
+            Spacer(Modifier.height(28.dp))
+            Text(
+                text = stringResource(R.string.disclaimer),
+                fontSize = 11.sp,
+                lineHeight = 16.sp,
+                color = CodexColors.TextMuted,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.widthIn(max = 420.dp),
+            )
+            Spacer(Modifier.height(24.dp))
         }
     }
 }
 
 @Composable
-private fun EnvironmentCard(
+private fun EnvironmentSection(
     state: AppUiState,
     onRetryBoot: () -> Unit,
     onStartEngine: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
-    Card(
-        modifier = modifier,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (state.busy) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.width(10.dp))
-                }
-                Text(
-                    text = stringResource(
-                        when {
-                            state.bootError != null -> R.string.onboarding_env_failed_title
-                            state.busy -> R.string.onboarding_env_preparing
-                            else -> R.string.onboarding_env_title
-                        },
-                    ),
-                    style = MaterialTheme.typography.titleMedium,
-                )
-            }
-            if (state.bootSteps.isEmpty() && !state.busy && state.bootError == null) {
-                Text(
-                    text = stringResource(R.string.onboarding_env_steps_empty),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            state.bootSteps.forEach { step ->
-                Text(text = "• $step", style = MaterialTheme.typography.bodyMedium)
-            }
-            state.bootError?.let { error ->
-                Text(
-                    text = error,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-            if (state.engineBusy) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = "${stringResource(R.string.onboarding_engine_label)}：${state.engineState}",
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                }
-            } else if (state.engineReady) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        val failed = state.bootStage == BootStage.Failed || state.bootError != null
+        if (state.busy || state.engineBusy) {
+            val steps = state.bootSteps.takeLast(5)
+            steps.forEach { step ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         imageVector = Icons.Default.CheckCircle,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp),
+                        tint = CodexColors.TextMuted,
+                        modifier = Modifier.size(14.dp),
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = stringResource(R.string.onboarding_env_engine_ready),
-                        style = MaterialTheme.typography.bodyMedium,
+                        text = step,
+                        fontSize = 13.sp,
+                        color = CodexColors.TextSecondary,
                     )
                 }
-            } else if (state.smokePassed) {
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(14.dp),
+                    strokeWidth = 1.5.dp,
+                    color = CodexColors.TextSecondary,
+                )
+                Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "${stringResource(R.string.onboarding_engine_label)}：${state.engineState}",
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = if (state.busy) stringResource(R.string.onboarding_env_preparing) else state.engineState,
+                    fontSize = 13.sp,
+                    color = CodexColors.TextSecondary,
                 )
             }
-            if (state.bootStage == com.kkkzheli.codexandroid.app.BootStage.Failed || state.bootError != null) {
-                OutlinedButton(onClick = onRetryBoot, enabled = !state.busy) {
-                    Text(stringResource(R.string.onboarding_retry))
-                }
-            } else if (state.smokePassed && !state.engineReady && !state.engineBusy && !state.busy) {
-                Button(onClick = onStartEngine) {
-                    Text(stringResource(R.string.onboarding_start_engine))
-                }
+        } else if (state.engineReady) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Default.CheckCircle,
+                    contentDescription = null,
+                    tint = CodexColors.Accent,
+                    modifier = Modifier.size(15.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.onboarding_env_engine_ready),
+                    fontSize = 13.sp,
+                    color = CodexColors.TextSecondary,
+                )
             }
+        }
+        state.bootError?.let { error ->
+            Text(
+                text = error,
+                fontSize = 13.sp,
+                color = CodexColors.Danger,
+            )
+        }
+        if (failed) {
+            OutlinedPillButton(
+                text = stringResource(R.string.onboarding_retry),
+                onClick = onRetryBoot,
+                enabled = !state.busy,
+            )
+        } else if (state.smokePassed && !state.engineReady && !state.engineBusy && !state.busy) {
+            PrimaryPillButton(
+                text = stringResource(R.string.onboarding_start_engine),
+                onClick = onStartEngine,
+                enabled = true,
+            )
         }
     }
 }
 
 @Composable
-private fun LoginCard(
+private fun LoginSection(
     state: AppUiState,
     onBrowserLogin: () -> Unit,
     onDeviceCodeLogin: () -> Unit,
     onReopenUrl: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
-    Card(
-        modifier = modifier,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text(
-                text = stringResource(R.string.onboarding_login_title),
-                style = MaterialTheme.typography.titleMedium,
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (state.engineReady) {
+            PrimaryPillButton(
+                text = stringResource(R.string.onboarding_login_browser),
+                onClick = onBrowserLogin,
+                enabled = !state.loginPending,
+            )
+            OutlinedPillButton(
+                text = stringResource(R.string.onboarding_login_device),
+                onClick = onDeviceCodeLogin,
+                enabled = !state.loginPending,
             )
             Text(
                 text = stringResource(R.string.onboarding_login_desc),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
+                color = CodexColors.TextMuted,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
             )
-            if (state.engineReady) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(onClick = onBrowserLogin, enabled = !state.loginPending) {
-                        Text(stringResource(R.string.onboarding_login_browser))
-                    }
-                    OutlinedButton(onClick = onDeviceCodeLogin, enabled = !state.loginPending) {
-                        Text(stringResource(R.string.onboarding_login_device))
-                    }
-                }
-            } else if (!state.engineBusy && !state.busy) {
-                Text(
-                    text = stringResource(R.string.onboarding_waiting_engine),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+        } else if (!state.engineBusy && !state.busy && state.bootError == null) {
+            Text(
+                text = stringResource(R.string.onboarding_waiting_engine),
+                fontSize = 13.sp,
+                color = CodexColors.TextMuted,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        if (state.loginPending && state.deviceCode == null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(15.dp),
+                    strokeWidth = 1.5.dp,
+                    color = CodexColors.TextSecondary,
                 )
-            }
-            if (state.loginPending && state.deviceCode == null) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        text = state.loginHint.orEmpty(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            state.deviceCode?.let { code ->
-                Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    SelectionContainer {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                text = stringResource(R.string.onboarding_device_code_label),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Text(
-                                text = code.userCode,
-                                style = MaterialTheme.typography.headlineMedium,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            Text(
-                                text = code.verificationUrl,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            }
-            if (state.loginUrl != null || state.deviceCode != null) {
-                OutlinedButton(onClick = onReopenUrl) {
-                    Text(stringResource(R.string.onboarding_reopen_login))
-                }
-            }
-            if (state.loginHint != null && !state.loginPending) {
+                Spacer(Modifier.width(10.dp))
                 Text(
-                    text = state.loginHint,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = state.loginHint.orEmpty(),
+                    fontSize = 13.sp,
+                    color = CodexColors.TextSecondary,
                 )
             }
         }
+
+        state.deviceCode?.let { code ->
+            Surface(
+                color = CodexColors.Card,
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, CodexColors.Divider),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                SelectionContainer {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.onboarding_device_code_label),
+                            fontSize = 12.sp,
+                            color = CodexColors.TextSecondary,
+                        )
+                        Text(
+                            text = code.userCode,
+                            fontSize = 32.sp,
+                            lineHeight = 38.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            color = CodexColors.TextPrimary,
+                        )
+                        Text(
+                            text = code.verificationUrl,
+                            fontSize = 13.sp,
+                            color = CodexColors.TextSecondary,
+                        )
+                    }
+                }
+            }
+        }
+
+        if (state.loginUrl != null || state.deviceCode != null) {
+            TextButton(onClick = onReopenUrl, modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = stringResource(R.string.onboarding_reopen_login),
+                    color = CodexColors.AccentSoft,
+                    fontSize = 14.sp,
+                )
+            }
+        }
+
+        if (state.loginHint != null && !state.loginPending) {
+            Text(
+                text = state.loginHint,
+                fontSize = 13.sp,
+                color = CodexColors.TextSecondary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun PrimaryPillButton(text: String, onClick: () -> Unit, enabled: Boolean) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(999.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = CodexColors.TextPrimary,
+            contentColor = Color(0xFF0D0D0D),
+            disabledContainerColor = Color(0xFF3A3A3A),
+            disabledContentColor = CodexColors.TextSecondary,
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp),
+    ) {
+        Text(text = text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun OutlinedPillButton(text: String, onClick: () -> Unit, enabled: Boolean) {
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(999.dp),
+        border = BorderStroke(1.dp, CodexColors.MenuBorder),
+        colors = ButtonDefaults.outlinedButtonColors(
+            contentColor = CodexColors.TextPrimary,
+            disabledContentColor = CodexColors.TextMuted,
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp),
+    ) {
+        Text(text = text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
     }
 }

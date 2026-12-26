@@ -5,6 +5,7 @@
 
     <!-- Onboarding -->
     <string name="onboarding_subtitle">在手机上本地运行的 Codex 客户端</string>
+    <string name="onboarding_hero_title">登录 Codex</string>
     <string name="onboarding_env_title">运行环境</string>
     <string name="onboarding_env_failed_title">运行环境准备失败</string>
     <string name="onboarding_env_preparing">正在准备运行环境…</string>
@@ -16,8 +17,8 @@
     <string name="onboarding_retry">重试</string>
     <string name="onboarding_login_title">登录 OpenAI 账号</string>
     <string name="onboarding_login_desc">使用你的 ChatGPT 账号登录。登录凭据仅保存在本机运行环境中，不会写入应用数据或日志。</string>
-    <string name="onboarding_login_browser">浏览器登录</string>
-    <string name="onboarding_login_device">设备码登录</string>
+    <string name="onboarding_login_browser">登录 ChatGPT</string>
+    <string name="onboarding_login_device">使用设备码登录</string>
     <string name="onboarding_device_code_label">验证码</string>
     <string name="onboarding_reopen_login">重新打开登录页面</string>
     <string name="onboarding_waiting_engine">引擎就绪后即可登录</string>
@@ -210,4 +211,12 @@
     <string name="add_plugin_calendar_desc">管理 Google 日历事件</string>
     <string name="add_plugin_outlook">Outlook Email</string>
     <string name="add_plugin_outlook_desc">整理 Outlook 收件箱</string>
+
+    <!-- Desktop parity: settings -->
+    <string name="settings_subtitle">管理你的 Codex 设置</string>
+    <string name="settings_back_to_app">返回应用</string>
+    <string name="settings_section_account">账户</string>
+    <string name="settings_section_app">应用</string>
+    <string name="settings_account_value_logged_in">已登录</string>
+    <string name="settings_account_value_logged_out">未登录</string>
 </resources>

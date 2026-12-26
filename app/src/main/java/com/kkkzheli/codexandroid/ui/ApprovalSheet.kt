@@ -1,12 +1,16 @@
 package com.kkkzheli.codexandroid.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -14,12 +18,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -31,10 +37,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.kkkzheli.codexandroid.R
 import com.kkkzheli.codexandroid.protocol.ApprovalChoice
 import com.kkkzheli.codexandroid.protocol.ApprovalQuestion
@@ -43,6 +51,7 @@ import com.kkkzheli.codexandroid.protocol.ApprovalRouter
 import com.kkkzheli.codexandroid.protocol.ChatItem
 import com.kkkzheli.codexandroid.protocol.ThreadView
 import com.kkkzheli.codexandroid.runtime.PendingApproval
+import com.kkkzheli.codexandroid.ui.theme.CodexColors
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -59,14 +68,24 @@ fun ApprovalSheet(
     ModalBottomSheet(
         onDismissRequest = { /* approvals require an explicit choice */ },
         sheetState = sheetState,
-        dragHandle = null,
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        containerColor = CodexColors.Menu,
+        contentColor = CodexColors.TextPrimary,
+        dragHandle = {
+            Box(
+                modifier = Modifier
+                    .padding(top = 10.dp, bottom = 2.dp)
+                    .size(width = 36.dp, height = 4.dp)
+                    .background(Color(0xFF555555), RoundedCornerShape(2.dp)),
+            )
+        },
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
-                .padding(top = 20.dp, bottom = 28.dp),
+                .padding(top = 12.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             when (val request = pending.request) {
@@ -105,38 +124,31 @@ private fun CommandApproval(
         Text(
             text = stringResource(R.string.approval_command_unknown),
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.error,
+            color = CodexColors.Danger,
         )
     }
     Text(
         text = stringResource(R.string.approval_command_desc),
         style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = CodexColors.TextSecondary,
     )
-    Button(
+    AllowButton(
+        text = stringResource(R.string.approval_allow_once),
         onClick = { onApprove(request.requestId, ApprovalRouter.commandDecision(ApprovalChoice.ACCEPT)) },
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text(stringResource(R.string.approval_allow_once))
-    }
-    OutlinedButton(
+    )
+    SecondaryPillButton(
+        text = stringResource(R.string.approval_allow_session),
         onClick = { onApprove(request.requestId, ApprovalRouter.commandDecision(ApprovalChoice.ACCEPT_FOR_SESSION)) },
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text(stringResource(R.string.approval_allow_session))
-    }
-    OutlinedButton(
+    )
+    SecondaryPillButton(
+        text = stringResource(R.string.approval_decline),
+        textColor = CodexColors.Danger,
         onClick = { onApprove(request.requestId, ApprovalRouter.commandDecision(ApprovalChoice.DECLINE)) },
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text(stringResource(R.string.approval_decline), color = MaterialTheme.colorScheme.error)
-    }
-    TextButton(
+    )
+    CancelButton(
+        text = stringResource(R.string.approval_cancel),
         onClick = { onApprove(request.requestId, ApprovalRouter.commandDecision(ApprovalChoice.CANCEL)) },
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text(stringResource(R.string.approval_cancel))
-    }
+    )
 }
 
 @Composable
@@ -149,7 +161,7 @@ private fun FileChangeApproval(
     Text(
         text = stringResource(R.string.approval_file_desc),
         style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = CodexColors.TextSecondary,
     )
     request.reason?.takeIf { it.isNotBlank() }?.let { ReasonText(it) }
     request.grantRoot?.takeIf { it.isNotBlank() }?.let { InfoText(stringResource(R.string.approval_grant_root, it)) }
@@ -158,7 +170,7 @@ private fun FileChangeApproval(
         Text(
             text = stringResource(R.string.approval_file_changes),
             style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = CodexColors.TextSecondary,
         )
         changes.forEach { change ->
             CodeSurface("${change.kind.ifBlank { "update" }} ${change.path}")
@@ -172,30 +184,23 @@ private fun FileChangeApproval(
             }
         }
     }
-    Button(
+    AllowButton(
+        text = stringResource(R.string.approval_allow_once),
         onClick = { onApprove(request.requestId, ApprovalRouter.fileChangeDecision(ApprovalChoice.ACCEPT)) },
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text(stringResource(R.string.approval_allow_once))
-    }
-    OutlinedButton(
+    )
+    SecondaryPillButton(
+        text = stringResource(R.string.approval_allow_session),
         onClick = { onApprove(request.requestId, ApprovalRouter.fileChangeDecision(ApprovalChoice.ACCEPT_FOR_SESSION)) },
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text(stringResource(R.string.approval_allow_session))
-    }
-    OutlinedButton(
+    )
+    SecondaryPillButton(
+        text = stringResource(R.string.approval_decline),
+        textColor = CodexColors.Danger,
         onClick = { onApprove(request.requestId, ApprovalRouter.fileChangeDecision(ApprovalChoice.DECLINE)) },
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text(stringResource(R.string.approval_decline), color = MaterialTheme.colorScheme.error)
-    }
-    TextButton(
+    )
+    CancelButton(
+        text = stringResource(R.string.approval_cancel),
         onClick = { onApprove(request.requestId, ApprovalRouter.fileChangeDecision(ApprovalChoice.CANCEL)) },
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text(stringResource(R.string.approval_cancel))
-    }
+    )
 }
 
 @Composable
@@ -208,38 +213,22 @@ private fun PermissionsApproval(
     Text(
         text = stringResource(R.string.approval_permissions_desc),
         style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = CodexColors.TextSecondary,
     )
     request.reason?.takeIf { it.isNotBlank() }?.let { ReasonText(it) }
     val pretty = remember(request.permissions) {
         Json { prettyPrint = true }.encodeToString(JsonObject.serializer(), request.permissions)
     }
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        shape = RoundedCornerShape(10.dp),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        SelectionContainer {
-            Text(
-                text = pretty,
-                fontFamily = FontFamily.Monospace,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(12.dp),
-            )
-        }
-    }
-    Button(
+    CodeSurface(pretty)
+    AllowButton(
+        text = stringResource(R.string.approval_allow),
         onClick = { onApprove(request.requestId, ApprovalRouter.permissionsGrant(request.permissions)) },
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text(stringResource(R.string.approval_allow))
-    }
-    OutlinedButton(
+    )
+    SecondaryPillButton(
+        text = stringResource(R.string.approval_decline),
+        textColor = CodexColors.Danger,
         onClick = { onReject(request.requestId, "User declined permissions") },
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text(stringResource(R.string.approval_decline), color = MaterialTheme.colorScheme.error)
-    }
+    )
 }
 
 @Composable
@@ -261,19 +250,15 @@ private fun UserInputApproval(
         val answer = answers[question.id].orEmpty()
         if (question.options.isEmpty()) answer.isNotBlank() else answer.isNotEmpty()
     }
-    Button(
-        onClick = { onApprove(request.requestId, ApprovalRouter.userInputAnswers(answers)) },
+    AllowButton(
+        text = stringResource(R.string.approval_submit),
         enabled = allAnswered,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text(stringResource(R.string.approval_submit))
-    }
-    TextButton(
+        onClick = { onApprove(request.requestId, ApprovalRouter.userInputAnswers(answers)) },
+    )
+    CancelButton(
+        text = stringResource(R.string.approval_cancel),
         onClick = { onReject(request.requestId, "User cancelled") },
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text(stringResource(R.string.approval_cancel))
-    }
+    )
 }
 
 @Composable
@@ -286,9 +271,9 @@ private fun QuestionBlock(
         Text(
             text = question.header,
             style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = CodexColors.TextSecondary,
         )
-        Text(text = question.question, style = MaterialTheme.typography.bodyMedium)
+        Text(text = question.question, style = MaterialTheme.typography.bodyMedium, color = CodexColors.TextPrimary)
         val optionLabels = question.options.map { it.first }.toSet()
         question.options.forEach { (label, description) ->
             Row(
@@ -297,15 +282,22 @@ private fun QuestionBlock(
                     .selectable(selected = answer == label, onClick = { onAnswer(label) }),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                RadioButton(selected = answer == label, onClick = { onAnswer(label) })
+                RadioButton(
+                    selected = answer == label,
+                    onClick = { onAnswer(label) },
+                    colors = RadioButtonDefaults.colors(
+                        selectedColor = CodexColors.Accent,
+                        unselectedColor = CodexColors.TextSecondary,
+                    ),
+                )
                 Spacer(Modifier.width(8.dp))
                 Column {
-                    Text(text = label, style = MaterialTheme.typography.bodyMedium)
+                    Text(text = label, style = MaterialTheme.typography.bodyMedium, color = CodexColors.TextPrimary)
                     if (description.isNotBlank()) {
                         Text(
                             text = description,
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = CodexColors.TextSecondary,
                         )
                     }
                 }
@@ -319,6 +311,7 @@ private fun QuestionBlock(
                 modifier = Modifier.fillMaxWidth(),
                 placeholder = { Text(stringResource(R.string.approval_other_placeholder)) },
                 maxLines = 4,
+                colors = codexTextFieldColors(),
             )
         }
     }
@@ -329,15 +322,17 @@ private const val MAX_PREVIEW_LINES = 80
 @Composable
 private fun CodeSurface(text: String) {
     Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        shape = RoundedCornerShape(10.dp),
+        color = Color(0xFF1E1E1E),
+        shape = RoundedCornerShape(12.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
         SelectionContainer {
             Text(
                 text = text,
                 fontFamily = FontFamily.Monospace,
-                style = MaterialTheme.typography.bodySmall,
+                fontSize = 13.sp,
+                lineHeight = 20.sp,
+                color = CodexColors.TextPrimary,
                 softWrap = false,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -348,6 +343,53 @@ private fun CodeSurface(text: String) {
     }
 }
 
+@Composable
+private fun AllowButton(text: String, onClick: () -> Unit, enabled: Boolean = true) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(999.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = CodexColors.TextPrimary,
+            contentColor = Color(0xFF0D0D0D),
+            disabledContainerColor = Color(0xFF3A3A3A),
+            disabledContentColor = CodexColors.TextSecondary,
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(46.dp),
+    ) {
+        Text(text = text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun SecondaryPillButton(text: String, onClick: () -> Unit, textColor: Color = CodexColors.TextPrimary) {
+    Button(
+        onClick = onClick,
+        shape = RoundedCornerShape(999.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = Color(0xFF3A3A3A),
+            contentColor = textColor,
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(46.dp),
+    ) {
+        Text(text = text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
+private fun CancelButton(text: String, onClick: () -> Unit) {
+    TextButton(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(text = text, color = CodexColors.TextSecondary, fontSize = 14.sp)
+    }
+}
+
 private fun ThreadView.findItem(itemId: String): ChatItem? =
     turns.asSequence().flatMap { it.items.asSequence() }.firstOrNull { it.id == itemId }
 
@@ -355,8 +397,10 @@ private fun ThreadView.findItem(itemId: String): ChatItem? =
 private fun Title(text: String) {
     Text(
         text = text,
-        style = MaterialTheme.typography.titleLarge,
+        fontSize = 20.sp,
+        lineHeight = 26.sp,
         fontWeight = FontWeight.SemiBold,
+        color = CodexColors.TextPrimary,
     )
 }
 
@@ -365,6 +409,7 @@ private fun ReasonText(reason: String) {
     Text(
         text = stringResource(R.string.approval_reason, reason),
         style = MaterialTheme.typography.bodyMedium,
+        color = CodexColors.TextPrimary,
     )
 }
 
@@ -373,6 +418,6 @@ private fun InfoText(text: String) {
     Text(
         text = text,
         style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = CodexColors.TextSecondary,
     )
 }
