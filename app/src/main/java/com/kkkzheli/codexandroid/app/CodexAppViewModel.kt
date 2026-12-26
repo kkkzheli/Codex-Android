@@ -307,7 +307,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             val loggedIn = account != null
             _state.update { it.copy(accountLabel = describeAccount(account), loggedIn = loggedIn) }
             if (loggedIn && navigator.current == Screen.Onboarding) {
-                navigator.reset(Screen.Threads)
+                navigator.reset(Screen.Session(null))
                 syncNavigation()
                 refreshThreads()
             }
@@ -489,7 +489,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             runCatching { engine.archiveThread(threadId) }
                 .onSuccess {
-                    if (currentSessionThreadId() == threadId) navigateToThreads() else refreshThreads()
+                    if (currentSessionThreadId() == threadId) navigateToHome() else refreshThreads()
                 }
                 .onFailure { failure ->
                     _state.update { it.copy(threadsError = "归档失败：${failure.message ?: failure}") }
@@ -502,8 +502,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             runCatching { engine.deleteThread(threadId) }
                 .onSuccess {
                     if (currentSessionThreadId() == threadId) {
-                        _state.update { it.copy(threadView = null) }
-                        navigateToThreads()
+                        navigateToHome()
                     } else {
                         refreshThreads()
                     }
@@ -524,20 +523,37 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         archiveThread(threadId)
     }
 
+    fun deleteCurrentThread() {
+        val threadId = _state.value.threadView?.threadId ?: currentSessionThreadId() ?: return
+        deleteThread(threadId)
+    }
+
     // ---- navigation -----------------------------------------------------------------------
 
     fun newThread() {
+        if (navigator.current == Screen.Session(null)) {
+            _state.update {
+                it.copy(
+                    threadView = null,
+                    threadError = null,
+                    threadLoading = false,
+                    pendingApprovals = emptyList(),
+                )
+            }
+            return
+        }
         openThread(null)
     }
 
     fun openThread(threadId: String?) {
+        if (threadId == null) {
+            newThread()
+            return
+        }
+        if (navigator.current == Screen.Session(threadId)) return
         navigator.push(Screen.Session(threadId))
         syncNavigation()
-        if (threadId == null) {
-            _state.update { it.copy(threadView = null, threadError = null, threadLoading = false) }
-        } else {
-            loadThread(threadId)
-        }
+        loadThread(threadId)
     }
 
     fun reloadCurrentThread() {
@@ -589,15 +605,32 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         val popped = navigator.pop()
         if (!popped) return false
         syncNavigation()
-        when (navigator.current) {
-            Screen.Threads -> refreshThreads()
+        when (val current = navigator.current) {
+            is Screen.Session -> {
+                val targetId = current.threadId
+                if (targetId == null) {
+                    _state.update { it.copy(threadView = null, threadError = null, threadLoading = false) }
+                } else if (_state.value.threadView?.threadId != targetId) {
+                    loadThread(targetId)
+                }
+            }
+
             else -> Unit
         }
         return true
     }
 
-    private fun navigateToThreads() {
-        navigator.reset(Screen.Threads)
+    private fun navigateToHome() {
+        navigator.reset(Screen.Session(null))
+        _state.update {
+            it.copy(
+                threadView = null,
+                threadLoading = false,
+                threadError = null,
+                pendingApprovals = emptyList(),
+                sending = false,
+            )
+        }
         syncNavigation()
         refreshThreads()
     }

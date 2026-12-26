@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -80,6 +81,8 @@ import kotlinx.serialization.json.JsonObject
 @Composable
 fun SessionScreen(
     state: AppUiState,
+    compact: Boolean = false,
+    onOpenDrawer: () -> Unit = {},
     onBack: () -> Unit,
     onInputChange: (String) -> Unit,
     onSend: () -> Unit,
@@ -93,6 +96,7 @@ fun SessionScreen(
     onSelectRunMode: (RunMode) -> Unit,
     onRename: (String) -> Unit,
     onArchive: () -> Unit,
+    onDelete: () -> Unit = {},
     onApprove: (JsonElement, JsonObject) -> Unit,
     onReject: (JsonElement, String) -> Unit,
     modifier: Modifier = Modifier,
@@ -134,11 +138,13 @@ fun SessionScreen(
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.session_back),
-                        )
+                    if (compact) {
+                        IconButton(onClick = onOpenDrawer) {
+                            Icon(
+                                imageVector = Icons.Default.Menu,
+                                contentDescription = stringResource(R.string.session_back),
+                            )
+                        }
                     }
                 },
                 actions = {
