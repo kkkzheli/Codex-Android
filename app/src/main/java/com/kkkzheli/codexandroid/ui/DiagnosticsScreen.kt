@@ -25,11 +25,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
-import com.kkkzheli.codexandroid.diag.DiagnosticsUiState
+import androidx.compose.ui.res.stringResource
+import com.kkkzheli.codexandroid.R
+import com.kkkzheli.codexandroid.app.AppUiState
 
 @Composable
 fun DiagnosticsScreen(
-    state: DiagnosticsUiState,
+    state: AppUiState,
     onRetry: () -> Unit,
     onClear: () -> Unit,
     onStartEngine: () -> Unit,
@@ -48,11 +50,11 @@ fun DiagnosticsScreen(
             item {
                 Column {
                     Text(
-                        text = "Codex Android",
+                        text = stringResource(R.string.diagnostics_title),
                         style = MaterialTheme.typography.headlineMedium,
                     )
                     Text(
-                        text = "Phase 0 · 环境验证（非官方应用）",
+                        text = stringResource(R.string.diagnostics_subtitle),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -61,20 +63,20 @@ fun DiagnosticsScreen(
 
             item {
                 SectionCard(title = if (state.smokePassed) "PRoot 自检完成" else "运行环境", busy = state.busy) {
-                    if (state.steps.isEmpty()) {
+                    if (state.bootSteps.isEmpty()) {
                         Text(
                             text = "尚未开始",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    state.steps.forEach { step ->
+                    state.bootSteps.forEach { step ->
                         Text(
                             text = "• $step",
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     }
-                    state.error?.let { error ->
+                    state.bootError?.let { error ->
                         Text(
                             text = error,
                             color = MaterialTheme.colorScheme.error,
@@ -141,7 +143,7 @@ fun DiagnosticsScreen(
             item {
                 SectionCard(title = "OpenAI 账号", busy = state.loginPending) {
                     Text(
-                        text = "账号：${state.account}",
+                        text = "账号：${state.accountLabel}",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     state.loginHint?.let { hint ->

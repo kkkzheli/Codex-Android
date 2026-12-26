@@ -39,6 +39,7 @@ data class AppUiState(
     val threadsError: String? = null,
     val search: String = "",
     val screen: Screen = Screen.Onboarding,
+    val canGoBack: Boolean = false,
     val pendingApprovals: List<PendingApproval> = emptyList(),
     val threadView: ThreadView? = null,
     val threadLoading: Boolean = false,

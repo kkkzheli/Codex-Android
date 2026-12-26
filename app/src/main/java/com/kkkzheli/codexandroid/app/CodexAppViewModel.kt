@@ -550,7 +550,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
     private fun currentSessionThreadId(): String? = (_state.value.screen as? Screen.Session)?.threadId
 
     private fun syncNavigation() {
-        _state.update { it.copy(screen = navigator.current) }
+        _state.update { it.copy(screen = navigator.current, canGoBack = navigator.stack.size > 1) }
     }
 
     // ---- diagnostics smoke test -----------------------------------------------------------
