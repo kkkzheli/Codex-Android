@@ -112,7 +112,7 @@
     <string name="run_mode_full_desc">不再请求审批，Codex 可直接执行任何命令和文件修改</string>
     <string name="session_notice_auto">自动审批已开启：审批请求会被自动允许</string>
     <string name="session_notice_full">完全访问：Codex 可直接执行命令和修改文件，不再请求审批</string>
-    <string name="session_reasoning_empty">模型未返回推理内容</string>
+    <string name="session_reasoning_empty">模型未返回可读思考内容（官方接口可能仅提供加密推理）</string>
     <string name="approval_command_title">需要批准命令</string>
     <string name="approval_command_desc">Android 版没有系统沙箱，请确认命令安全后再允许。</string>
     <string name="approval_file_title">需要批准文件修改</string>

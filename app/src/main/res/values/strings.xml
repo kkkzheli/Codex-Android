@@ -112,7 +112,7 @@
     <string name="run_mode_full_desc">No approval requests; Codex can run any command and edit files directly</string>
     <string name="session_notice_auto">Auto-approve is on: approval requests are allowed automatically</string>
     <string name="session_notice_full">Full access: Codex can run commands and edit files directly without asking</string>
-    <string name="session_reasoning_empty">The model returned no reasoning content</string>
+    <string name="session_reasoning_empty">No readable reasoning was returned (the API may provide encrypted reasoning only)</string>
     <string name="approval_command_title">Command approval required</string>
     <string name="approval_command_desc">Android has no system sandbox. Make sure the command is safe before allowing it.</string>
     <string name="approval_file_title">File change approval required</string>

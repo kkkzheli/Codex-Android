@@ -112,7 +112,7 @@
     <string name="run_mode_full_desc">不再請求審批，Codex 可直接執行任何命令和檔案修改</string>
     <string name="session_notice_auto">自動審批已開啟：審批請求會被自動允許</string>
     <string name="session_notice_full">完全存取：Codex 可直接執行命令和修改檔案，不再請求審批</string>
-    <string name="session_reasoning_empty">模型未返回推理內容</string>
+    <string name="session_reasoning_empty">模型未返回可讀思考內容（官方介面可能僅提供加密推理）</string>
     <string name="approval_command_title">需要批准命令</string>
     <string name="approval_command_desc">Android 版沒有系統沙箱，請確認命令安全後再允許。</string>
     <string name="approval_file_title">需要批准檔案修改</string>

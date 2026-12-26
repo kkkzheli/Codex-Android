@@ -43,6 +43,19 @@ class LogsTest {
     }
 
     @Test
+    fun ansi_escape_sequences_are_stripped_from_logs() {
+        val dir = Files.createTempDirectory("kkkzheli-applog-ansi-test").toFile()
+        try {
+            AppLog.install(dir)
+            AppLog.log("ERROR", "engine", "\u001B[2m2026-12-26\u001B[0m \u001B[31mERROR\u001B[0m boom")
+            val records = AppLog.read(AppLog.dates().single())
+            assertEquals("2026-12-26 ERROR boom", records.single().message)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun day_range_covers_24_hour_window() {
         val range = LogRepository.dayRange("2026-12-26")
         assertTrue(range != null)

@@ -868,7 +868,14 @@ private fun SessionChatList(
     val lastTurnId = view.turns.lastOrNull()?.id
     val hasInProgressStatus = entries.any { it is ChatEntry.TurnStatus && it.status == "inProgress" }
     val showIndicator = view.activeTurnId != null && !hasInProgressStatus
-    val tailCount = if (showIndicator) 1 else 0
+    val activeItems = view.turns.firstOrNull { it.id == view.activeTurnId }?.items.orEmpty()
+    val hidePlaceholderAfterOutput = activeItems.any {
+        it !is ChatItem.UserMessage && it !is ChatItem.Reasoning && it !is ChatItem.Hidden
+    }
+    val showThinkingPlaceholder = view.activeTurnId != null &&
+        activeItems.none { it is ChatItem.Reasoning } &&
+        !hidePlaceholderAfterOutput
+    val tailCount = (if (showIndicator) 1 else 0) + (if (showThinkingPlaceholder) 1 else 0)
 
     // Opening a thread lands on the latest message; sending starts at the bottom.
     LaunchedEffect(view.threadId, scrollTick) {
@@ -928,6 +935,15 @@ private fun SessionChatList(
 
                     is ChatEntry.Warning -> WarningBanner(entry.message)
                     is ChatEntry.Error -> ErrorBanner(entry.message)
+                }
+            }
+            if (showThinkingPlaceholder) {
+                item(key = "active-thinking") {
+                    ReasoningCard(
+                        summary = emptyList(),
+                        content = emptyList(),
+                        streaming = true,
+                    )
                 }
             }
             if (showIndicator) {

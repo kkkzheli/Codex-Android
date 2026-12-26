@@ -32,6 +32,10 @@ fun levelRank(level: String): Int = when (normalizeLevel(level)) {
     else -> 2
 }
 
+private val ansiEscape = Regex("\u001B\\[[0-9;?]*[ -/]*[@-~]")
+
+fun stripAnsi(text: String): String = text.replace(ansiEscape, "")
+
 /** Persistent per-day application log files under filesDir/applogs. */
 object AppLog {
     private val lock = Any()
@@ -52,7 +56,7 @@ object AppLog {
         val normalized = normalizeLevel(level)
         val date = dayFormat.get()!!.format(Date(now))
         val cleanTag = tag.replace(Regex("[\\t\\r\\n]+"), " ").take(64)
-        val cleanMessage = message.replace(Regex("[\\r\\n]+"), " ").take(8000)
+        val cleanMessage = stripAnsi(message).replace(Regex("[\\r\\n]+"), " ").take(8000)
         val line = "$now\t$normalized\t$cleanTag\t$cleanMessage\n"
         synchronized(lock) {
             runCatching {
@@ -87,7 +91,7 @@ object AppLog {
                     level = normalizeLevel(parts[1]),
                     source = "App",
                     tag = parts[2],
-                    message = parts[3],
+                    message = stripAnsi(parts[3]),
                 )
             }
         }.getOrDefault(emptyList())

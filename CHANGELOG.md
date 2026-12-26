@@ -22,10 +22,11 @@
 ### Added — 官方 Fast / Ultrafast 提速档位
 
 - 依据 OpenAI 官方配置文档（`service_tier`、`features.fast_mode`、`features.ultrafast_mode`）与 Codex app-server 0.180.0 协议（`model/list` 的 `serviceTiers` / `defaultServiceTier`，`thread/start`、`thread/resume` 的 `serviceTier`，`turn/start` 的 `serviceTierForTurn`）实现提速：
-  - 模型菜单新增「速度」区块：标准 + 当前模型/账号由官方 `model/list` 下发的全部档位（例如真机实测全部模型均提供 `priority` / Fast：1.5x–2x 速度、消耗更多额度；不同模型/账号档位不同）。
+  - 模型菜单新增「速度」区块：标准 + 当前模型/账号由官方 `model/list` 下发的全部档位（如 `priority` / Fast：消耗更多额度换更快的生成速度；不同模型与账号目录不同）。
   - 选中后新线程、恢复线程与每一轮对话都会携带对应 `serviceTier`，切回标准时显式发送 `serviceTierForTurn: "default"`；选择会被持久化，模型切换时自动校验可用档位。
   - 新增 `/fast` 斜杠命令切换加速档位；不可用时给出明确提示，并提示可降低推理强度来提速。
   - 输入框模型标签显示当前档位（如 `… Fast`），切换时给出「速度更快，会消耗更多额度」提示。Fast 档位是否可用完全取决于官方模型目录与账号权限，应用不会伪造或强制下发未声明的档位。
+  - 真机自动测试时该账号目录仅返回 2 个可见模型（GPT-6-Luna、GPT-5.6-Luna）且 `serviceTiers` 为空，界面据此正确显示「当前模型/账号未提供提速档位」；付费/开放档位的账号目录下发档位后会自动出现可选项。
 
 ### Added — 自定义模型厂商路由（DeepSeek 及更多）
 
@@ -38,7 +39,8 @@
 ### Added — 思考链展示（桌面端 Codex 风格）
 
 - 会话中的 `reasoning` 推理项改为**默认展开**的思考卡片，实时展示完整思考链：流式阶段显示脉动的简约星芒 SVG 矢量图标与「思考中…」shimmer 动效，过程文本随 `item/reasoning/summaryTextDelta` 与 `item/reasoning/textDelta` 增量刷新；完成后显示「思考过程」与思考摘要，若同时存在详细推理内容则以「详细内容」分隔展示，全部可选中复制。
-- 思考卡片左侧增加细竖线引导，沿用桌面端 Codex 的低对比次要文字样式；点击标题行可折叠 / 展开；流式开始尚无内容时提示「正在生成思考过程…」，模型未返回时给出明确说明。
+- 回合进行期间若模型尚未返回 `reasoning` 项，聊天流中固定显示同款星芒图标的「思考中… / 正在生成思考过程…」流式占位卡片（模型直接输出回答或开始工具调用后自动让位），确保思考阶段始终可见。
+- 思考卡片左侧增加细竖线引导，沿用桌面端 Codex 的低对比次要文字样式；点击标题行可折叠 / 展开；流式开始尚无内容时提示「正在生成思考过程…」，模型未返回时明确提示「模型未返回可读思考内容（官方接口可能仅提供加密推理）」。真机探测确认当前模型目录 `default_reasoning_summary = none`，官方接口对 Codex 模型只返回 `encrypted_content`（即使配置 `model_reasoning_summary = detailed` 与 `summary: detailed` 也不下发可读摘要），应用不伪造思考内容。
 - 去重：摘要与详细内容相同时只显示一次；`item/completed` 若未携带文本则保留已流式累计的思考链，避免收尾时内容被清空。
 - ChatGPT 模式的思考行同步使用同款星芒图标并默认展开。
 - 新增 `ReasoningDisplayTest` 与 reducer 回归测试，覆盖空白裁剪、摘要/详情去重与完成事件保留流式内容。
@@ -47,7 +49,7 @@
 
 - 设置 → 运行日志：可查看 Codex app-server 持久化日志（`/root/.codex/logs_*.sqlite`）与应用层按日写入的 `files/applogs/app-YYYY-MM-DD.log`，按本地日期分组切换（默认今天），支持「全部 / 仅警告与错误」筛选与刷新。
 - 级别着色：ERROR 红色、WARN 橙色（均带浅色背景与左侧色条高亮，正文加亮），INFO 蓝色、DEBUG / TRACE 灰色；每条显示时间、级别徽标、来源、目标模块与可展开全文的等宽消息。
-- 应用日志持久化：引擎启动/停止/失败、运行环境检查、模型来源、速度档位等关键事件按日期落盘；引擎日志自动按错误/警告/信息分级写入。
+- 应用日志持久化：引擎启动/停止/失败、运行环境检查、模型来源、速度档位等关键事件按日期落盘；引擎日志自动按错误/警告/信息分级写入。读取/写入时清除引擎 stderr 的 ANSI 颜色转义序列（`ESC[2m`、`ESC[31m` 等），避免日志界面出现乱码控制符。
 
 ### Added — 设置页简介优化
 
@@ -55,8 +57,8 @@
 
 ### Testing
 
-- 单元测试增至 233 个，全部通过（新增 JSON-RPC 超长行丢弃、`plugin/installed`、`serviceTiers` 解析、速度档位/厂商参数透传、厂商配置合并与校验、日志分级/按日读写、思考链去重与流式保留等测试）。
-- 真机探测：`plugin/installed` 返回 64 字节；`model/list` 返回 12 个模型且均带 `priority`（Fast）档位；`thread/start` 接受临时自定义 provider 配置（探测后已还原配置并删除测试线程）。
+- 单元测试增至 234 个，全部通过（新增 JSON-RPC 超长行丢弃、`plugin/installed`、`serviceTiers` 解析、速度档位/厂商参数透传、厂商配置合并与校验、日志分级/按日读写/ANSI 清理、思考链去重与流式保留等测试）。
+- 真机自动测试（华为 测试机，Android 10，升级安装 v0.2.2 debug，保留登录态与工作区）：冷启动连续截屏与 logcat 监控 93 秒，进程存活、无 `FATAL EXCEPTION` / `OutOfMemoryError`；从 1 秒到 93 秒各帧均无登录按钮闪现；设置页、模型路由页（DeepSeek 示例正确填入名称/ID/Base URL/模型 ID）、运行日志页（今日 3007 条、警告 17、错误 19，仅警告与错误筛选正常，WARN 橙色/ERROR 红色高亮，ANSI 控制符已清除）、历史思考卡片（3 条默认展开）与流式「思考中」占位卡片均正常。真机探测确认当前账号 `model/list` 返回 2 个可见模型且 `serviceTiers` 为空、`default_reasoning_summary = none`，探测用临时配置与脚本已还原并清理。
 
 ## 0.2.1 — 2026-12-26
 
