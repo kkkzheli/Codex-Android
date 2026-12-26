@@ -58,6 +58,34 @@ android {
     }
 }
 
+val runtimeAssetPaths = listOf(
+    "src/main/assets/runtime/debian-rootfs.tgz",
+    "src/main/assets/runtime/codex-0.180.0-linux-arm64.tgz",
+    "src/main/assets/runtime/runtime.json",
+    "src/main/jniLibs/arm64-v8a/libproot.so",
+    "src/main/jniLibs/arm64-v8a/libproot_loader.so",
+    "src/main/jniLibs/arm64-v8a/libtalloc_impl.so",
+    "src/main/jniLibs/arm64-v8a/libandroid_shmem.so",
+)
+
+tasks.register("checkRuntimeAssets") {
+    doLast {
+        val missing = runtimeAssetPaths.filter {
+            val file = file(it)
+            !file.isFile || file.length() == 0L
+        }
+        if (missing.isNotEmpty()) {
+            throw GradleException(
+                "Missing runtime assets: $missing. Run: python scripts/fetch_runtime.py",
+            )
+        }
+    }
+}
+
+tasks.named("preBuild") {
+    dependsOn("checkRuntimeAssets")
+}
+
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2024.09.02")
     implementation(composeBom)
