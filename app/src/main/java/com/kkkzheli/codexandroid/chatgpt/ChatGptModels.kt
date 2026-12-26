@@ -1,0 +1,215 @@
+package com.kkkzheli.codexandroid.chatgpt
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+
+data class ChatGptConversation(
+    val id: String,
+    val title: String,
+    val updateTime: String,
+    val isStarred: Boolean = false,
+    val pinnedTime: String? = null,
+)
+
+data class ChatGptMessage(
+    val role: String,
+    val text: String,
+)
+
+data class ChatGptConversationDetail(
+    val id: String,
+    val title: String,
+    val messages: List<ChatGptMessage>,
+)
+
+data class ChatGptModelOption(
+    val slug: String,
+    val label: String,
+)
+
+sealed interface ChatGptStreamEvent {
+    data class MessageDelta(
+        val text: String,
+        val messageId: String?,
+        val conversationId: String?,
+        val done: Boolean,
+    ) : ChatGptStreamEvent
+
+    data class Error(val message: String) : ChatGptStreamEvent
+    data object Done : ChatGptStreamEvent
+    data object Ignore : ChatGptStreamEvent
+}
+
+fun chatGptModelLabel(slug: String): String {
+    val s = slug.trim()
+    if (s.equals("auto", ignoreCase = true)) return "Auto"
+    var t = s
+    if (t.startsWith("GPT-", ignoreCase = true)) t = t.substring(4)
+    return t.substringBefore('-').ifBlank { s }
+}
+
+object ChatGptParsing {
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    private val fallbackModels = listOf(
+        ChatGptModelOption("auto", "Auto"),
+        ChatGptModelOption("gpt-6", "6"),
+    )
+
+    private fun JsonObject.str(key: String): String? =
+        (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+    private fun JsonObject.bool(key: String): Boolean =
+        (this[key] as? JsonPrimitive)?.content?.equals("true", ignoreCase = true) == true
+
+    private fun JsonObject.arr(key: String): JsonArray? = this[key] as? JsonArray
+
+    private fun JsonObject.obj(key: String): JsonObject? = this[key] as? JsonObject
+
+    private fun joinStringParts(parts: JsonArray?): String =
+        parts.orEmpty().mapNotNull { part ->
+            (part as? JsonPrimitive)?.takeIf { it.isString }?.content
+        }.joinToString("")
+
+    fun parseConversations(raw: String): List<ChatGptConversation> = runCatching {
+        val root = json.parseToJsonElement(raw).jsonObject
+        root.arr("items").orEmpty().mapNotNull { element ->
+            val item = element as? JsonObject ?: return@mapNotNull null
+            val id = item.str("id") ?: return@mapNotNull null
+            if (item.bool("is_archived")) return@mapNotNull null
+            ChatGptConversation(
+                id = id,
+                title = item.str("title").orEmpty(),
+                updateTime = item.str("update_time").orEmpty(),
+                isStarred = item.bool("is_starred"),
+                pinnedTime = item.str("pinned_time"),
+            )
+        }
+    }.getOrDefault(emptyList())
+
+    fun parseConversationDetail(raw: String): ChatGptConversationDetail {
+        val empty = ChatGptConversationDetail("", "", emptyList())
+        return runCatching {
+            val root = json.parseToJsonElement(raw).jsonObject
+            val mapping = root.obj("mapping") ?: return empty
+            val chain = ArrayList<JsonObject>()
+            val seen = HashSet<String>()
+            var nodeId = root.str("current_node")
+            while (nodeId != null && seen.add(nodeId)) {
+                val node = mapping.obj(nodeId) ?: break
+                chain.add(node)
+                nodeId = node.str("parent")
+            }
+            chain.reverse()
+            val messages = ArrayList<ChatGptMessage>()
+            for (node in chain) {
+                val message = node.obj("message") ?: continue
+                val role = message.obj("author")?.str("role") ?: continue
+                if (role != "user" && role != "assistant") continue
+                val recipient = message.str("recipient")
+                if (recipient != null && recipient != "all") continue
+                val content = message.obj("content") ?: continue
+                val text = when (content.str("content_type").orEmpty()) {
+                    "text", "multimodal_text" -> joinStringParts(content.arr("parts"))
+                    "code", "execution_output" -> {
+                        val body = content.str("text") ?: joinStringParts(content.arr("parts"))
+                        if (body.isBlank()) "" else "```\n$body\n```"
+                    }
+
+                    else -> ""
+                }
+                if (text.isNotBlank()) messages.add(ChatGptMessage(role, text))
+            }
+            ChatGptConversationDetail(
+                id = root.str("conversation_id").orEmpty(),
+                title = root.str("title").orEmpty(),
+                messages = messages,
+            )
+        }.getOrDefault(empty)
+    }
+
+    fun parseModels(raw: String): List<ChatGptModelOption> = runCatching {
+        val root = json.parseToJsonElement(raw).jsonObject
+        val categories = root.arr("categories").orEmpty().mapNotNull { it as? JsonObject }
+        val result = ArrayList<ChatGptModelOption>()
+        result.add(ChatGptModelOption("auto", "Auto"))
+        val nonAuto = categories.filter { it.str("category") != "auto" }
+        val preferred = nonAuto.firstOrNull {
+            it.str("human_category_short_name").orEmpty().contains("Instant", ignoreCase = true)
+        } ?: nonAuto.firstOrNull()
+        val slug = preferred?.str("default_model")
+        if (!slug.isNullOrBlank() && slug != "auto") {
+            result.add(ChatGptModelOption(slug, chatGptModelLabel(slug)))
+        }
+        if (result.size < 2) result.add(ChatGptModelOption("gpt-6", "6"))
+        result
+    }.getOrDefault(fallbackModels)
+
+    fun parseSsePayload(payload: String): ChatGptStreamEvent {
+        val p = payload.trim()
+        if (p == "[DONE]") return ChatGptStreamEvent.Done
+        val root = runCatching { json.parseToJsonElement(p).jsonObject }.getOrNull()
+            ?: return ChatGptStreamEvent.Ignore
+        val message = root.obj("message")
+        if (message == null) {
+            root.str("detail")?.let { return ChatGptStreamEvent.Error(it) }
+            root.obj("error")?.let { err ->
+                return ChatGptStreamEvent.Error(err.str("message") ?: "ChatGPT 请求失败")
+            }
+            (root["error"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.let {
+                return ChatGptStreamEvent.Error(it)
+            }
+            return ChatGptStreamEvent.Ignore
+        }
+        val role = message.obj("author")?.str("role") ?: return ChatGptStreamEvent.Ignore
+        if (role != "assistant") return ChatGptStreamEvent.Ignore
+        val recipient = message.str("recipient")
+        if (recipient != null && recipient != "all") return ChatGptStreamEvent.Ignore
+        val content = message.obj("content") ?: return ChatGptStreamEvent.Ignore
+        val contentType = content.str("content_type").orEmpty()
+        if (contentType != "text" && contentType != "multimodal_text") return ChatGptStreamEvent.Ignore
+        val text = joinStringParts(content.arr("parts"))
+        val done = message.str("status") == "finished_successfully"
+        if (text.isEmpty() && !done) return ChatGptStreamEvent.Ignore
+        return ChatGptStreamEvent.MessageDelta(
+            text = text,
+            messageId = message.str("id"),
+            conversationId = root.str("conversation_id"),
+            done = done,
+        )
+    }
+
+    /** Parses server-sent-event lines (`data:` fields, blank-line separated, `:` comments). */
+    fun parseSseLines(lines: Sequence<String>): List<ChatGptStreamEvent> {
+        val events = ArrayList<ChatGptStreamEvent>()
+        val data = StringBuilder()
+        var hasData = false
+        fun flush() {
+            if (!hasData) return
+            val event = parseSsePayload(data.toString().trim())
+            if (event != ChatGptStreamEvent.Ignore) events.add(event)
+            data.setLength(0)
+            hasData = false
+        }
+        for (line in lines) {
+            when {
+                line.isEmpty() -> flush()
+                line.startsWith(":") -> Unit
+                line.startsWith("data:") -> {
+                    if (hasData) data.append('\n')
+                    data.append(line.removePrefix("data:").removePrefix(" "))
+                    hasData = true
+                }
+
+                else -> Unit
+            }
+        }
+        flush()
+        return events
+    }
+}
