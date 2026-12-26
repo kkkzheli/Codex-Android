@@ -660,6 +660,13 @@ private fun SessionChatList(view: ThreadView, scrollTick: Int, modifier: Modifie
     }
 
     Box(modifier = modifier) {
+        CodexScrollbarBox(
+            listState = listState,
+            modifier = Modifier.fillMaxSize(),
+            color = Color(0x4DFFFFFF),
+            thumbWidth = 7.dp,
+            minThumb = 36.dp,
+        ) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
@@ -682,6 +689,7 @@ private fun SessionChatList(view: ThreadView, scrollTick: Int, modifier: Modifie
             if (showIndicator) {
                 item(key = "active-indicator") { WorkingIndicator() }
             }
+        }
         }
         if (!atBottom && entries.isNotEmpty()) {
             Box(

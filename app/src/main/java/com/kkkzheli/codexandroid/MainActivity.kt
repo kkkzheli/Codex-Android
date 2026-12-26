@@ -3,6 +3,9 @@ package com.kkkzheli.codexandroid
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalOverscrollConfiguration
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -11,13 +14,18 @@ import com.kkkzheli.codexandroid.ui.AppRoot
 import com.kkkzheli.codexandroid.ui.theme.CodexTheme
 
 class MainActivity : ComponentActivity() {
+    @OptIn(ExperimentalFoundationApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
             val viewModel: CodexAppViewModel = viewModel()
             val state by viewModel.state.collectAsStateWithLifecycle()
-            CodexTheme {
-                AppRoot(state = state, viewModel = viewModel)
+            // Desktop Codex has no Android overscroll glow/stretch; CodexScrollbarBox draws the thumb.
+            @Suppress("DEPRECATION")
+            CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
+                CodexTheme {
+                    AppRoot(state = state, viewModel = viewModel)
+                }
             }
         }
     }

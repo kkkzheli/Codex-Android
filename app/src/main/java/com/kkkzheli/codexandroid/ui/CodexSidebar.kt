@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -125,10 +126,20 @@ fun CodexSidebar(
                 onValueChange = onSearchChange,
             )
         }
-        LazyColumn(
+        val listState = rememberLazyListState()
+        CodexScrollbarBox(
+            listState = listState,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
+            color = Color(0x26FFFFFF),
+            thumbWidth = 7.dp,
+            minThumb = 36.dp,
+        ) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize(),
             contentPadding = PaddingValues(bottom = 8.dp),
         ) {
             if (state.search.isNotBlank()) {
@@ -295,6 +306,7 @@ fun CodexSidebar(
                     }
                 }
             }
+        }
         }
 
         Box(modifier = Modifier.fillMaxWidth()) {
