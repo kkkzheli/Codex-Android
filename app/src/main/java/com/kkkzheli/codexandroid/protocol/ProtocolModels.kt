@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
 
 data class BrowserLogin(
     val loginId: String,
@@ -25,6 +26,23 @@ data class ModelInfo(
     val isDefault: Boolean,
     val hidden: Boolean,
     val defaultReasoningEffort: String,
+    val supportedReasoningEfforts: List<String> = emptyList(),
+)
+
+data class ThreadSummary(
+    val id: String,
+    val name: String?,
+    val preview: String,
+    val cwd: String,
+    val model: String?,
+    val updatedAt: Long,
+    val createdAt: Long,
+    val statusType: String,
+)
+
+data class ThreadPage(
+    val threads: List<ThreadSummary>,
+    val nextCursor: String?,
 )
 
 internal fun JsonObject.string(key: String): String? {
@@ -43,4 +61,10 @@ internal fun JsonObject.int(key: String): Int? {
     val value = this[key] as? JsonPrimitive ?: return null
     if (value is JsonNull) return null
     return value.intOrNull
+}
+
+internal fun JsonObject.long(key: String): Long? {
+    val value = this[key] as? JsonPrimitive ?: return null
+    if (value is JsonNull) return null
+    return value.longOrNull
 }

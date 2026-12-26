@@ -61,26 +61,120 @@ class AppServerClient(private val rpc: JsonRpcClient) {
     }
 
     suspend fun listModels(): List<ModelInfo> {
-        val result = rpc.request("model/list")
-        val data = result["data"] as? JsonArray ?: return emptyList()
-        return data.mapNotNull { element ->
-            val obj = element as? JsonObject ?: return@mapNotNull null
-            if (obj.bool("hidden") == true) return@mapNotNull null
-            val slug = obj.string("model") ?: obj.string("id") ?: return@mapNotNull null
-            ModelInfo(
-                id = obj.string("id") ?: slug,
-                model = slug,
-                displayName = obj.string("displayName") ?: slug,
-                isDefault = obj.bool("isDefault") ?: false,
-                hidden = false,
-                defaultReasoningEffort = obj.string("defaultReasoningEffort") ?: "",
-            )
+        val models = mutableListOf<ModelInfo>()
+        var cursor: String? = null
+        var pages = 0
+        while (pages < MAX_MODEL_PAGES) {
+            pages++
+            val params = if (cursor == null) {
+                buildJsonObject { }
+            } else {
+                buildJsonObject { put("cursor", cursor) }
+            }
+            val result = rpc.request("model/list", params)
+            val data = result["data"] as? JsonArray ?: break
+            for (element in data) {
+                val obj = element as? JsonObject ?: continue
+                if (obj.bool("hidden") == true) continue
+                val slug = obj.string("model") ?: obj.string("id") ?: continue
+                val efforts = (obj["supportedReasoningEfforts"] as? JsonArray)
+                    ?.mapNotNull { (it as? JsonObject)?.string("reasoningEffort") }
+                    ?: emptyList()
+                models += ModelInfo(
+                    id = obj.string("id") ?: slug,
+                    model = slug,
+                    displayName = obj.string("displayName") ?: slug,
+                    isDefault = obj.bool("isDefault") ?: false,
+                    hidden = false,
+                    defaultReasoningEffort = obj.string("defaultReasoningEffort") ?: "",
+                    supportedReasoningEfforts = efforts,
+                )
+            }
+            val next = result.string("nextCursor") ?: break
+            if (next == cursor) break
+            cursor = next
         }
+        return models
     }
 
-    suspend fun startThread(model: String?, cwd: String): String {
+    suspend fun listThreads(
+        limit: Int = 30,
+        cursor: String? = null,
+        archived: Boolean = false,
+        searchTerm: String? = null,
+    ): ThreadPage {
+        val params = buildJsonObject {
+            put("limit", limit)
+            put("archived", archived)
+            if (cursor != null) put("cursor", cursor)
+            if (searchTerm != null) put("searchTerm", searchTerm)
+        }
+        val result = rpc.request("thread/list", params)
+        val threads = (result["data"] as? JsonArray).orEmpty().mapNotNull { element ->
+            val obj = element as? JsonObject ?: return@mapNotNull null
+            val id = obj.string("id") ?: return@mapNotNull null
+            ThreadSummary(
+                id = id,
+                name = obj.string("name"),
+                preview = obj.string("preview") ?: "",
+                cwd = obj.string("cwd") ?: "",
+                model = obj.string("model"),
+                updatedAt = obj.long("updatedAt") ?: 0L,
+                createdAt = obj.long("createdAt") ?: 0L,
+                statusType = (obj["status"] as? JsonObject)?.string("type") ?: "",
+            )
+        }
+        return ThreadPage(threads, result.string("nextCursor"))
+    }
+
+    suspend fun readThread(threadId: String, includeTurns: Boolean = true): JsonObject {
+        val result = rpc.request(
+            "thread/read",
+            buildJsonObject {
+                put("threadId", threadId)
+                put("includeTurns", includeTurns)
+            },
+        )
+        return result["thread"] as? JsonObject ?: error("thread/read: missing thread")
+    }
+
+    suspend fun resumeThread(threadId: String, model: String?, effort: String?): JsonObject {
+        val params = buildJsonObject {
+            put("threadId", threadId)
+            put("approvalPolicy", "untrusted")
+            put("sandbox", "danger-full-access")
+            if (model != null) put("model", model)
+            if (effort != null) put("effort", effort)
+        }
+        return rpc.request("thread/resume", params)
+    }
+
+    suspend fun renameThread(threadId: String, name: String) {
+        rpc.request(
+            "thread/name/set",
+            buildJsonObject {
+                put("threadId", threadId)
+                put("name", name)
+            },
+        )
+    }
+
+    suspend fun archiveThread(threadId: String) {
+        rpc.request("thread/archive", buildJsonObject { put("threadId", threadId) })
+    }
+
+    suspend fun unarchiveThread(threadId: String) {
+        rpc.request("thread/unarchive", buildJsonObject { put("threadId", threadId) })
+    }
+
+    suspend fun deleteThread(threadId: String) {
+        rpc.request("thread/delete", buildJsonObject { put("threadId", threadId) })
+    }
+
+    suspend fun startThread(model: String?, cwd: String, effort: String? = null): String {
         val params = buildJsonObject {
             if (model != null) put("model", model)
+            if (effort != null) put("effort", effort)
             put("cwd", cwd)
             put("approvalPolicy", "untrusted")
             put("sandbox", "danger-full-access")
@@ -90,23 +184,57 @@ class AppServerClient(private val rpc: JsonRpcClient) {
             ?: error("thread/start: missing thread.id")
     }
 
-    suspend fun startTurn(threadId: String, text: String): String {
+    suspend fun startTurn(
+        threadId: String,
+        text: String,
+        model: String? = null,
+        effort: String? = null,
+    ): String {
         val params = buildJsonObject {
             put("threadId", threadId)
-            put(
-                "input",
-                buildJsonArray {
-                    add(
-                        buildJsonObject {
-                            put("type", "text")
-                            put("text", text)
-                        },
-                    )
-                },
-            )
+            put("input", textInput(text))
+            if (model != null) put("model", model)
+            if (effort != null) put("effort", effort)
         }
         val result = rpc.request("turn/start", params)
         return result["turn"]?.jsonObject?.string("id")
             ?: error("turn/start: missing turn.id")
+    }
+
+    suspend fun steerTurn(threadId: String, expectedTurnId: String, text: String): String {
+        val params = buildJsonObject {
+            put("threadId", threadId)
+            put("expectedTurnId", expectedTurnId)
+            put("input", textInput(text))
+        }
+        val result = rpc.request("turn/steer", params)
+        return result.string("turnId") ?: error("turn/steer: missing turnId")
+    }
+
+    suspend fun interruptTurn(threadId: String, turnId: String) {
+        rpc.request(
+            "turn/interrupt",
+            buildJsonObject {
+                put("threadId", threadId)
+                put("turnId", turnId)
+            },
+        )
+    }
+
+    suspend fun logout() {
+        rpc.request("account/logout", buildJsonObject { })
+    }
+
+    private fun textInput(text: String): JsonArray = buildJsonArray {
+        add(
+            buildJsonObject {
+                put("type", "text")
+                put("text", text)
+            },
+        )
+    }
+
+    private companion object {
+        const val MAX_MODEL_PAGES = 10
     }
 }
