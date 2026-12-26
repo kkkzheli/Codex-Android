@@ -108,6 +108,39 @@
     <string name="settings_diagnostics_entry">诊断与引擎日志</string>
     <string name="settings_diagnostics_entry_desc">查看运行环境、引擎状态与最小对话测试</string>
 
+    <!-- Run mode -->
+    <string name="run_mode_title">运行模式</string>
+    <string name="run_mode_manual">手动审批</string>
+    <string name="run_mode_auto">自动审批</string>
+    <string name="run_mode_full">完全访问</string>
+    <string name="run_mode_manual_desc">每条命令和文件修改都需要你确认（默认）</string>
+    <string name="run_mode_auto_desc">审批请求会被应用自动允许，不再打扰你；命令和修改仍会显示在会话中</string>
+    <string name="run_mode_full_desc">不再请求审批，Codex 可直接执行任何命令和文件修改</string>
+    <string name="session_notice_auto">自动审批已开启：审批请求会被自动允许</string>
+    <string name="session_notice_full">完全访问：Codex 可直接执行命令和修改文件，不再请求审批</string>
+    <string name="session_reasoning_empty">模型未返回推理内容</string>
+
+    <!-- Approvals -->
+    <string name="approval_command_title">需要批准命令</string>
+    <string name="approval_command_desc">Android 版没有系统沙箱，请确认命令安全后再允许。</string>
+    <string name="approval_file_title">需要批准文件修改</string>
+    <string name="approval_file_desc">Codex 想要修改工作区中的文件，请确认后再允许。</string>
+    <string name="approval_permissions_title">需要额外权限</string>
+    <string name="approval_permissions_desc">Codex 请求以下额外权限：</string>
+    <string name="approval_user_input_title">Codex 需要你的输入</string>
+    <string name="approval_reason">原因：%1$s</string>
+    <string name="approval_cwd">工作目录：%1$s</string>
+    <string name="approval_grant_root">授权范围：%1$s</string>
+    <string name="approval_allow_once">允许一次</string>
+    <string name="approval_allow_session">本会话始终允许</string>
+    <string name="approval_allow">允许</string>
+    <string name="approval_decline">拒绝</string>
+    <string name="approval_cancel">取消</string>
+    <string name="approval_submit">提交</string>
+    <string name="approval_other_placeholder">输入你的回答…</string>
+    <string name="approval_command_unknown">引擎未提供命令详情，请谨慎允许。</string>
+    <string name="approval_file_changes">将要进行的修改：</string>
+
     <!-- Diagnostics -->
     <string name="diagnostics_title">诊断</string>
     <string name="diagnostics_subtitle">运行环境、引擎与最小对话测试（非官方应用）</string>

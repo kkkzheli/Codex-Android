@@ -44,8 +44,11 @@ fun AppRoot(state: AppUiState, viewModel: CodexAppViewModel) {
             onRestartEngine = viewModel::restartEngine,
             onSelectModel = viewModel::selectModel,
             onSelectEffort = viewModel::selectEffort,
+            onSelectRunMode = viewModel::selectRunMode,
             onRename = viewModel::renameCurrentThread,
             onArchive = viewModel::archiveCurrentThread,
+            onApprove = viewModel::respondApproval,
+            onReject = viewModel::rejectApproval,
         )
 
         Screen.Settings -> SettingsScreen(

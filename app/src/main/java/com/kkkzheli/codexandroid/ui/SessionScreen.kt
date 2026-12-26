@@ -62,6 +62,7 @@ import com.kkkzheli.codexandroid.R
 import com.kkkzheli.codexandroid.app.AppUiState
 import com.kkkzheli.codexandroid.protocol.ChatItem
 import com.kkkzheli.codexandroid.protocol.PlanStep
+import com.kkkzheli.codexandroid.protocol.RunMode
 import com.kkkzheli.codexandroid.protocol.ThreadView
 import com.kkkzheli.codexandroid.ui.components.CommandCard
 import com.kkkzheli.codexandroid.ui.components.ErrorBanner
@@ -72,6 +73,8 @@ import com.kkkzheli.codexandroid.ui.components.ReasoningCard
 import com.kkkzheli.codexandroid.ui.components.UnknownItem
 import com.kkkzheli.codexandroid.ui.components.UserMessageBubble
 import com.kkkzheli.codexandroid.ui.components.WarningBanner
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 
 private sealed interface ChatEntry {
     val key: String
@@ -145,13 +148,17 @@ fun SessionScreen(
     onRestartEngine: () -> Unit,
     onSelectModel: (String) -> Unit,
     onSelectEffort: (String) -> Unit,
+    onSelectRunMode: (RunMode) -> Unit,
     onRename: (String) -> Unit,
     onArchive: () -> Unit,
+    onApprove: (JsonElement, JsonObject) -> Unit,
+    onReject: (JsonElement, String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var showModelPicker by remember { mutableStateOf(false) }
     var showRename by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
+    var scrollTick by remember { mutableStateOf(0) }
 
     val view = state.threadView
     val sessionThreadId = (state.screen as? Screen.Session)?.threadId
@@ -245,10 +252,17 @@ fun SessionScreen(
                 sending = state.sending,
                 activeTurn = view?.activeTurnId != null,
                 enabled = inputEnabled,
+                runMode = state.runMode,
                 onInputChange = onInputChange,
-                onSend = onSend,
+                onSend = {
+                    scrollTick++
+                    onSend()
+                },
                 onStop = onStop,
-                onSteer = onSteer,
+                onSteer = {
+                    scrollTick++
+                    onSteer()
+                },
             )
         },
     ) { padding ->
@@ -317,10 +331,14 @@ fun SessionScreen(
                     state.threadError?.let { error ->
                         NoticeBar(message = error, onDismiss = onDismissError)
                     }
-                    SessionChatList(view = view, modifier = Modifier.fillMaxSize())
+                    SessionChatList(view = view, scrollTick = scrollTick, modifier = Modifier.fillMaxSize())
                 }
             }
         }
+    }
+
+    state.pendingApprovals.firstOrNull()?.let { pending ->
+        ApprovalSheet(pending = pending, threadView = state.threadView, onApprove = onApprove, onReject = onReject)
     }
 
     if (showModelPicker) {
@@ -329,6 +347,7 @@ fun SessionScreen(
             onDismiss = { showModelPicker = false },
             onSelectModel = onSelectModel,
             onSelectEffort = onSelectEffort,
+            onSelectRunMode = onSelectRunMode,
         )
     }
 
@@ -431,10 +450,17 @@ private fun NoticeBar(message: String, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun SessionChatList(view: ThreadView, modifier: Modifier = Modifier) {
+private fun SessionChatList(view: ThreadView, scrollTick: Int, modifier: Modifier = Modifier) {
     val entries = remember(view.turns, view.activeTurnId, view.warnings, view.lastError) { buildChatEntries(view) }
     val listState = rememberLazyListState()
 
+    // Opening a thread lands on the latest message; sending starts at the bottom.
+    LaunchedEffect(view.threadId, scrollTick) {
+        val target = entries.lastIndex
+        if (target >= 0) listState.scrollToItem(target)
+    }
+
+    // Follow streaming output only while the list is already near the bottom.
     LaunchedEffect(view) {
         if (entries.isEmpty()) return@LaunchedEffect
         val layout = listState.layoutInfo
@@ -556,6 +582,7 @@ private fun ModelPickerSheet(
     onDismiss: () -> Unit,
     onSelectModel: (String) -> Unit,
     onSelectEffort: (String) -> Unit,
+    onSelectRunMode: (RunMode) -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -640,9 +667,53 @@ private fun ModelPickerSheet(
                     }
                 }
             }
+            HorizontalDivider(
+                modifier = Modifier.padding(vertical = 10.dp),
+                color = MaterialTheme.colorScheme.outlineVariant,
+            )
+            Text(
+                text = stringResource(R.string.run_mode_title),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.padding(top = 4.dp),
+            ) {
+                RunMode.entries.forEach { mode ->
+                    FilterChip(
+                        selected = state.runMode == mode,
+                        onClick = { onSelectRunMode(mode) },
+                        label = { Text(runModeLabel(mode)) },
+                    )
+                }
+            }
+            Text(
+                text = runModeDescription(state.runMode),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
+
+@Composable
+private fun runModeLabel(mode: RunMode): String = stringResource(
+    when (mode) {
+        RunMode.MANUAL -> R.string.run_mode_manual
+        RunMode.AUTO -> R.string.run_mode_auto
+        RunMode.FULL_ACCESS -> R.string.run_mode_full
+    },
+)
+
+@Composable
+private fun runModeDescription(mode: RunMode): String = stringResource(
+    when (mode) {
+        RunMode.MANUAL -> R.string.run_mode_manual_desc
+        RunMode.AUTO -> R.string.run_mode_auto_desc
+        RunMode.FULL_ACCESS -> R.string.run_mode_full_desc
+    },
+)
 
 internal fun effortLabel(effort: String): String = when (effort.lowercase()) {
     "minimal" -> "极低"

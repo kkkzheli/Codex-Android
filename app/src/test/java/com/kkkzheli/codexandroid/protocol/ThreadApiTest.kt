@@ -298,6 +298,31 @@ class ThreadApiTest {
     }
 
     @Test
+    fun approval_policy_overrides_are_sent() = runTest {
+        val transport = FakeTransport()
+        val client = clientWith(transport) { obj ->
+            when (obj.string("method")) {
+                "thread/start" -> buildJsonObject { put("thread", buildJsonObject { put("id", "th1") }) }
+                "thread/resume" -> buildJsonObject { put("thread", buildJsonObject { put("id", "t1") }) }
+                "turn/start" -> buildJsonObject { put("turn", buildJsonObject { put("id", "tu1") }) }
+                else -> null
+            }
+        }
+
+        client.startThread("gpt-6-luna", "/root/workspace", "high", approvalPolicy = "never")
+        assertEquals("never", sentParams(transport, 0).string("approvalPolicy"))
+
+        client.resumeThread("t1", null, null, approvalPolicy = "never")
+        assertEquals("never", sentParams(transport, 1).string("approvalPolicy"))
+
+        client.startTurn("t1", "hi", model = null, effort = null, approvalPolicy = "never")
+        assertEquals("never", sentParams(transport, 2).string("approvalPolicy"))
+
+        client.startTurn("t1", "hi again")
+        assertNull(sentParams(transport, 3)["approvalPolicy"])
+    }
+
+    @Test
     fun logout_sends_empty_params() = runTest {
         val transport = FakeTransport()
         val client = clientWith(transport) { obj ->

@@ -138,10 +138,15 @@ class AppServerClient(private val rpc: JsonRpcClient) {
         return result["thread"] as? JsonObject ?: error("thread/read: missing thread")
     }
 
-    suspend fun resumeThread(threadId: String, model: String?, effort: String?): JsonObject {
+    suspend fun resumeThread(
+        threadId: String,
+        model: String?,
+        effort: String?,
+        approvalPolicy: String = "untrusted",
+    ): JsonObject {
         val params = buildJsonObject {
             put("threadId", threadId)
-            put("approvalPolicy", "untrusted")
+            put("approvalPolicy", approvalPolicy)
             put("sandbox", "danger-full-access")
             if (model != null) put("model", model)
             if (effort != null) put("effort", effort)
@@ -171,12 +176,17 @@ class AppServerClient(private val rpc: JsonRpcClient) {
         rpc.request("thread/delete", buildJsonObject { put("threadId", threadId) })
     }
 
-    suspend fun startThread(model: String?, cwd: String, effort: String? = null): String {
+    suspend fun startThread(
+        model: String?,
+        cwd: String,
+        effort: String? = null,
+        approvalPolicy: String = "untrusted",
+    ): String {
         val params = buildJsonObject {
             if (model != null) put("model", model)
             if (effort != null) put("effort", effort)
             put("cwd", cwd)
-            put("approvalPolicy", "untrusted")
+            put("approvalPolicy", approvalPolicy)
             put("sandbox", "danger-full-access")
         }
         val result = rpc.request("thread/start", params)
@@ -189,6 +199,7 @@ class AppServerClient(private val rpc: JsonRpcClient) {
         text: String,
         model: String? = null,
         effort: String? = null,
+        approvalPolicy: String? = null,
     ): String {
         val params = buildJsonObject {
             put("threadId", threadId)
@@ -196,6 +207,7 @@ class AppServerClient(private val rpc: JsonRpcClient) {
             put("summary", "auto")
             if (model != null) put("model", model)
             if (effort != null) put("effort", effort)
+            if (approvalPolicy != null) put("approvalPolicy", approvalPolicy)
         }
         val result = rpc.request("turn/start", params)
         return result["turn"]?.jsonObject?.string("id")

@@ -6,11 +6,14 @@ import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.kkkzheli.codexandroid.protocol.RunMode
 import com.kkkzheli.codexandroid.protocol.ThreadEventReducer
 import com.kkkzheli.codexandroid.protocol.ThreadView
 import com.kkkzheli.codexandroid.protocol.TurnView
+import com.kkkzheli.codexandroid.protocol.autoApprovalResult
 import com.kkkzheli.codexandroid.protocol.string
 import com.kkkzheli.codexandroid.runtime.CodexEngine
+import com.kkkzheli.codexandroid.runtime.PendingApproval
 import com.kkkzheli.codexandroid.runtime.ProcessRunner
 import com.kkkzheli.codexandroid.runtime.ProotCommand
 import com.kkkzheli.codexandroid.runtime.RuntimeBootstrap
@@ -58,15 +61,25 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             engine.logs.collect { logs -> _state.update { it.copy(logs = logs) } }
         }
         viewModelScope.launch {
-            engine.approvals.collect { approvals -> _state.update { it.copy(pendingApprovals = approvals) } }
+            engine.approvals.collect { approvals ->
+                _state.update { it.copy(pendingApprovals = approvals) }
+                autoApprovePending(approvals)
+            }
         }
         viewModelScope.launch {
             engine.notifications.collect { message -> handleNotification(message) }
         }
         val savedModel = prefs.getString(KEY_MODEL, null)
         val savedEffort = prefs.getString(KEY_EFFORT, null)
-        if (savedModel != null || savedEffort != null) {
-            _state.update { it.copy(selectedModel = savedModel, selectedEffort = savedEffort) }
+        val savedRunMode = RunMode.fromStored(prefs.getString(KEY_RUN_MODE, null))
+        if (savedModel != null || savedEffort != null || savedRunMode != RunMode.MANUAL) {
+            _state.update {
+                it.copy(
+                    selectedModel = savedModel,
+                    selectedEffort = savedEffort,
+                    runMode = savedRunMode,
+                )
+            }
         }
         bootstrapAndCheck()
     }
@@ -538,7 +551,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             val result = runCatching {
                 val model = _state.value.selectedModel
                 val effort = _state.value.selectedEffort
-                engine.resumeThread(threadId, model, effort)
+                engine.resumeThread(threadId, model, effort, _state.value.runMode.approvalPolicy)
                 val thread = engine.readThread(threadId, includeTurns = true)
                 ThreadEventReducer.seedFromThread(thread)
             }
@@ -622,6 +635,21 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         saveModelPrefs()
     }
 
+    fun selectRunMode(mode: RunMode) {
+        _state.update { it.copy(runMode = mode) }
+        prefs.edit().putString(KEY_RUN_MODE, mode.storageKey).apply()
+        autoApprovePending(_state.value.pendingApprovals)
+    }
+
+    private fun autoApprovePending(approvals: List<PendingApproval>) {
+        if (!_state.value.runMode.autoApproves || approvals.isEmpty()) return
+        approvals.forEach { pending ->
+            val result = autoApprovalResult(pending.request) ?: return@forEach
+            val requestId = pending.raw["id"] ?: return@forEach
+            viewModelScope.launch { engine.respondApproval(requestId, result) }
+        }
+    }
+
     private fun saveModelPrefs() {
         val current = _state.value
         prefs.edit()
@@ -643,8 +671,9 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             _state.update { it.copy(sending = true, threadError = null, input = "") }
             val model = _state.value.selectedModel
             val effort = _state.value.selectedEffort
+            val approvalPolicy = _state.value.runMode.approvalPolicy
             val result = runCatching {
-                val threadId = view?.threadId ?: engine.startNewThread(model, effort).also { newId ->
+                val threadId = view?.threadId ?: engine.startNewThread(model, effort, approvalPolicy).also { newId ->
                     _state.update { current ->
                         if (currentSessionThreadId() == sessionThreadId && current.threadView == null) {
                             current.copy(threadView = ThreadView(newId))
@@ -653,7 +682,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                         }
                     }
                 }
-                engine.sendMessage(threadId, text, model, effort)
+                engine.sendMessage(threadId, text, model, effort, approvalPolicy)
             }
             result
                 .onSuccess { turnId ->
@@ -806,5 +835,6 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         const val PREFS_NAME = "codex_settings"
         const val KEY_MODEL = "selected_model"
         const val KEY_EFFORT = "selected_effort"
+        const val KEY_RUN_MODE = "run_mode"
     }
 }

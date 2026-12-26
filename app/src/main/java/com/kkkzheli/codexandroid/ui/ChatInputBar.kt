@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.kkkzheli.codexandroid.R
+import com.kkkzheli.codexandroid.protocol.RunMode
 
 @Composable
 fun ChatInputBar(
@@ -36,6 +37,7 @@ fun ChatInputBar(
     sending: Boolean,
     activeTurn: Boolean,
     enabled: Boolean,
+    runMode: RunMode,
     onInputChange: (String) -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
@@ -52,8 +54,13 @@ fun ChatInputBar(
         ) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Spacer(Modifier.height(6.dp))
+            val noticeRes = when (runMode) {
+                RunMode.MANUAL -> R.string.session_sandbox_notice
+                RunMode.AUTO -> R.string.session_notice_auto
+                RunMode.FULL_ACCESS -> R.string.session_notice_full
+            }
             Text(
-                text = stringResource(R.string.session_sandbox_notice),
+                text = stringResource(noticeRes),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

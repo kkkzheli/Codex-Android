@@ -1,6 +1,7 @@
 package com.kkkzheli.codexandroid.app
 
 import com.kkkzheli.codexandroid.protocol.ModelInfo
+import com.kkkzheli.codexandroid.protocol.RunMode
 import com.kkkzheli.codexandroid.protocol.ThreadSummary
 import com.kkkzheli.codexandroid.protocol.ThreadView
 import com.kkkzheli.codexandroid.runtime.PendingApproval
@@ -34,6 +35,7 @@ data class AppUiState(
     val modelsSummary: String? = null,
     val selectedModel: String? = null,
     val selectedEffort: String? = null,
+    val runMode: RunMode = RunMode.MANUAL,
     val threads: List<ThreadSummary> = emptyList(),
     val threadsLoading: Boolean = false,
     val threadsError: String? = null,

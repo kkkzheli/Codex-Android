@@ -222,8 +222,12 @@ class CodexEngine(
     suspend fun readThread(threadId: String, includeTurns: Boolean = true): JsonObject =
         requireClient().readThread(threadId, includeTurns)
 
-    suspend fun resumeThread(threadId: String, model: String?, effort: String?): JsonObject =
-        requireClient().resumeThread(threadId, model, effort)
+    suspend fun resumeThread(
+        threadId: String,
+        model: String?,
+        effort: String?,
+        approvalPolicy: String = "untrusted",
+    ): JsonObject = requireClient().resumeThread(threadId, model, effort, approvalPolicy)
 
     suspend fun renameThread(threadId: String, name: String) = requireClient().renameThread(threadId, name)
 
@@ -233,15 +237,19 @@ class CodexEngine(
 
     suspend fun deleteThread(threadId: String) = requireClient().deleteThread(threadId)
 
-    suspend fun startNewThread(model: String?, effort: String?): String =
-        requireClient().startThread(model, WORKSPACE_CWD, effort)
+    suspend fun startNewThread(
+        model: String?,
+        effort: String?,
+        approvalPolicy: String = "untrusted",
+    ): String = requireClient().startThread(model, WORKSPACE_CWD, effort, approvalPolicy)
 
     suspend fun sendMessage(
         threadId: String,
         text: String,
         model: String? = null,
         effort: String? = null,
-    ): String = requireClient().startTurn(threadId, text, model, effort)
+        approvalPolicy: String? = null,
+    ): String = requireClient().startTurn(threadId, text, model, effort, approvalPolicy)
 
     suspend fun steer(threadId: String, expectedTurnId: String, text: String): String =
         requireClient().steerTurn(threadId, expectedTurnId, text)

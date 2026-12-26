@@ -166,7 +166,7 @@ fun ReasoningCard(
                     }
                     if (visibleSummary.isEmpty() && visibleContent.isEmpty()) {
                         Text(
-                            text = "…",
+                            text = stringResource(R.string.session_reasoning_empty),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
