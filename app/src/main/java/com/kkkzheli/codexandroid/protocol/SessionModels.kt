@@ -38,6 +38,70 @@ sealed interface ChatItem {
         val output: String = "",
     ) : ChatItem
 
+    data class McpToolCall(
+        override val id: String,
+        val server: String,
+        val tool: String,
+        val status: String,
+        val arguments: String = "",
+        val resultText: String? = null,
+        val error: String? = null,
+        val durationMs: Long? = null,
+        val appName: String? = null,
+        val actionName: String? = null,
+        val progress: List<String> = emptyList(),
+        val reauthUrl: String? = null,
+    ) : ChatItem
+
+    data class DynamicToolCall(
+        override val id: String,
+        val tool: String,
+        val namespace: String?,
+        val status: String,
+        val success: Boolean? = null,
+        val output: String? = null,
+        val durationMs: Long? = null,
+    ) : ChatItem
+
+    data class WebSearch(
+        override val id: String,
+        val query: String,
+        val actionType: String = "search",
+        val url: String? = null,
+        val results: List<String> = emptyList(),
+    ) : ChatItem
+
+    data class ImageView(override val id: String, val path: String) : ChatItem
+
+    data class ImageGeneration(
+        override val id: String,
+        val status: String,
+        val revisedPrompt: String? = null,
+        val savedPath: String? = null,
+        val failure: String? = null,
+        val inlineResult: String? = null,
+    ) : ChatItem
+
+    data class ContextCompaction(override val id: String) : ChatItem
+
+    data class ReviewMode(
+        override val id: String,
+        val entered: Boolean,
+        val review: String,
+    ) : ChatItem
+
+    data class CollabAgentCall(
+        override val id: String,
+        val tool: String,
+        val status: String,
+        val prompt: String? = null,
+        val agentCount: Int = 0,
+        val model: String? = null,
+    ) : ChatItem
+
+    /** Protocol items that carry no user-facing content (raw tool plumbing, sleep timers, hooks). */
+    data class Hidden(override val id: String, val type: String) : ChatItem
+
     data class Unknown(override val id: String, val type: String) : ChatItem
 }
 

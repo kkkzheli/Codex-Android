@@ -11,10 +11,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -31,6 +33,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kkkzheli.codexandroid.R
 import com.kkkzheli.codexandroid.app.AppUiState
+import com.kkkzheli.codexandroid.app.L10n
+import com.kkkzheli.codexandroid.app.McpServerEntry
 import com.kkkzheli.codexandroid.app.SlashCommand
 import com.kkkzheli.codexandroid.ui.theme.CodexColors
 import com.kkkzheli.codexandroid.usage.UsageFormat
@@ -195,7 +199,12 @@ fun StatusDialog(
 }
 
 @Composable
-fun McpDialog(state: AppUiState, onDismiss: () -> Unit, onRefresh: () -> Unit) {
+fun McpDialog(
+    state: AppUiState,
+    onDismiss: () -> Unit,
+    onRefresh: () -> Unit,
+    onReauth: (String) -> Unit = {},
+) {
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = CodexColors.Menu,
@@ -203,20 +212,31 @@ fun McpDialog(state: AppUiState, onDismiss: () -> Unit, onRefresh: () -> Unit) {
         textContentColor = CodexColors.TextSecondary,
         title = { Text(stringResource(R.string.slash_mcp_title), fontWeight = FontWeight.SemiBold) },
         text = {
-            Column(modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+            Column(modifier = Modifier.fillMaxWidth().heightIn(max = 400.dp).verticalScroll(rememberScrollState())) {
+                state.mcpMessage?.let { message ->
+                    Text(
+                        text = message,
+                        fontSize = 13.sp,
+                        color = CodexColors.Accent,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                }
+                if (state.mcpError != null) {
+                    Text(
+                        text = state.mcpError,
+                        fontSize = 13.sp,
+                        color = CodexColors.Danger,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                }
                 when {
                     state.mcpLoading && state.mcpServers.isEmpty() -> Text(stringResource(R.string.library_loading), fontSize = 13.sp)
-                    state.mcpError != null && state.mcpServers.isEmpty() -> Text(state.mcpError, fontSize = 13.sp, color = CodexColors.Danger)
-                    state.mcpServers.isEmpty() -> Text(stringResource(R.string.slash_mcp_empty), fontSize = 13.sp)
+                    state.mcpServers.isEmpty() && state.mcpError == null -> Text(stringResource(R.string.slash_mcp_empty), fontSize = 13.sp)
                     else -> state.mcpServers.forEach { server ->
-                        val auth = when (server.authStatus) {
-                            "bearerToken" -> "Bearer Token"
-                            "oauth" -> "OAuth"
-                            else -> server.authStatus
-                        }
-                        InfoRow(
-                            server.name,
-                            stringResource(R.string.slash_mcp_tools, server.tools) + if (auth.isNotBlank()) " · $auth" else "",
+                        McpServerRow(
+                            server = server,
+                            pending = state.mcpAuthPending == server.name,
+                            onReauth = { onReauth(server.name) },
                         )
                     }
                 }
@@ -233,6 +253,63 @@ fun McpDialog(state: AppUiState, onDismiss: () -> Unit, onRefresh: () -> Unit) {
             }
         },
     )
+}
+
+@Composable
+private fun McpServerRow(server: McpServerEntry, pending: Boolean, onReauth: () -> Unit) {
+    val auth = when (server.authStatus) {
+        "bearerToken" -> "Bearer Token"
+        "oAuth" -> "OAuth"
+        "notLoggedIn" -> L10n.t("未登录", "未登入", "Not signed in")
+        "unsupported" -> L10n.t("本地工具", "本機工具", "Local tools")
+        "unknown" -> ""
+        else -> server.authStatus
+    }
+    val runtime = when (server.runtimeStatus) {
+        "connected" -> L10n.t("已连接", "已連線", "Connected")
+        "starting" -> L10n.t("连接中…", "連線中…", "Connecting…")
+        "authenticationRequired" -> L10n.t("需要重新认证", "需要重新認證", "Needs reauthorization")
+        "failed" -> L10n.t("连接失败", "連線失敗", "Connection failed")
+        "disabled" -> L10n.t("已禁用", "已停用", "Disabled")
+        "notStarted", "" -> ""
+        else -> server.runtimeStatus
+    }
+    val detail = buildList {
+        add(stringResource(R.string.slash_mcp_tools, server.tools))
+        if (auth.isNotBlank()) add(auth)
+        if (runtime.isNotBlank()) add(runtime)
+    }.joinToString(" · ")
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = server.name, fontSize = 14.sp, color = CodexColors.TextPrimary)
+            Text(text = detail, fontSize = 12.sp, color = CodexColors.TextSecondary)
+        }
+        val canAuth = server.name == "codex_apps" ||
+            server.authStatus == "oAuth" ||
+            server.authStatus == "notLoggedIn" ||
+            server.runtimeStatus == "authenticationRequired"
+        if (pending) {
+            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = CodexColors.Accent)
+        } else if (canAuth) {
+            val needsReauth = server.runtimeStatus == "authenticationRequired" ||
+                server.authStatus == "notLoggedIn" ||
+                (server.name == "codex_apps")
+            TextButton(onClick = onReauth) {
+                Text(
+                    text = if (needsReauth) {
+                        L10n.t("授权 / 重新认证", "授權 / 重新認證", "Authorize / Reauthorize")
+                    } else {
+                        L10n.t("登录", "登入", "Sign in")
+                    },
+                    fontSize = 13.sp,
+                    color = CodexColors.AccentSoft,
+                )
+            }
+        }
+    }
 }
 
 @Composable

@@ -4,6 +4,7 @@ package com.kkkzheli.codexandroid.app
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 /** Desktop Codex slash commands, executed locally against the real engine / dialogs. */
 enum class SlashCommand(
@@ -61,20 +62,39 @@ data class McpServerEntry(
     val authStatus: String,
     val tools: Int,
     val resources: Int,
+    val runtimeStatus: String = "",
+    val pluginId: String? = null,
 )
+
+/** Trims engine error strings, dropping raw HTML error pages (e.g. OAuth 405 responses) and limiting length. */
+fun cleanMcpErrorMessage(message: String): String {
+    val cut = listOf(message.indexOf("<!DOCTYPE", ignoreCase = true), message.indexOf("<html", ignoreCase = true))
+        .filter { it > 0 }
+        .minOrNull()
+    val base = (if (cut != null) message.take(cut).trim().trimEnd(':', ' ', '-') + " (HTTP error)" else message)
+        .replace(Regex("\\s+"), " ")
+        .trim()
+    return if (base.length > 300) base.take(300) + "…" else base
+}
 
 object McpParsing {
     fun parse(result: JsonObject): List<McpServerEntry> {
-        val data = result["data"] as? JsonArray ?: return emptyList()
+        val data = (result["data"] as? JsonArray) ?: (result["servers"] as? JsonArray) ?: return emptyList()
         return data.mapNotNull { el ->
             val obj = el as? JsonObject ?: return@mapNotNull null
-            val name = (obj["name"] as? JsonPrimitive)?.content ?: return@mapNotNull null
-            val auth = (obj["authStatus"] as? JsonPrimitive)?.content
-                ?: (obj["authStatus"] as? JsonObject)?.let { (it["type"] as? JsonPrimitive)?.content }
+            val name = (obj["name"] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
+            val auth = (obj["authStatus"] as? JsonPrimitive)?.contentOrNull
+                ?: (obj["authStatus"] as? JsonObject)?.let { (it["type"] as? JsonPrimitive)?.contentOrNull }
                 ?: ""
-            val tools = (obj["tools"] as? JsonArray)?.size ?: 0
+            val tools = when (val t = obj["tools"]) {
+                is JsonArray -> t.size
+                is JsonObject -> t.size
+                else -> 0
+            }
             val resources = (obj["resources"] as? JsonArray)?.size ?: 0
-            McpServerEntry(name, auth, tools, resources)
+            val runtime = (obj["runtimeStatus"] as? JsonPrimitive)?.contentOrNull ?: ""
+            val pluginId = (obj["pluginId"] as? JsonPrimitive)?.contentOrNull
+            McpServerEntry(name, auth, tools, resources, runtime, pluginId)
         }
     }
 }

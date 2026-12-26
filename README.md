@@ -6,7 +6,7 @@
 
 一个原生 Android 应用（Kotlin + Jetpack Compose + Material 3）：在手机本地通过 PRoot 运行**官方 OpenAI Codex 引擎**（Codex CLI 0.180.0 `app-server`），同时内置一套桌面风格 **ChatGPT / Codex 桌面端**的界面，直接连接 OpenAI 云端获取实时模型目录、账户资料、额度与用量。
 
-当前版本 **v0.2.0**：桌面端界面与功能桌面风格、实时云端同步、配额 / Token / 上下文占用、斜杠命令、KaTeX 公式、临时聊天、三语界面、release 签名与完整性校验。
+当前版本 **v0.2.1**：修复斜杠命令与“未支持的项目类型”，新增手机操控 MCP（`android_phone`：打开浏览器 / 应用 / 剪贴板 / 分享 / 设置）和可用的语音转文字，桌面端界面与功能桌面风格、实时云端同步、配额 / Token / 上下文占用、KaTeX 公式、临时聊天、三语界面、release 签名与完整性校验。
 
 ## 功能一览
 
@@ -15,12 +15,17 @@
 | 运行环境 | APK 内嵌 Debian 13 (trixie) 工具根文件系统（git、python3、curl、wget、openssl、nano、jq、less、file、procps、patch、bzip2、xz、zip/unzip、ca-certificates）、PRoot 5.1.107.105、Codex 0.180.0 arm64 与 Mozilla CA 证书包；首次启动自动引导，升级保留登录态与工作区 |
 | 登录 | 手机内完成 ChatGPT 登录（浏览器 OAuth 回调；设备码回退）；登录凭据只保存在应用私有目录的 rootfs 中 |
 | 网络 | 自动读取 Android 系统 WiFi HTTP 代理并传给引擎（`HTTPS_PROXY`）；应用内没有任何代理输入项，APK 不内置网络地址 |
-| ChatGPT 模式 | 聊天 / 工作分段；实时 SSE 流式回复；实时模型目录（Auto / 6 Instant / 6 Thinking 等，名称由服务器下发）；思考过程（流光「正在思考」→ 可展开思考内容）；回答操作（复制 / 朗读 / 赞 / 踩 / 分享）；文件附件；语音输入；加号菜单（文件、创建图片、深度研究、网络搜索）；会话标题菜单（重命名 / 分享 / 删除）、对话信息；**临时聊天**（多轮、不保留历史） |
+| ChatGPT 模式 | 聊天 / 工作分段；实时 SSE 流式回复；实时模型目录（Auto / 6 Instant / 6 Thinking 等，名称由服务器下发）；思考过程（流光「正在思考」→ 可展开思考内容）；回答操作（复制 / 朗读 / 赞 / 踩 / 分享）；文件附件；语音输入（录音 → ChatGPT 后端转写，无需系统语音服务）；加号菜单（添加照片和文件）；会话标题菜单（重命名 / 分享 / 删除）、对话信息；**临时聊天**（多轮、不保留历史） |
 | 绘图等待 | 识别绘图类请求后显示带流光扫光的「正在创建图片…」占位卡片；普通等待为桌面同款蓝色脉动圆点 |
+| 内容渲染 | Markdown 列表、表格、行内代码、粗体等；**代码块语法高亮**（Kotlin / Java / JS / TS / Python / C / C++ / C# / Go / Rust / Swift / Dart / Ruby / PHP / Shell / PowerShell / SQL / JSON / YAML / TOML / HTML / XML / CSS / Lua / R / Scala / Haskell / Dockerfile / Makefile / diff 等 30+ 语言与格式） |
 | 数学公式 | 内嵌 KaTeX 0.19.2：`$$…$$` / `\[…\]` 独立公式与 `$…$` / `\(…\)` 行内公式（流式期间纯文本回退） |
-| Codex 模式 | 完整会话界面（思考卡片、计划、命令卡片、文件变更 diff、审批底部弹层、停止 / 追加）；线程新建 / 重命名 / 归档 / 删除；模型与推理强度；三种运行模式（手动审批 / 自动审批 / 完全访问）；工作区文件附件（`@uploads/…`） |
+| 图片生成 | 进行中显示桌面同款流光扫光占位面板「正在生成图片…」，完成后图片淡入缩放出现；失败原因（如额度用尽）以横幅显示 |
+| MCP 交互窗 | `mcpToolCall` 卡片：应用徽标、应用名 / 工具名、运行中 / 成功 / 失败状态、可展开详情（服务、状态、参数、进度记录、结果输出、耗时）、错误横幅与重新连接 / 重新认证按钮、折叠时结果摘要 |
+| Codex 模式 | 完整会话界面（思考卡片、计划、命令卡片、文件变更 diff、审批底部弹层、停止 / 追加）；线程新建 / 重命名 / 归档 / 删除；模型与推理强度；三种运行模式（手动审批 / 自动审批 / 完全访问）；工作区文件附件（`@uploads/…`）；渲染协议全部 item 类型（MCP 工具调用及进度 / 动态工具 / 网络搜索 / 图片生成与查看 / 上下文压缩 / 代码审查 / 多代理协作）；圆形发送 / 停止按钮在文字过长时不变形 |
+| 手机操控 | 自动注册 `android_phone` MCP（仅 127.0.0.1 + 随机令牌）：打开网址（默认浏览器）、网页搜索、按名称/包名启动应用、列出应用、回桌面、读写剪贴板、系统分享、打开系统设置；聊天里说“帮我打开浏览器访问 baidu.com”即可直接操作手机；加号菜单中的插件来自引擎 `plugin/list` 已安装项（如 Browser Use 需在 ChatGPT 插件页重新连接） |
+| 语音输入 | 录音（16 kHz WAV）→ ChatGPT 后端转写并写入输入框；录音中显示红色圆形停止按钮与进度；首次使用申请麦克风权限 |
 | 上下文与用量 | 输入框上方「● 上下文 N%」胶囊 → 上下文占用弹窗（窗口、已用、比例、输入/输出/推理/缓存 Token、压缩上下文）；剩余用量弹窗（额度窗口、剩余比例、重置时间、进度条、积分、升级链接）；Token 统计（今日 / 累计 / 单日峰值 / 连续天数 / 最长回合时长） |
-| 斜杠命令 | `/model` `/plan` `/goal` `/review` `/compact` `/status` `/usage` `/mcp` `/new` `/clear` `/settings` `/help`（输入 `/` 弹出面板，发送时同样生效） |
+| 斜杠命令 | `/model` `/plan` `/goal` `/review` `/compact` `/status` `/usage` `/mcp` `/new` `/clear` `/settings` `/help`（输入 `/` 弹出面板，发送时同样生效；新会话可直接 `/goal`、`/review`；`/compact` 完成后显示“上下文已压缩”卡片；`/mcp` 显示工具数、认证与运行时状态并可重新认证） |
 | 侧边栏 | ChatGPT / Codex 模式切换；新聊天、资料库（搜索全部对话与任务）、代码审查（未提交 / 基础分支 / 提交 / 自定义）、插件、财务（剩余用量）、更多（帮助文档 / 检查更新 / 关于 / 退出登录）；项目分组线程、最近列表、账户头像与菜单 |
 | 更新 | 启动自动检查 + 手动检查：GitHub Releases 最新 APK 版本、npm `@openai/codex` 最新引擎版本；发现更新弹窗展示说明与下载入口；模型目录与额度始终实时来自 OpenAI 云端 |
 | 多语言 | 英文（默认）、简体中文、繁体中文；资源文件 + 运行时文案全部三语 |
@@ -31,7 +36,9 @@
 - 模型返回的图片资产（`image_asset_pointer`）暂未渲染为图片，仅显示文本回复。
 - `/plan` 以提示词预填实现（Codex app-server 0.180.0 的 `thread/start`、`turn/start` 不接受 `collaborationMode` 参数）。
 - 代码审查 / 压缩 / 设置目标等依赖运行中的 Codex 引擎；引擎未就绪时会给出明确错误提示。
-- Computer Use、桌面内置浏览器、桌面原生沙箱、IDE 同步等桌面专有功能不包含在独立版中。
+- Computer Use、桌面内置浏览器、桌面原生沙箱、IDE 同步等桌面专有功能不包含在独立版中；手机上的网页操作通过 `android_phone` MCP 调用系统浏览器与应用实现。
+- 云端 Browser Use 等 ChatGPT 应用（`codex_apps`）的授权与重新连接在 ChatGPT 网页（`chatgpt.com/plugins`）完成，应用内 `/mcp` 与工具卡片的“重新连接应用”会打开对应页面。
+- 语音转文字需要已登录 ChatGPT 且网络可访问 `chatgpt.com`；不依赖设备自带语音识别服务。
 - 设备码登录 UI 已接入，主要验证路径为浏览器 OAuth。
 
 ## 安装
@@ -39,10 +46,10 @@
 需要 Android 10（API 29）及以上、arm64 设备。
 
 ```powershell
-adb install -r Codex-Android-0.2.0-release.apk
+adb install -r Codex-Android-0.2.1-release.apk
 ```
 
-- Debug 包：`Codex-Android-0.2.0-debug.apk`（与 release 包签名不同，二者互相覆盖安装前需先卸载）。
+- Debug 包：`Codex-Android-0.2.1-debug.apk`（与 release 包签名不同，二者互相覆盖安装前需先卸载）。
 - 首次打开会自动解压运行环境（需要约 700 MB 可用空间与数十秒），之后启动很快。
 - 若网络需要代理才能访问 OpenAI：在手机 **Wi-Fi 设置中配置 HTTP 代理**即可，应用会自动读取系统代理并传给引擎。
 - 在登录页选择「登录 ChatGPT」完成登录后即可使用；侧边栏「更多 → 检查更新」可随时检查新版本。

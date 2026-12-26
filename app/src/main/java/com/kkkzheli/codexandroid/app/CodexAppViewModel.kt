@@ -26,6 +26,7 @@ import com.kkkzheli.codexandroid.runtime.PendingApproval
 import com.kkkzheli.codexandroid.runtime.ProcessRunner
 import com.kkkzheli.codexandroid.runtime.ProotCommand
 import com.kkkzheli.codexandroid.runtime.RuntimeBootstrap
+import com.kkkzheli.codexandroid.phone.PhoneBridgeServer
 import com.kkkzheli.codexandroid.runtime.RuntimePaths
 import com.kkkzheli.codexandroid.runtime.SystemProxy
 import com.kkkzheli.codexandroid.ui.AppNavigator
@@ -46,6 +47,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
@@ -53,7 +55,8 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
     private val _state = MutableStateFlow(AppUiState())
     val state: StateFlow<AppUiState> = _state.asStateFlow()
 
-    private val engine = CodexEngine(RuntimePaths.from(application), viewModelScope)
+    private val phoneBridge = PhoneBridgeServer(application)
+    private val engine = CodexEngine(RuntimePaths.from(application), viewModelScope, phoneBridge = phoneBridge)
     private val navigator = AppNavigator(Screen.Onboarding)
     private val prefs = application.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val threadsRequestId = AtomicInteger(0)
@@ -160,6 +163,52 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             }
 
             "account/rateLimits/updated" -> refreshUsage()
+
+            "mcpServer/oauthLogin/completed" -> {
+                val params = message["params"] as? JsonObject ?: return
+                val name = params.string("name").orEmpty()
+                val success = params["success"]?.toString() == "true"
+                val error = params.string("error")
+                _state.update {
+                    it.copy(
+                        mcpAuthPending = null,
+                        mcpMessage = if (success) {
+                            L10n.t("${name} 已重新认证", "${name} 已重新認證", "$name reauthorized")
+                        } else {
+                            null
+                        },
+                        mcpError = if (success) {
+                            null
+                        } else {
+                            error ?: L10n.t("${name} 认证失败", "${name} 認證失敗", "$name authorization failed")
+                        },
+                    )
+                }
+                if (success) refreshMcpServers()
+            }
+
+            "mcpServer/startupStatus/updated" -> {
+                if (_state.value.mcpDialogOpen) refreshMcpServers()
+            }
+
+            "thread/compacted" -> {
+                refreshCurrentThreadUsage()
+            }
+
+            "thread/goal/updated" -> {
+                val params = message["params"] as? JsonObject ?: return
+                val goal = params["goal"] as? JsonObject ?: return
+                val objective = goal.string("objective").orEmpty()
+                val status = goal.string("status").orEmpty()
+                if (objective.isNotBlank() && status == "active") {
+                    _state.update {
+                        it.copy(
+                            notice = L10n.t("已设置目标：$objective", "已設定目標：$objective", "Goal set: $objective"),
+                            threadError = null,
+                        )
+                    }
+                }
+            }
 
             else -> {
                 _state.update { current ->
@@ -516,6 +565,11 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                     tokenUsage = null,
                     threadTokenUsage = null,
                     usageUpdatedAt = 0L,
+                    notice = null,
+                    mcpServers = emptyList(),
+                    mcpError = null,
+                    mcpMessage = null,
+                    mcpAuthPending = null,
                 )
             }
             navigator.reset(Screen.Onboarding)
@@ -633,6 +687,38 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         navigator.push(Screen.Session(threadId))
         syncNavigation()
         loadThread(threadId)
+    }
+
+    /**
+     * Slash commands that need a thread (goal, review) reuse the open one, or create a fresh engine
+     * thread and attach an empty [ThreadView] to the current session — the same state a first
+     * [send] produces. A brand-new thread has no rollout on disk yet, so opening it through
+     * [openThread]/[loadThread] (which call readThread) would fail with "no rollout found".
+     */
+    private suspend fun ensureCommandThread(): String {
+        val existing = _state.value.threadView?.threadId ?: currentSessionThreadId()
+        if (existing != null) {
+            if (_state.value.threadView?.threadId != existing) {
+                engine.resumeThread(existing, _state.value.selectedModel, _state.value.selectedEffort, _state.value.runMode.approvalPolicy)
+                _state.update { current ->
+                    if (current.threadView == null) {
+                        current.copy(threadView = ThreadView(existing), threadError = null, threadLoading = false)
+                    } else {
+                        current
+                    }
+                }
+            }
+            return existing
+        }
+        val newId = engine.startNewThread(_state.value.selectedModel, _state.value.selectedEffort, _state.value.runMode.approvalPolicy)
+        _state.update { current ->
+            if (current.threadView == null) {
+                current.copy(threadView = ThreadView(newId), threadError = null, threadLoading = false)
+            } else {
+                current
+            }
+        }
+        return newId
     }
 
     fun reloadCurrentThread() {
@@ -789,7 +875,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         if (sessionThreadId != null && view == null) return
         if (view != null && view.activeTurnId != null) return
         viewModelScope.launch {
-            _state.update { it.copy(sending = true, threadError = null, input = "") }
+            _state.update { it.copy(sending = true, threadError = null, notice = null, input = "") }
             val model = _state.value.selectedModel
             val effort = _state.value.selectedEffort
             val approvalPolicy = _state.value.runMode.approvalPolicy
@@ -999,7 +1085,8 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         }
         viewModelScope.launch {
             _state.update { it.copy(mcpLoading = true, mcpError = null) }
-            runCatching { engine.listMcpServers() }
+            val threadId = _state.value.threadView?.threadId ?: currentSessionThreadId()
+            runCatching { engine.listMcpServers(threadId) }
                 .onSuccess { result ->
                     _state.update { it.copy(mcpServers = McpParsing.parse(result), mcpLoading = false, mcpError = null) }
                 }
@@ -1008,6 +1095,103 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                     _state.update { it.copy(mcpLoading = false, mcpError = failure.message ?: failure.toString()) }
                 }
         }
+    }
+
+    fun reauthMcpServer(nameOrUrl: String) {
+        val target = nameOrUrl.trim()
+        if (target.isEmpty()) return
+        // A connector reauth link from a Codex Apps tool result (e.g. Browser Use -> chatgpt.com/plugins/plugin_...).
+        if (target.startsWith("https://") || target.startsWith("http://")) {
+            _state.update {
+                it.copy(
+                    mcpAuthPending = null,
+                    mcpError = null,
+                    mcpMessage = L10n.t(
+                        "已在浏览器中打开连接页面，重新连接后返回并点“刷新”。",
+                        "已在瀏覽器中開啟連線頁面，重新連線後返回並點「重新整理」。",
+                        "Opening the connection page in your browser. Reconnect there, then return and tap Refresh.",
+                    ),
+                )
+            }
+            openUrl(target, L10n.t("无法打开浏览器", "無法開啟瀏覽器", "Could not open the browser"))
+            return
+        }
+        // codex_apps is the built-in ChatGPT apps gateway: its connectors reauthorize on chatgpt.com,
+        // not via MCP dynamic client registration (which chatgpt.com rejects with HTTP 405).
+        if (target == "codex_apps") {
+            _state.update {
+                it.copy(
+                    mcpAuthPending = null,
+                    mcpError = null,
+                    mcpMessage = L10n.t(
+                        "正在浏览器中打开 ChatGPT 应用连接页面；重新连接需要授权的应用（如 Browser Use）后，返回这里点“刷新”。",
+                        "正在瀏覽器中開啟 ChatGPT 應用連線頁面；重新連線需要授權的應用（如 Browser Use）後，返回這裡點「重新整理」。",
+                        "Opening your ChatGPT app connections in the browser. Reconnect the app that needs authorization (e.g. Browser Use), then return and tap Refresh.",
+                    ),
+                )
+            }
+            openUrl("https://chatgpt.com/plugins", L10n.t("无法打开浏览器", "無法開啟瀏覽器", "Could not open the browser"))
+            return
+        }
+        if (engine.state.value !is CodexEngine.State.Ready) {
+            _state.update { it.copy(mcpError = L10n.t("Codex 引擎尚未就绪", "Codex 引擎尚未就緒", "Codex engine is not ready yet")) }
+            return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(mcpAuthPending = target, mcpError = null, mcpMessage = null) }
+            val outcome = withTimeoutOrNull(25_000) {
+                runCatching { engine.mcpOauthLogin(target, _state.value.threadView?.threadId ?: currentSessionThreadId()) }
+            }
+            if (outcome == null) {
+                _state.update {
+                    it.copy(
+                        mcpAuthPending = null,
+                        mcpError = L10n.t("获取授权链接超时，请稍后重试", "取得授權連結逾時，請稍後重試", "Timed out while requesting the authorization link; try again later"),
+                    )
+                }
+                return@launch
+            }
+            outcome
+                .onSuccess { result ->
+                    val url = result.string("authorizationUrl")
+                    if (url.isNullOrBlank()) {
+                        _state.update {
+                            it.copy(
+                                mcpAuthPending = null,
+                                mcpError = L10n.t("未获取到授权链接", "未取得授權連結", "No authorization URL was returned"),
+                            )
+                        }
+                    } else {
+                        _state.update {
+                            it.copy(
+                                mcpAuthPending = null,
+                                mcpMessage = L10n.t(
+                                    "已在浏览器中打开授权页面，完成后会自动刷新。",
+                                    "已在瀏覽器中開啟授權頁面，完成後會自動重新整理。",
+                                    "The authorization page is open in your browser; this list refreshes when it completes.",
+                                ),
+                            )
+                        }
+                        openUrl(url, L10n.t("无法打开浏览器", "無法開啟瀏覽器", "Could not open the browser"))
+                    }
+                }
+                .onFailure { failure ->
+                    if (failure is CancellationException) throw failure
+                    val detail = cleanMcpError(failure.message ?: failure.toString())
+                    _state.update {
+                        it.copy(
+                            mcpAuthPending = null,
+                            mcpError = L10n.t("获取授权链接失败：$detail", "取得授權連結失敗：$detail", "Failed to get the authorization URL: $detail"),
+                        )
+                    }
+                }
+        }
+    }
+
+    private fun cleanMcpError(message: String): String = cleanMcpErrorMessage(message)
+
+    fun dismissNotice() {
+        _state.update { it.copy(notice = null) }
     }
 
     fun compactCurrentThread() {
@@ -1021,7 +1205,13 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             return
         }
         viewModelScope.launch {
+            _state.update { it.copy(threadError = null, notice = null) }
             runCatching { engine.compactThread(threadId) }
+                .onSuccess {
+                    _state.update {
+                        it.copy(notice = L10n.t("正在压缩上下文…", "正在壓縮上下文…", "Compacting context…"))
+                    }
+                }
                 .onFailure { failure ->
                     if (failure is CancellationException) throw failure
                     _state.update { it.copy(threadError = L10n.t("压缩上下文失败：${failure.message ?: failure}", "壓縮上下文失敗：${failure.message ?: failure}", "Compact context failed: ${failure.message ?: failure}")) }
@@ -1037,17 +1227,11 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         }
         viewModelScope.launch {
             try {
-                var threadId = _state.value.threadView?.threadId ?: currentSessionThreadId()
-                if (threadId == null) {
-                    threadId = engine.startNewThread(_state.value.selectedModel, _state.value.selectedEffort, _state.value.runMode.approvalPolicy)
-                    openThread(threadId)
-                    var waited = 0
-                    while (waited < 60 && _state.value.threadView?.threadId != threadId) {
-                        delay(100)
-                        waited++
-                    }
-                }
+                val threadId = ensureCommandThread()
                 engine.setThreadGoal(threadId, objective)
+                _state.update {
+                    it.copy(notice = L10n.t("已设置目标：$objective", "已設定目標：$objective", "Goal set: $objective"), threadError = null)
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (t: Throwable) {
@@ -1270,22 +1454,17 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             _state.update { it.copy(reviewRunning = true, reviewError = null) }
             try {
-                var threadId = currentSessionThreadId()
-                if (threadId == null) {
-                    val model = _state.value.selectedModel
-                    val effort = _state.value.selectedEffort
-                    threadId = engine.startNewThread(model, effort, _state.value.runMode.approvalPolicy)
-                    openThread(threadId)
-                    var waited = 0
-                    while (waited < 60 && _state.value.threadView?.threadId != threadId) {
-                        delay(100)
-                        waited++
-                    }
-                } else if (_state.value.threadView?.threadId != threadId) {
-                    engine.resumeThread(threadId, _state.value.selectedModel, _state.value.selectedEffort, _state.value.runMode.approvalPolicy)
-                }
+                val threadId = ensureCommandThread()
                 engine.startReview(threadId, target.toJson())
-                _state.update { it.copy(reviewRunning = false, reviewDialogOpen = false, libraryDialogOpen = false) }
+                _state.update {
+                    it.copy(
+                        reviewRunning = false,
+                        reviewDialogOpen = false,
+                        libraryDialogOpen = false,
+                        notice = L10n.t("代码审查已开始", "程式碼審查已開始", "Code review started"),
+                        threadError = null,
+                    )
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (t: Throwable) {
@@ -1423,6 +1602,9 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                 }
         }
     }
+
+    /** Transcribes a recorded WAV clip with the ChatGPT backend (voice-to-text input). */
+    suspend fun transcribeAudio(audio: ByteArray): String = chatGptClient.transcribe(audio)
 
     fun sendChatGpt() {
         val current = _state.value
@@ -1667,6 +1849,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
 
     override fun onCleared() {
         engine.stop()
+        phoneBridge.stop()
         super.onCleared()
     }
 

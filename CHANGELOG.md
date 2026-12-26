@@ -3,6 +3,52 @@
 
 本项目所有值得记录的变更都写在这里。格式参考 Keep a Changelog，版本号遵循设计文档 §5.10（`0.x.y`，`versionCode` 单调递增）。
 
+## 0.2.1 — 2026-12-26
+
+**修复失效命令与“未支持的项目类型”，新增真正的手机操控（android_phone MCP）和可用的语音转文字。** `versionCode 3`，`versionName 0.2.1`。
+
+### Added — 手机操控（android_phone MCP 服务）
+
+- 应用内新增仅监听 `127.0.0.1` 的本地桥接服务（`PhoneBridgeServer`，随机端口 + 每次启动随机 Bearer 令牌），Codex 引擎每次启动时自动把 `android_phone` MCP 服务写入 `/root/.codex/config.toml`（带 `kkkzheli-android-phone` 标记的受管区块，保留用户已有配置）和全局指令 `/root/.codex/AGENTS.md`。
+- 新增 9 个可直接操控本机的工具：`open_url`（默认浏览器打开网址，自动补全 `https://`）、`search_web`（浏览器必应搜索）、`open_app`（按中英文应用名或包名启动已安装应用，未匹配时返回候选）、`list_apps`、`go_home`、`get_clipboard`、`set_clipboard`、`share_text`（系统分享面板）、`open_settings`（wifi / 蓝牙 / 应用 / 显示 / 声音 / 电池 / 定位 / 无障碍）。
+- 实测：在聊天里输入「帮我打开浏览器访问 baidu.com」，模型会调用 `android_phone.open_url`，手机默认浏览器直接打开百度首页，聊天中显示工具调用卡片（参数、结果、耗时）。
+
+### Fixed — 修复“未支持的项目类型”
+
+- 补全 Codex app-server 0.180.0 协议中所有线程 item 类型的解析与卡片渲染：`mcpToolCall`（服务/工具名、应用名、参数、进度消息、结果、错误、耗时，支持 `item/mcpToolCall/progress` 实时进度）、`dynamicToolCall`、`webSearch`、`imageGeneration`（内联图片/已保存图片渲染、失败原因）、`imageView`、`contextCompaction`、`enteredReviewMode` / `exitedReviewMode`、`collabAgentToolCall`；`sleep` / `hookPrompt` / `functionCallOutput` / `subAgentActivity` 作为内部项隐藏；只有真正未知的类型才显示“未支持的项目类型”。
+- 从 `mcpToolCall` 结果的 `_meta._codex_apps.connector_auth_failure` 提取重连链接（仅允许 `https://chatgpt.com/...`），并在卡片上显示“重新连接应用”按钮；`codex_apps` 的重新认证改为打开 ChatGPT 应用连接页面（`https://chatgpt.com/plugins`），不再走必然返回 405 的 MCP 动态注册流程。
+- `/mcp` 弹窗修复：`tools` 为对象映射时工具数统计为 0 的问题（`codex_apps` 现在正确显示 330 个工具、`android_phone` 显示 9 个）；`runtimeStatus` / `pluginId` 为 `null` 时不再显示“null”；`unsupported` 显示为“本地工具”；`mcpServer/oauthLogin/completed` 与 `mcpServer/startupStatus/updated` 通知接入，授权完成后自动刷新并提示；OAuth 登录增加 25 秒超时与 HTML 错误页清理（不再把整页 HTML 显示在弹窗里）。
+
+### Fixed — 斜杠命令
+
+- `/compact`：压缩时在输入框上方显示“正在压缩上下文…”提示，完成后对话流中显示“上下文已压缩”胶囊（此前引擎实际已压缩但界面什么都不显示）。
+- `/goal`、`/review`：在新会话中不再因为新线程尚无 rollout 文件而弹出“加载会话失败：no rollout found for thread id”，改为直接创建线程并挂载空对话视图；设置目标成功显示“已设置目标：…”，代码审查启动显示“代码审查已开始”。
+- 错误与提示条在所有会话状态下都可见（此前新会话里的斜杠命令失败信息被隐藏，看起来像“点了没反应”）。
+- 点击发送/停止/语音按钮在底部文字过长时不再被压缩成椭球：所有圆形按钮改用 `requiredSize` 固定为圆形；权限标签与模型标签设置了最大宽度并自动省略。
+
+### Added — 语音转文字（无需系统语音识别服务）
+
+- 新录音器 `VoiceRecorder` 使用 `AudioRecord` 录制 16 kHz 单声道 16-bit PCM 并封装为 WAV（最长 2 分钟）；新增 `RECORD_AUDIO` 权限与运行时申请流程。
+- 转写走 ChatGPT 后端 `POST /backend-api/transcribe`（复用现有 ChatGPT 登录态与系统代理），识别结果自动追加到输入框；录音中麦克风图标与发送按钮变为红色圆形停止按钮，转写中显示进度指示。
+- 适用于没有 Google 语音服务、系统无可用 `RecognizerIntent` 的设备（如本机华为 部分系统 10）。
+
+### Changed — 插件与加号菜单
+
+- Codex / ChatGPT 工作模式加号菜单中的插件改为从引擎 `plugin/list` 动态读取“已安装且启用”的插件（引擎就绪后自动加载），不再硬编码 Canva / Browser Use / Google Calendar / Outlook Email / Hugging Face 等未安装的占位项。
+- ChatGPT 模式加号菜单移除无实际功能的“创建图片 / 深度研究 / 网络搜索”占位项，仅保留“添加照片和文件”。
+
+### Added — 代码高亮、生图动画与 MCP 交互卡片（桌面桌面风格）
+
+- **代码语法高亮**（`CodeSyntax`，无第三方依赖）：代码块按语言着色关键字、字符串、数字、注释、函数名、类型、注解与变量；覆盖 Kotlin、Java、JavaScript/TypeScript、Python、C/C++/Objective-C、C#、Go、Rust、Swift、Dart、Ruby、PHP、Shell、PowerShell、SQL、JSON、YAML/TOML/INI、XML/HTML、CSS/SCSS、Lua、R、Scala、Haskell、Dockerfile、Makefile 与 diff（增删行着色）；未知语言仍高亮字符串、数字与注释。
+- **图片生成卡片动画**：Codex 模式的 `imageGeneration` 进行中显示桌面同款流光扫光占位面板（绘图图标 + 「正在生成图片…」流光文字），完成后图片淡入并缩放出现；折叠/展开使用 `animateContentSize` 过渡。
+- **MCP 工具调用交互窗**：`mcpToolCall` 卡片改为桌面风格的交互卡片——应用图标徽标、应用名与工具标签、运行中转圈 / 成功 / 失败状态、可点击展开箭头；折叠时显示结果摘要，展开后显示服务/状态元信息、参数（可展开）、全部进度记录、结果输出（超长可展开）与耗时；执行中显示最新进度或「正在执行…」流光文字；错误横幅与重新连接按钮始终可见。
+- 语音输入状态机加固：录音时只有发送位置的圆钮变为红色停止圆钮，麦克风保持麦克风图标（录音中变红），不再出现两个停止符号；停止录音后在 `finally` 中复位转写状态并加 60 秒转写超时，录音满 2 分钟自动停止并转写，离开界面时自动取消并复位，发送键不会再停留在停止图标。
+
+### Testing
+
+- 单元测试增至 212 个，全部通过（新增协议 item 解析、MCP 状态解析与错误清理、`android_phone` 配置/指令/脚本写入、代码语法高亮等测试）。
+- 真机验证：`android_phone` 实际拉起华为浏览器打开百度；`/goal`、`/compact`、`/mcp` 正常；`codex_apps` 重新认证按钮打开 ChatGPT 插件连接页；录音 → 转写链路返回正确文本。
+
 ## 0.2.0 — 2026-12-26
 
 **桌面端桌面风格 + 实时 OpenAI 云端同步 + 多语言 + 发布签名。** 内嵌 Codex 引擎 0.180.0；Debian 根文件系统升级为带常用开发工具的 `trixie` 版本（git、python3、curl、wget、openssl、nano、jq、less、file、procps、patch、bzip2、xz、zip/unzip、ca-certificates），并修复了 toybox tar 在 部分系统 上解压硬链接失败的问题。`versionCode 2`，`versionName 0.2.0`。

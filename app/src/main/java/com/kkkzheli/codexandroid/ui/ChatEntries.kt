@@ -46,6 +46,7 @@ fun buildChatEntries(view: ThreadView): List<ChatEntry> {
     view.turns.forEach { turn ->
         var statusEmitted = false
         turn.items.forEach { item ->
+            if (item is ChatItem.Hidden) return@forEach
             if (item !is ChatItem.UserMessage && !statusEmitted) {
                 entries += ChatEntry.TurnStatus(
                     key = "t:${turn.id}",

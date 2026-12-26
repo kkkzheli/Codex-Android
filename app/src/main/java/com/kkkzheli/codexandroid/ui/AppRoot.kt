@@ -214,6 +214,7 @@ private fun CodexShell(state: AppUiState, viewModel: CodexAppViewModel) {
             state = state,
             onDismiss = viewModel::closeMcpDialog,
             onRefresh = viewModel::refreshMcpServers,
+            onReauth = viewModel::reauthMcpServer,
         )
     }
     if (state.slashHelpOpen) {
@@ -268,6 +269,7 @@ private fun MainPane(
             onToggleIncognito = viewModel::toggleChatGptIncognito,
             onConfirmIncognito = viewModel::confirmChatGptIncognitoIntro,
             onDismissIncognitoIntro = viewModel::dismissChatGptIncognitoIntro,
+            transcribeAudio = viewModel::transcribeAudio,
         )
     }
 }
@@ -336,6 +338,9 @@ private fun SessionPane(
     placeholderOverride: String? = null,
     onSelectTab: ((ChatGptTab) -> Unit)? = null,
 ) {
+    LaunchedEffect(state.engineReady) {
+        if (state.engineReady && state.plugins.isEmpty() && !state.pluginsLoading) viewModel.refreshPlugins()
+    }
     SessionScreen(
         state = state,
         compact = compact,
@@ -366,5 +371,8 @@ private fun SessionPane(
         },
         onOpenContext = viewModel::openContextDialog,
         onSlashCommand = viewModel::executeSlashCommand,
+        onReauthMcp = viewModel::reauthMcpServer,
+        onDismissNotice = viewModel::dismissNotice,
+        transcribeAudio = viewModel::transcribeAudio,
     )
 }

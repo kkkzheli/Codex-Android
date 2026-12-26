@@ -467,6 +467,7 @@ fun MarkdownText(
 @Composable
 private fun CodeBlockView(block: MdBlock.CodeBlock) {
     val clipboard = LocalClipboardManager.current
+    val highlighted = remember(block.code, block.language) { CodeSyntax.highlight(block.code, block.language) }
     var copied by remember { mutableStateOf(false) }
     LaunchedEffect(copied) {
         if (copied) {
@@ -511,7 +512,7 @@ private fun CodeBlockView(block: MdBlock.CodeBlock) {
             }
             SelectionContainer {
                 Text(
-                    text = block.code,
+                    text = highlighted,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 14.sp,
                     lineHeight = 22.sp,

@@ -254,6 +254,41 @@ class ChatGptClient(
         Unit
     }
 
+    suspend fun transcribe(audio: ByteArray): String = flowOnIo {
+        if (audio.isEmpty()) throw ChatGptApiException(400, "empty_audio", L10n.t("录音为空", "錄音為空", "The recording is empty"))
+        val creds = requireCredentials()
+        val boundary = "----kkkzheliCodexAndroid${System.currentTimeMillis()}"
+        val url = URL(baseUrl + "/backend-api/transcribe")
+        val connection = (if (proxy() != null) url.openConnection(proxy()) else url.openConnection()) as HttpURLConnection
+        connection.requestMethod = "POST"
+        connection.connectTimeout = 20_000
+        connection.readTimeout = 90_000
+        connection.instanceFollowRedirects = false
+        connection.useCaches = false
+        connection.doOutput = true
+        for ((key, value) in baseHeaders(creds)) connection.setRequestProperty(key, value)
+        connection.setRequestProperty("Accept", "application/json")
+        connection.setRequestProperty("originator", "codex_cli_rs")
+        connection.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+        try {
+            connection.outputStream.use { out ->
+                val head = "--$boundary\r\n" +
+                    "Content-Disposition: form-data; name=\"file\"; filename=\"speech.wav\"\r\n" +
+                    "Content-Type: audio/wav\r\n\r\n"
+                out.write(head.toByteArray(Charsets.UTF_8))
+                out.write(audio)
+                out.write("\r\n--$boundary--\r\n".toByteArray(Charsets.UTF_8))
+            }
+            val status = connection.responseCode
+            if (status >= 400) throw errorFrom(connection)
+            val raw = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val text = runCatching { (json.parseToJsonElement(raw).jsonObject["text"] as? JsonPrimitive)?.content }.getOrNull()
+            text?.trim().orEmpty()
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     suspend fun getMe(): AccountProfile = flowOnIo {
         val raw = requestText("/backend-api/me", "GET", headers = mapOf("Accept" to "application/json"))
         UsageParsing.parseProfile(raw) ?: throw ChatGptApiException(500, "profile", L10n.t("无法读取 ChatGPT 账户资料", "無法讀取 ChatGPT 帳戶資料", "Could not read the ChatGPT profile"))

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
@@ -45,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kkkzheli.codexandroid.R
+import com.kkkzheli.codexandroid.app.L10n
 import com.kkkzheli.codexandroid.protocol.RunMode
 import com.kkkzheli.codexandroid.ui.theme.CodexColors
 
@@ -73,6 +75,8 @@ fun CodexComposer(
     onProjectClick: () -> Unit,
     onComputerClick: () -> Unit,
     onMicClick: () -> Unit,
+    voiceRecording: Boolean = false,
+    voiceTranscribing: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     Box(
@@ -176,7 +180,10 @@ fun CodexComposer(
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
                             color = if (warning) CodexColors.Orange else CodexColors.TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier
+                                .widthIn(max = 110.dp)
                                 .clip(RoundedCornerShape(8.dp))
                                 .clickable(onClick = onAccessClick)
                                 .padding(horizontal = 6.dp, vertical = 6.dp),
@@ -189,6 +196,7 @@ fun CodexComposer(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier
+                                .widthIn(max = 86.dp)
                                 .clip(RoundedCornerShape(8.dp))
                                 .clickable(onClick = onModelClick)
                                 .padding(horizontal = 8.dp, vertical = 6.dp),
@@ -196,12 +204,36 @@ fun CodexComposer(
                         Spacer(Modifier.width(2.dp))
                         ComposerGlyph(
                             icon = Icons.Outlined.Mic,
-                            contentDescription = stringResource(R.string.composer_mic),
+                            contentDescription = if (voiceRecording) L10n.t("停止录音", "停止錄音", "Stop recording") else stringResource(R.string.composer_mic),
                             onClick = onMicClick,
+                            tint = if (voiceRecording) CodexColors.Danger else Color(0xFFE0E0E0),
                         )
                         Spacer(Modifier.width(6.dp))
-                        val canSend = enabled && input.isNotBlank()
+                        val canSend = enabled && input.isNotBlank() && !voiceRecording && !voiceTranscribing
                         when {
+                            voiceRecording -> CircleAction(
+                                icon = Icons.Default.Stop,
+                                contentDescription = L10n.t("停止录音", "停止錄音", "Stop recording"),
+                                onClick = onMicClick,
+                                enabled = true,
+                                background = CodexColors.Danger,
+                                tint = Color.White,
+                            )
+
+                            voiceTranscribing -> Box(
+                                modifier = Modifier
+                                    .requiredSize(36.dp)
+                                    .clip(CircleShape)
+                                    .background(CodexColors.SendDisabled),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = CodexColors.Accent,
+                                )
+                            }
+
                             sending && input.isBlank() -> Box(
                                 modifier = Modifier
                                     .size(36.dp)
@@ -321,10 +353,10 @@ private fun ProjectChip(icon: ImageVector, label: String, tint: Color, onClick: 
 }
 
 @Composable
-private fun ComposerGlyph(icon: ImageVector, contentDescription: String, onClick: () -> Unit) {
+private fun ComposerGlyph(icon: ImageVector, contentDescription: String, onClick: () -> Unit, tint: Color = Color(0xFFE0E0E0)) {
     Box(
         modifier = Modifier
-            .size(34.dp)
+            .requiredSize(34.dp)
             .clip(CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -332,7 +364,7 @@ private fun ComposerGlyph(icon: ImageVector, contentDescription: String, onClick
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = Color(0xFFE0E0E0),
+            tint = tint,
             modifier = Modifier.size(21.dp),
         )
     }
@@ -349,7 +381,7 @@ private fun CircleAction(
 ) {
     Box(
         modifier = Modifier
-            .size(36.dp)
+            .requiredSize(36.dp)
             .clip(CircleShape)
             .background(background)
             .clickable(enabled = enabled, onClick = onClick),

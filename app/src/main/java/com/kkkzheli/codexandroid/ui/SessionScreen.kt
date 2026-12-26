@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -89,7 +90,15 @@ import com.kkkzheli.codexandroid.ui.components.FileChangeCard
 import com.kkkzheli.codexandroid.ui.components.PlanStepsCard
 import com.kkkzheli.codexandroid.ui.components.PlanTextCard
 import com.kkkzheli.codexandroid.ui.components.ReasoningCard
+import com.kkkzheli.codexandroid.ui.components.CollabAgentCard
+import com.kkkzheli.codexandroid.ui.components.ContextCompactionCard
+import com.kkkzheli.codexandroid.ui.components.DynamicToolCallCard
+import com.kkkzheli.codexandroid.ui.components.ImageGenerationCard
+import com.kkkzheli.codexandroid.ui.components.ImageViewCard
+import com.kkkzheli.codexandroid.ui.components.McpToolCallCard
+import com.kkkzheli.codexandroid.ui.components.ReviewModeCard
 import com.kkkzheli.codexandroid.ui.components.UnknownItem
+import com.kkkzheli.codexandroid.ui.components.WebSearchCard
 import com.kkkzheli.codexandroid.ui.components.UserMessageBubble
 import com.kkkzheli.codexandroid.ui.components.WarningBanner
 import com.kkkzheli.codexandroid.ui.theme.CodexColors
@@ -130,6 +139,9 @@ fun SessionScreen(
     onWorkIncognito: (() -> Unit)? = null,
     onOpenContext: (() -> Unit)? = null,
     onSlashCommand: ((SlashCommand, String) -> Unit)? = null,
+    onReauthMcp: ((String) -> Unit)? = null,
+    onDismissNotice: (() -> Unit)? = null,
+    transcribeAudio: (suspend (ByteArray) -> String)? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -149,23 +161,13 @@ fun SessionScreen(
     val attachLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) onAttachFile?.invoke(uri)
     }
-    var pendingSpeechBase by remember { mutableStateOf("") }
-    val speechLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-            if (!spoken.isNullOrBlank()) onInputChange(pendingSpeechBase + spoken)
-        }
-    }
-    val startSpeech: () -> Unit = {
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
-        }
-        pendingSpeechBase = latestInput.takeIf { it.isNotBlank() }?.let { "$it " } ?: ""
-        runCatching { speechLauncher.launch(intent) }.onFailure {
-            toast(context, context.getString(R.string.speech_unavailable))
-        }
-    }
+    val voice = rememberVoiceInput(
+        onText = { spoken ->
+            val base = latestInput
+            onInputChange(base + (if (base.isBlank() || base.last().isWhitespace()) "" else " ") + spoken)
+        },
+        transcribe = transcribeAudio,
+    )
     val prefill: (String) -> Unit = { prefix ->
         val current = latestInput
         onInputChange(if (current.isBlank()) prefix else prefix + current)
@@ -265,36 +267,42 @@ fun SessionScreen(
             EngineFailedBanner(state = state, onRestartEngine = onRestartEngine)
 
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                when {
-                    loading -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(28.dp),
-                            strokeWidth = 2.5.dp,
-                            color = CodexColors.Accent,
-                        )
+                Column(modifier = Modifier.fillMaxSize()) {
+                    if (!loadFailed) {
+                        state.threadError?.let { error -> NoticeBar(message = error, onDismiss = onDismissError) }
                     }
-
-                    loadFailed -> LoadFailedView(message = state.threadError.orEmpty(), onRetry = onRetry)
-
-                    view == null && isNewChat -> NewChatEmptyState(title = if (workTab) workEmptyTitle() else null, showLogo = !workTab)
-
-                    view == null -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(28.dp),
-                            strokeWidth = 2.5.dp,
-                            color = CodexColors.Accent,
-                        )
+                    state.notice?.let { message ->
+                        InfoNoticeBar(message = message, onDismiss = { onDismissNotice?.invoke() })
                     }
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        when {
+                            loading -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(28.dp),
+                                    strokeWidth = 2.5.dp,
+                                    color = CodexColors.Accent,
+                                )
+                            }
 
-                    else -> Column(modifier = Modifier.fillMaxSize()) {
-                        state.threadError?.let { error ->
-                            NoticeBar(message = error, onDismiss = onDismissError)
+                            loadFailed -> LoadFailedView(message = state.threadError.orEmpty(), onRetry = onRetry)
+
+                            view == null && isNewChat -> NewChatEmptyState(title = if (workTab) workEmptyTitle() else null, showLogo = !workTab)
+
+                            view == null -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(28.dp),
+                                    strokeWidth = 2.5.dp,
+                                    color = CodexColors.Accent,
+                                )
+                            }
+
+                            else -> SessionChatList(
+                                view = view,
+                                scrollTick = scrollTick,
+                                onReauthMcp = onReauthMcp,
+                                modifier = Modifier.fillMaxSize(),
+                            )
                         }
-                        SessionChatList(
-                            view = view,
-                            scrollTick = scrollTick,
-                            modifier = Modifier.fillMaxSize(),
-                        )
                     }
                 }
             }
@@ -367,7 +375,9 @@ fun SessionScreen(
                     },
                     onProjectClick = { infoDialog = InfoDialog.Project },
                     onComputerClick = { infoDialog = InfoDialog.Computer },
-                    onMicClick = startSpeech,
+                    onMicClick = { voice.onMicClick() },
+                    voiceRecording = voice.recording,
+                    voiceTranscribing = voice.transcribing,
                 )
                 }
                 when (composerPopup) {
@@ -410,10 +420,11 @@ fun SessionScreen(
                         onDismissRequest = { composerPopup = ComposerPopup.None },
                         properties = PopupProperties(focusable = true),
                     ) {
+                        val pluginItems = installedPluginItems(state.plugins)
                         if (workTab) {
-                            WorkAddMenuPopup(onItemClick = onAddMenuItem)
+                            WorkAddMenuPopup(plugins = pluginItems, onItemClick = onAddMenuItem)
                         } else {
-                            AddMenuPopup(onItemClick = onAddMenuItem)
+                            AddMenuPopup(plugins = pluginItems, onItemClick = onAddMenuItem)
                         }
                     }
 
@@ -766,6 +777,39 @@ private fun EngineFailedBanner(state: AppUiState, onRestartEngine: () -> Unit) {
 }
 
 @Composable
+private fun InfoNoticeBar(message: String, onDismiss: () -> Unit) {
+    Surface(color = CodexColors.Menu, modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Default.Check,
+                contentDescription = null,
+                tint = CodexColors.Accent,
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = CodexColors.TextPrimary,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(onClick = onDismiss) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = stringResource(R.string.session_dismiss_error),
+                    tint = CodexColors.TextSecondary,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun NoticeBar(message: String, onDismiss: () -> Unit) {
     Surface(color = CodexColors.Menu, modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -799,7 +843,12 @@ private fun NoticeBar(message: String, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun SessionChatList(view: ThreadView, scrollTick: Int, modifier: Modifier = Modifier) {
+private fun SessionChatList(
+    view: ThreadView,
+    scrollTick: Int,
+    onReauthMcp: ((String) -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
     val entries = remember(view.turns, view.activeTurnId, view.warnings, view.lastError) { buildChatEntries(view) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -857,7 +906,7 @@ private fun SessionChatList(view: ThreadView, scrollTick: Int, modifier: Modifie
         ) {
             items(entries, key = { it.key }) { entry ->
                 when (entry) {
-                    is ChatEntry.Item -> ChatItemView(entry.item)
+                    is ChatEntry.Item -> ChatItemView(entry.item, onReauthMcp)
                     is ChatEntry.Plan -> PlanStepsCard(entry.steps)
                     is ChatEntry.TurnStatus -> TurnStatusRow(
                         entry = entry,
@@ -898,7 +947,7 @@ private fun SessionChatList(view: ThreadView, scrollTick: Int, modifier: Modifie
 }
 
 @Composable
-private fun ChatItemView(item: ChatItem) {
+private fun ChatItemView(item: ChatItem, onReauthMcp: ((String) -> Unit)? = null) {
     when (item) {
         is ChatItem.UserMessage -> UserMessageBubble(item.text)
         is ChatItem.AgentMessage -> MarkdownText(
@@ -916,6 +965,15 @@ private fun ChatItemView(item: ChatItem) {
         is ChatItem.Plan -> PlanTextCard(item.text)
         is ChatItem.CommandExecution -> CommandCard(item)
         is ChatItem.FileChange -> FileChangeCard(item)
+        is ChatItem.McpToolCall -> McpToolCallCard(item, onReauth = onReauthMcp)
+        is ChatItem.DynamicToolCall -> DynamicToolCallCard(item)
+        is ChatItem.WebSearch -> WebSearchCard(item)
+        is ChatItem.ImageGeneration -> ImageGenerationCard(item)
+        is ChatItem.ImageView -> ImageViewCard(item)
+        is ChatItem.ContextCompaction -> ContextCompactionCard()
+        is ChatItem.ReviewMode -> ReviewModeCard(item)
+        is ChatItem.CollabAgentCall -> CollabAgentCard(item)
+        is ChatItem.Hidden -> Unit
         is ChatItem.Unknown -> UnknownItem(item.type)
     }
 }

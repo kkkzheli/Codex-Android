@@ -78,6 +78,103 @@ object ThreadEventReducer {
                 status = itemJson.string("status") ?: "",
             )
 
+            "mcpToolCall" -> {
+                val resultObj = itemJson["result"] as? JsonObject
+                val appContext = itemJson["appContext"] as? JsonObject
+                val meta = resultObj?.get("_meta") as? JsonObject
+                val authFailure = ((meta?.get("_codex_apps") as? JsonObject)?.get("connector_auth_failure")) as? JsonObject
+                val structured = resultObj?.get("structuredContent") as? JsonObject
+                ChatItem.McpToolCall(
+                    id = id,
+                    server = itemJson.string("server") ?: "",
+                    tool = itemJson.string("tool") ?: "",
+                    status = itemJson.string("status") ?: "",
+                    arguments = prettyJson(itemJson["arguments"]),
+                    resultText = mcpResultText(resultObj),
+                    error = (itemJson["error"] as? JsonObject)?.string("message")
+                        ?: (itemJson["error"] as? JsonPrimitive)?.contentOrNull
+                        ?: authFailure?.string("message")
+                        ?: structured?.string("error"),
+                    durationMs = itemJson.long("durationMs"),
+                    appName = appContext?.string("appName"),
+                    actionName = appContext?.string("actionName"),
+                    reauthUrl = authFailure?.string("install_url")?.takeIf { url ->
+                        url.startsWith("https://chatgpt.com/") || url.startsWith("https://www.chatgpt.com/")
+                    },
+                )
+            }
+
+            "dynamicToolCall" -> ChatItem.DynamicToolCall(
+                id = id,
+                tool = itemJson.string("tool") ?: "",
+                namespace = itemJson.string("namespace"),
+                status = itemJson.string("status") ?: "",
+                success = itemJson.bool("success"),
+                output = collectText(itemJson["contentItems"])?.ifBlank { null },
+                durationMs = itemJson.long("durationMs"),
+            )
+
+            "webSearch" -> {
+                val action = itemJson["action"] as? JsonObject
+                val results = (itemJson["results"] as? JsonArray).orEmpty().mapNotNull { element ->
+                    when (element) {
+                        is JsonObject -> {
+                            val title = element.string("title")
+                            val url = element.string("url")
+                            when {
+                                title != null && url != null -> "$title\n$url"
+                                url != null -> url
+                                title != null -> title
+                                else -> collectText(element)?.ifBlank { null } ?: prettyJson(element).ifBlank { null }
+                            }
+                        }
+                        is JsonPrimitive -> element.contentOrNull
+                        else -> null
+                    }
+                }
+                ChatItem.WebSearch(
+                    id = id,
+                    query = itemJson.string("query") ?: action?.string("query") ?: "",
+                    actionType = action?.string("type") ?: "search",
+                    url = action?.string("url"),
+                    results = results,
+                )
+            }
+
+            "imageView" -> ChatItem.ImageView(id, itemJson.string("path") ?: "")
+
+            "imageGeneration" -> {
+                val failure = (itemJson["failure"] as? JsonObject)?.let { f ->
+                    val kind = f.string("type") ?: ""
+                    val limit = f.string("limitId")
+                    if (limit != null) "$kind: $limit" else kind
+                }
+                ChatItem.ImageGeneration(
+                    id = id,
+                    status = itemJson.string("status") ?: "",
+                    revisedPrompt = itemJson.string("revisedPrompt"),
+                    savedPath = itemJson.string("savedPath"),
+                    failure = failure,
+                    inlineResult = itemJson.string("result")?.takeIf { it.isNotBlank() },
+                )
+            }
+
+            "contextCompaction" -> ChatItem.ContextCompaction(id)
+
+            "enteredReviewMode" -> ChatItem.ReviewMode(id, entered = true, review = itemJson.string("review") ?: "")
+            "exitedReviewMode" -> ChatItem.ReviewMode(id, entered = false, review = itemJson.string("review") ?: "")
+
+            "collabAgentToolCall" -> ChatItem.CollabAgentCall(
+                id = id,
+                tool = itemJson.string("tool") ?: "",
+                status = itemJson.string("status") ?: "",
+                prompt = itemJson.string("prompt"),
+                agentCount = (itemJson["receiverThreadIds"] as? JsonArray)?.size ?: 0,
+                model = itemJson.string("model"),
+            )
+
+            "subAgentActivity", "sleep", "hookPrompt", "functionCallOutput" -> ChatItem.Hidden(id, type ?: "")
+
             else -> ChatItem.Unknown(id, type ?: "")
         }
     }
@@ -207,6 +304,20 @@ object ThreadEventReducer {
                 view.copy(turns = turns, activeTurnId = active)
             }
 
+            "item/mcpToolCall/progress" -> {
+                val turnId = params.string("turnId") ?: return view
+                val itemId = params.string("itemId") ?: return view
+                val text = params.string("message") ?: return view
+                updateItem(
+                    view,
+                    turnId,
+                    itemId,
+                    { ChatItem.McpToolCall(itemId, "", "", "inProgress") },
+                ) { item ->
+                    if (item is ChatItem.McpToolCall) item.copy(progress = item.progress + text) else item
+                }
+            }
+
             "error" -> {
                 val message = (params["error"] as? JsonObject)?.string("message") ?: return view
                 if (params.bool("willRetry") == true) {
@@ -306,6 +417,59 @@ object ThreadEventReducer {
         val padded = ensureSize(list, index + 1)
         return padded.toMutableList().also { it[index] = it[index] + delta }
     }
+
+    private fun mcpResultText(result: JsonObject?): String? {
+        if (result == null) return null
+        val texts = (result["content"] as? JsonArray).orEmpty().mapNotNull { element ->
+            val obj = element as? JsonObject ?: return@mapNotNull null
+            when (obj.string("type")) {
+                "text" -> obj.string("text")
+                "image", "audio", "resource_link" -> {
+                    val mime = obj.string("mimeType") ?: obj.string("uri") ?: ""
+                    "[$mime]"
+                }
+
+                "resource" -> (obj["resource"] as? JsonObject)?.let { r ->
+                    r.string("text") ?: r.string("uri")
+                }
+
+                else -> collectText(obj)
+            }
+        }.filterNotNull().filter { it.isNotBlank() }
+        if (texts.isNotEmpty()) return texts.joinToString("\n\n")
+        val structured = result["structuredContent"]
+        if (structured != null && structured !is kotlinx.serialization.json.JsonNull) return prettyJson(structured).ifBlank { null }
+        return null
+    }
+
+    private fun prettyJson(element: JsonElement?): String {
+        if (element == null || element is kotlinx.serialization.json.JsonNull) return ""
+        val raw = when (element) {
+            is JsonPrimitive -> if (element.isString) element.content else element.content
+            else -> runCatching { prettyJsonPrinter.encodeToString(JsonElement.serializer(), element) }.getOrNull() ?: element.toString()
+        }
+        return if (raw.length > MAX_JSON_CHARS) raw.take(MAX_JSON_CHARS) + "…" else raw
+    }
+
+    private fun collectText(element: JsonElement?): String? {
+        if (element == null || element is kotlinx.serialization.json.JsonNull) return null
+        return when (element) {
+            is JsonPrimitive -> element.contentOrNull
+            is JsonArray -> element.mapNotNull { collectText(it) }.filter { it.isNotBlank() }.joinToString("\n").ifBlank { null }
+            is JsonObject -> {
+                val direct = element.string("text") ?: element.string("output") ?: element.string("message")
+                when {
+                    direct != null -> direct
+                    element.string("imageUrl") != null -> "[" + element.string("imageUrl") + "]"
+                    element.string("audioUrl") != null -> "[" + element.string("audioUrl") + "]"
+                    else -> prettyJson(element).ifBlank { null }
+                }
+            }
+        }
+    }
+
+    private const val MAX_JSON_CHARS = 8000
+    private val prettyJsonPrinter = kotlinx.serialization.json.Json { prettyPrint = true }
 
     private fun textList(element: JsonElement?): List<String> =
         (element as? JsonArray).orEmpty().mapNotNull { item ->

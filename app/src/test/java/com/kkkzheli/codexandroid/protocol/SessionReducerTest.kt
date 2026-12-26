@@ -317,7 +317,7 @@ class SessionReducerTest {
             """{"method":"turn/completed","params":{"threadId":"t2","turn":{"id":"u1","status":"completed","items":[]}}}""",
             """{"method":"error","params":{"threadId":"t2","turnId":"u1","willRetry":false,"error":{"message":"x"}}}""",
             """{"method":"thread/tokenUsage/updated","params":{"threadId":"t2","turnId":"u1","tokenUsage":{"total":{"inputTokens":1,"outputTokens":1,"totalTokens":2},"last":{"inputTokens":1,"outputTokens":1,"totalTokens":2}}}}""",
-            """{"method":"item/mcpToolCall/progress","params":{"threadId":"t1","turnId":"u1","itemId":"x","message":"y"}}""",
+            """{"method":"item/mcpToolCall/progress","params":{"threadId":"t2","turnId":"u1","itemId":"x","message":"y"}}""",
             """{"method":"turn/diff/updated","params":{"threadId":"t1","turnId":"u1","diff":"x"}}""",
         )
         for (json in ignored) {
@@ -331,9 +331,9 @@ class SessionReducerTest {
         var v = started()
         v = ThreadEventReducer.apply(
             v,
-            itemCompleted("u1", """{"id":"x1","type":"webSearch","query":"kotlin","action":null}"""),
+            itemCompleted("u1", """{"id":"x1","type":"someFutureItem","foo":1}"""),
         )
-        assertEquals(ChatItem.Unknown("x1", "webSearch"), v.turns.single().items.single())
+        assertEquals(ChatItem.Unknown("x1", "someFutureItem"), v.turns.single().items.single())
     }
 
     @Test

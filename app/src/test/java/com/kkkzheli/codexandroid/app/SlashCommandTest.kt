@@ -41,4 +41,24 @@ class SlashCommandTest {
         assertEquals(McpServerEntry("github", "oAuth", 2, 0), servers[0])
         assertEquals(McpServerEntry("local-fs", "notRequired", 0, 0), servers[1])
     }
+
+    @Test
+    fun mcp_status_handles_tools_object_map_and_json_null_runtime() {
+        val raw = """{"data":[
+            {"name":"android_phone","authStatus":"unsupported","tools":{"open_url":{"name":"open_url"},"open_app":{"name":"open_app"}},"runtimeStatus":null,"pluginId":null},
+            {"name":"codex_apps","authStatus":"bearerToken","tools":{"a":{},"b":{},"c":{}},"runtimeStatus":"connected"}
+        ]}"""
+        val servers = McpParsing.parse(Json.parseToJsonElement(raw).jsonObject)
+        assertEquals(McpServerEntry("android_phone", "unsupported", 2, 0, "", null), servers[0])
+        assertEquals(McpServerEntry("codex_apps", "bearerToken", 3, 0, "connected", null), servers[1])
+    }
+
+    @Test
+    fun mcp_error_message_drops_html_pages_and_caps_length() {
+        val raw = "failed to login to MCP server 'codex_apps': Registration failed: HTTP 405 Method Not Allowed: <!DOCTYPE html><html class=\"x\"><body>...</body></html>"
+        val cleaned = cleanMcpErrorMessage(raw)
+        assertEquals("failed to login to MCP server 'codex_apps': Registration failed: HTTP 405 Method Not Allowed (HTTP error)", cleaned)
+        assertEquals("short error", cleanMcpErrorMessage("short   error"))
+        assertEquals(301, cleanMcpErrorMessage("x".repeat(500)).length)
+    }
 }

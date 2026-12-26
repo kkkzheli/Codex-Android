@@ -254,17 +254,11 @@ fun ModelEffortPopup(
 }
 
 @Composable
-fun AddMenuPopup(onItemClick: (String) -> Unit) {
+fun AddMenuPopup(plugins: List<Pair<String, String>> = emptyList(), onItemClick: (String) -> Unit) {
     val files = stringResource(R.string.add_files)
     val goal = stringResource(R.string.add_goal)
     val plan = stringResource(R.string.add_plan_mode)
     val draw = stringResource(R.string.add_draw)
-    val plugins = listOf(
-        stringResource(R.string.add_plugin_canva) to stringResource(R.string.add_plugin_canva_desc),
-        stringResource(R.string.add_plugin_browser) to stringResource(R.string.add_plugin_browser_desc),
-        stringResource(R.string.add_plugin_calendar) to stringResource(R.string.add_plugin_calendar_desc),
-        stringResource(R.string.add_plugin_outlook) to stringResource(R.string.add_plugin_outlook_desc),
-    )
     CodexMenuCard(width = 340.dp) {
         Column(
             modifier = Modifier
@@ -283,56 +277,38 @@ fun AddMenuPopup(onItemClick: (String) -> Unit) {
             AddMenuRow(Icons.Outlined.TrackChanges, goal, stringResource(R.string.add_goal_desc)) { onItemClick(goal) }
             AddMenuRow(Icons.Outlined.Lightbulb, plan, stringResource(R.string.add_plan_mode_desc)) { onItemClick(plan) }
             AddMenuRow(Icons.Outlined.Draw, draw, stringResource(R.string.add_draw_desc)) { onItemClick(draw) }
-            Text(
-                text = stringResource(R.string.add_plugins),
-                fontSize = 13.sp,
-                color = CodexColors.TextSecondary,
-                modifier = Modifier.padding(start = 10.dp, top = 10.dp, bottom = 4.dp),
-            )
-            plugins.forEach { (name, desc) ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable { onItemClick(name) }
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = name,
-                        fontSize = 14.sp,
-                        color = CodexColors.TextPrimary,
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Text(
-                        text = desc,
-                        fontSize = 13.sp,
-                        color = CodexColors.TextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+            if (plugins.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.add_plugins),
+                    fontSize = 13.sp,
+                    color = CodexColors.TextSecondary,
+                    modifier = Modifier.padding(start = 10.dp, top = 10.dp, bottom = 4.dp),
+                )
+                plugins.forEach { (name, desc) ->
+                    AddMenuRow(Icons.Outlined.Add, name, desc.ifBlank { null }) { onItemClick(name) }
                 }
             }
         }
     }
 }
 
-/** Desktop ChatGPT "工作" tab plus menu (flat list: 文件和文件夹, 在项目中工作, 绘图, plugins, 目标, 计划模式). */
+/** Desktop ChatGPT "工作" tab plus menu: fixed work entries plus installed plugins loaded from the engine. */
 @Composable
-fun WorkAddMenuPopup(onItemClick: (String) -> Unit) {
-    val icons = mapOf(
-        workAddLabelFiles() to Icons.Outlined.AttachFile,
-        workAddLabelProject() to Icons.Outlined.Folder,
-        workAddLabelDraw() to Icons.Outlined.Draw,
-        "Finances" to Icons.Outlined.Paid,
-        "Canva" to Icons.Outlined.Brush,
-        "Browser Use" to Icons.Outlined.Public,
-        "Google Calendar" to Icons.Outlined.CalendarMonth,
-        "Outlook Email" to Icons.Outlined.Mail,
-        "Hugging Face" to Icons.Outlined.EmojiEmotions,
-        workAddLabelGoal() to Icons.Outlined.TrackChanges,
-        workAddLabelPlan() to Icons.Outlined.Lightbulb,
-    )
+fun WorkAddMenuPopup(plugins: List<Pair<String, String>> = emptyList(), onItemClick: (String) -> Unit) {
+    val iconFor: (String) -> ImageVector = { label ->
+        when {
+            label == workAddLabelFiles() -> Icons.Outlined.AttachFile
+            label == workAddLabelProject() -> Icons.Outlined.Folder
+            label == workAddLabelDraw() -> Icons.Outlined.Draw
+            label == workAddLabelGoal() -> Icons.Outlined.TrackChanges
+            label == workAddLabelPlan() -> Icons.Outlined.Lightbulb
+            label.contains("Browser", ignoreCase = true) -> Icons.Outlined.Public
+            label.contains("Calendar", ignoreCase = true) -> Icons.Outlined.CalendarMonth
+            label.contains("Mail", ignoreCase = true) -> Icons.Outlined.Mail
+            label.contains("Canva", ignoreCase = true) -> Icons.Outlined.Brush
+            else -> Icons.Outlined.Add
+        }
+    }
     CodexMenuCard(width = 340.dp) {
         Column(
             modifier = Modifier
@@ -341,9 +317,9 @@ fun WorkAddMenuPopup(onItemClick: (String) -> Unit) {
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 6.dp),
         ) {
-            workAddMenuItems().forEach { (label, subtitle) ->
+            workAddMenuItems(plugins).forEach { (label, subtitle) ->
                 AddMenuRow(
-                    icon = icons[label] ?: Icons.Outlined.Add,
+                    icon = iconFor(label),
                     label = label,
                     description = subtitle.ifBlank { null },
                 ) { onItemClick(label) }

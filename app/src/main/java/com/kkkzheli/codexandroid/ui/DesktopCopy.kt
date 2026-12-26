@@ -139,17 +139,18 @@ fun workAddLabelGoal(): String = L10n.t("目标", "目標", "Goal")
 
 fun workAddLabelPlan(): String = L10n.t("计划模式", "計畫模式", "Plan mode")
 
+/** Installed + enabled plugins from `plugin/list`, shown as (name, description) entries in composer menus. */
+fun installedPluginItems(plugins: List<com.kkkzheli.codexandroid.app.PluginEntry>): List<Pair<String, String>> =
+    plugins.filter { it.installed && it.enabled && it.name.isNotBlank() }
+        .distinctBy { it.name.lowercase() }
+        .map { it.name to it.description.trim() }
+
 /** Label to subtitle pairs of the desktop ChatGPT "工作" tab plus menu. */
-fun workAddMenuItems(): List<Pair<String, String>> = listOf(
-    workAddLabelFiles() to "",
-    workAddLabelProject() to L10n.t("在项目中开始聊天", "在專案中開始聊天", "Start a chat in a project"),
-    workAddLabelDraw() to L10n.t("绘制草图", "繪製草圖", "Sketch a drawing"),
-    "Finances" to "Personalized finance insights",
-    "Canva" to "Editable designs, made in chat",
-    "Browser Use" to "Browse and automate websites",
-    "Google Calendar" to "Manage Google Calendar events",
-    "Outlook Email" to "Triage Outlook inboxes",
-    "Hugging Face" to "Explore Hugging Face",
-    workAddLabelGoal() to L10n.t("设置要持续追求的目标", "設定要持續追求的目標", "Set a goal to keep pursuing"),
-    workAddLabelPlan() to L10n.t("开启计划模式", "開啟計畫模式", "Turn on plan mode"),
-)
+fun workAddMenuItems(plugins: List<Pair<String, String>> = emptyList()): List<Pair<String, String>> = buildList {
+    add(workAddLabelFiles() to "")
+    add(workAddLabelProject() to L10n.t("在项目中开始聊天", "在專案中開始聊天", "Start a chat in a project"))
+    add(workAddLabelDraw() to L10n.t("绘制草图", "繪製草圖", "Sketch a drawing"))
+    addAll(plugins)
+    add(workAddLabelGoal() to L10n.t("设置要持续追求的目标", "設定要持續追求的目標", "Set a goal to keep pursuing"))
+    add(workAddLabelPlan() to L10n.t("开启计划模式", "開啟計畫模式", "Turn on plan mode"))
+}

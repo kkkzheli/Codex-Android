@@ -2,6 +2,8 @@
 package com.kkkzheli.codexandroid.runtime
 
 import com.kkkzheli.codexandroid.app.L10n
+import com.kkkzheli.codexandroid.phone.AndroidPhoneMcp
+import com.kkkzheli.codexandroid.phone.PhoneBridgeServer
 import com.kkkzheli.codexandroid.protocol.AppServerClient
 import com.kkkzheli.codexandroid.protocol.ApprovalRequest
 import com.kkkzheli.codexandroid.protocol.ApprovalRouter
@@ -67,6 +69,7 @@ class CodexEngine(
     private val paths: RuntimePaths,
     private val parentScope: CoroutineScope,
     private val launcher: EngineLauncher = ProcessEngineLauncher,
+    private val phoneBridge: PhoneBridgeServer? = null,
 ) {
     sealed interface State {
         data object Stopped : State
@@ -120,6 +123,7 @@ class CodexEngine(
         var running: EngineProcess? = null
         var runRpc: JsonRpcClient? = null
         return try {
+            preparePhoneTools()
             val spec = ProotCommand.appServer(paths.toProotPaths(), effectiveProxy)
             val launched = launcher.launch(
                 spec = spec,
@@ -279,7 +283,9 @@ class CodexEngine(
     suspend fun setThreadGoal(threadId: String, objective: String): JsonObject =
         requireClient().setThreadGoal(threadId, objective)
 
-    suspend fun listMcpServers(): JsonObject = requireClient().listMcpServers()
+    suspend fun listMcpServers(threadId: String? = null): JsonObject = requireClient().listMcpServers(threadId)
+
+    suspend fun mcpOauthLogin(name: String, threadId: String? = null): JsonObject = requireClient().mcpOauthLogin(name, threadId)
 
     suspend fun respondApproval(requestId: JsonElement, result: JsonObject): Result<Unit> {
         val activeRpc = rpc ?: return Result.failure(IllegalStateException("Codex engine is not ready"))
@@ -418,6 +424,18 @@ class CodexEngine(
         runExit = null
         if (_state.value !is State.Stopped) {
             _state.value = State.Stopped
+        }
+    }
+
+    private fun preparePhoneTools() {
+        val bridge = phoneBridge ?: return
+        runCatching {
+            bridge.ensureStarted()
+            AndroidPhoneMcp.install(paths.rootfs, bridge.port, bridge.token)
+        }.onSuccess {
+            addLog(L10n.t("手机操控已启用：android_phone MCP（127.0.0.1:${bridge.port}）", "手機操控已啟用：android_phone MCP（127.0.0.1:${bridge.port}）", "Phone control enabled: android_phone MCP (127.0.0.1:${bridge.port})"))
+        }.onFailure { error ->
+            addLog(L10n.t("手机操控不可用：${error.message}", "手機操控不可用：${error.message}", "Phone control unavailable: ${error.message}"))
         }
     }
 

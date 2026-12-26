@@ -125,4 +125,7 @@ data class AppUiState(
     val mcpServers: List<McpServerEntry> = emptyList(),
     val mcpLoading: Boolean = false,
     val mcpError: String? = null,
+    val mcpMessage: String? = null,
+    val mcpAuthPending: String? = null,
+    val notice: String? = null,
 )

@@ -286,7 +286,25 @@ class AppServerClient(private val rpc: JsonRpcClient) {
             },
         )
 
-    suspend fun listMcpServers(): JsonObject = rpc.request("mcpServerStatus/list", buildJsonObject { })
+    suspend fun listMcpServers(threadId: String? = null): JsonObject =
+        if (threadId == null) {
+            rpc.request("mcpServerStatus/list", buildJsonObject { })
+        } else {
+            rpc.request(
+                "mcpServerStatus/list",
+                buildJsonObject {
+                    put("threadId", threadId)
+                },
+            )
+        }
+
+    suspend fun mcpOauthLogin(name: String, threadId: String? = null): JsonObject {
+        val params = buildJsonObject {
+            put("name", name)
+            if (threadId != null) put("threadId", threadId)
+        }
+        return rpc.request("mcpServer/oauth/login", params)
+    }
 
     private fun textInput(text: String): JsonArray = buildJsonArray {
         add(

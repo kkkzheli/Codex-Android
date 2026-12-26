@@ -1,7 +1,41 @@
 // © 2026 kkkzheli — Codex for Android (kkkzheli)
 package com.kkkzheli.codexandroid.ui.components
 
+import android.graphics.BitmapFactory
+import android.util.Base64
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.outlined.Draw
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.material.icons.outlined.Compress
+import androidx.compose.material.icons.outlined.ListAlt
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.SmartToy
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import com.kkkzheli.codexandroid.app.L10n
+import java.io.File
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -48,6 +82,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.res.stringResource
@@ -560,6 +595,649 @@ private fun FileKindChip(kind: String) {
             color = color,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
         )
+    }
+}
+
+@Composable
+fun McpToolCallCard(
+    item: ChatItem.McpToolCall,
+    onReauth: ((String) -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    var expanded by remember(item.id) { mutableStateOf(item.status == "failed") }
+    var showArgs by remember(item.id) { mutableStateOf(false) }
+    var showResult by remember(item.id) { mutableStateOf(false) }
+    val title = item.appName?.takeIf { it.isNotBlank() } ?: item.server.ifBlank { L10n.t("工具调用", "工具呼叫", "Tool call") }
+    val toolLabel = item.actionName?.takeIf { it.isNotBlank() }?.let { "${item.tool} · ${it}" } ?: item.tool.replace('.', ' ').replace('_', ' ')
+    val failed = item.status == "failed" || !item.error.isNullOrBlank()
+    val inProgress = item.status == "inProgress"
+    val error = item.error?.takeIf { it.isNotBlank() }
+    val reauthNeedle = error.orEmpty() + "\n" + item.resultText.orEmpty()
+    val needsReauth = item.reauthUrl != null ||
+        reauthNeedle.contains("reauth", ignoreCase = true) ||
+        reauthNeedle.contains("unauthorized", ignoreCase = true) ||
+        reauthNeedle.contains("UNAUTHORIZED") ||
+        reauthNeedle.contains("重新认证") ||
+        reauthNeedle.contains("OAuth", ignoreCase = true)
+    Surface(
+        color = CodexColors.CodeBlock,
+        shape = RoundedCornerShape(16.dp),
+        modifier = modifier.fillMaxWidth().animateContentSize(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { expanded = !expanded }
+                    .padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF343434)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.SmartToy,
+                        contentDescription = null,
+                        modifier = Modifier.size(17.dp),
+                        tint = CodexColors.TextSecondary,
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = CodexColors.TextPrimary,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (toolLabel.isNotBlank()) {
+                        Text(
+                            text = toolLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = CodexColors.TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                when {
+                    inProgress -> CircularProgressIndicator(
+                        modifier = Modifier.size(14.dp),
+                        strokeWidth = 2.dp,
+                        color = CodexColors.TextSecondary,
+                    )
+
+                    failed -> Icon(
+                        imageVector = Icons.Default.ErrorOutline,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = CodexColors.Danger,
+                    )
+
+                    item.status == "completed" -> Icon(
+                        imageVector = Icons.Default.CheckCircle,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = CodexColors.Accent,
+                    )
+                }
+                Spacer(Modifier.width(6.dp))
+                Icon(
+                    imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = L10n.t(if (expanded) "收起详情" else "展开详情", if (expanded) "收起詳情" else "展開詳情", if (expanded) "Hide details" else "Show details"),
+                    modifier = Modifier.size(18.dp),
+                    tint = CodexColors.TextMuted,
+                )
+            }
+            if (inProgress) {
+                val progressLine = item.progress.lastOrNull()
+                if (progressLine != null) {
+                    Text(
+                        text = progressLine,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = CodexColors.TextSecondary,
+                    )
+                } else {
+                    ShimmerText(
+                        text = L10n.t("正在执行…", "正在執行…", "Running…"),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+            if (error != null) {
+                ErrorBanner(message = error)
+            }
+            if (needsReauth && (item.reauthUrl != null || item.server.isNotBlank()) && onReauth != null) {
+                Text(
+                    text = if (item.reauthUrl != null) {
+                        L10n.t(
+                            "该应用需要在 ChatGPT 中重新连接，点此打开连接页面。",
+                            "該應用需要在 ChatGPT 中重新連線，點此開啟連線頁面。",
+                            "This app needs to be reconnected on ChatGPT. Tap to open its connection page.",
+                        )
+                    } else {
+                        L10n.t(
+                            "该连接需要重新授权，点此在浏览器中重新登录。",
+                            "該連線需要重新授權，點此在瀏覽器中重新登入。",
+                            "This connection needs reauthorization. Tap to sign in again in the browser.",
+                        )
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = CodexColors.TextSecondary,
+                )
+                TextButton(onClick = { onReauth.invoke(item.reauthUrl ?: item.server) }, contentPadding = PaddingValues(0.dp)) {
+                    Text(
+                        text = if (item.reauthUrl != null) {
+                            L10n.t("重新连接应用", "重新連線應用", "Reconnect app")
+                        } else {
+                            L10n.t("重新认证", "重新認證", "Reauthorize")
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        color = CodexColors.AccentSoft,
+                    )
+                }
+            }
+            AnimatedVisibility(
+                visible = expanded,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut(),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val meta = buildList {
+                        if (item.server.isNotBlank()) add(L10n.t("服务：${item.server}", "服務：${item.server}", "Server: ${item.server}"))
+                        if (item.status.isNotBlank()) add(L10n.t("状态：${item.status}", "狀態：${item.status}", "Status: ${item.status}"))
+                    }.joinToString(" · ")
+                    if (meta.isNotBlank()) {
+                        Text(
+                            text = meta,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = CodexColors.TextMuted,
+                        )
+                    }
+                    if (item.arguments.isNotBlank()) {
+                        TextButton(
+                            onClick = { showArgs = !showArgs },
+                            contentPadding = PaddingValues(0.dp),
+                        ) {
+                            Text(
+                                text = L10n.t(if (showArgs) "收起参数" else "查看参数", if (showArgs) "收起參數" else "檢視參數", if (showArgs) "Hide arguments" else "Show arguments"),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = CodexColors.AccentSoft,
+                            )
+                        }
+                        if (showArgs) {
+                            OutputBlock(text = item.arguments)
+                        } else {
+                            Text(
+                                text = item.arguments.lineSequence().take(2).joinToString(" ").take(160),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = CodexColors.TextMuted,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    if (item.progress.size > 1) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            item.progress.dropLast(1).forEach { line ->
+                                Text(
+                                    text = "· $line",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = CodexColors.TextMuted,
+                                )
+                            }
+                        }
+                    }
+                    val result = item.resultText?.takeIf { it.isNotBlank() }
+                    if (result != null) {
+                        val lines = result.lines()
+                        val truncated = lines.size > COLLAPSED_OUTPUT_LINES
+                        val visible = when {
+                            showResult || !truncated -> result
+                            else -> lines.take(COLLAPSED_OUTPUT_LINES).joinToString("\n")
+                        }
+                        OutputBlock(text = visible)
+                        if (truncated) {
+                            TextButton(onClick = { showResult = !showResult }, contentPadding = PaddingValues(0.dp)) {
+                                Text(
+                                    text = if (showResult) {
+                                        L10n.t("收起", "收起", "Collapse")
+                                    } else {
+                                        L10n.t("展开全部（共 ${lines.size} 行）", "展開全部（共 ${lines.size} 行）", "Show all (${lines.size} lines)")
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = CodexColors.AccentSoft,
+                                )
+                            }
+                        }
+                    }
+                    val duration = item.durationMs
+                    if (duration != null && duration > 0 && !inProgress) {
+                        Text(
+                            text = formatDuration(duration),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = CodexColors.TextMuted,
+                        )
+                    }
+                }
+            }
+            if (!expanded) {
+                item.resultText?.takeIf { it.isNotBlank() }?.let { result ->
+                    val preview = result.lineSequence().take(2).joinToString(" ").take(160)
+                    Surface(
+                        color = OutputSurface,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = preview,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                            color = CodexColors.TextSecondary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OutputBlock(text: String) {
+    Surface(
+        color = OutputSurface,
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        SelectionContainer {
+            Text(
+                text = text,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
+                color = CodexColors.TextPrimary,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 320.dp)
+                    .horizontalScroll(rememberScrollState())
+                    .padding(10.dp),
+            )
+        }
+    }
+}
+
+@Composable
+fun DynamicToolCallCard(item: ChatItem.DynamicToolCall, modifier: Modifier = Modifier) {
+    val inProgress = item.status == "inProgress"
+    SectionCard(
+        title = L10n.t("工具调用", "工具呼叫", "Tool call"),
+        icon = {
+            Icon(
+                imageVector = Icons.Outlined.ListAlt,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = CodexColors.TextSecondary,
+            )
+        },
+        trailing = {
+            when {
+                inProgress -> CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = CodexColors.TextSecondary)
+                item.success == false || item.status == "failed" -> Icon(Icons.Default.ErrorOutline, null, Modifier.size(16.dp), tint = CodexColors.Danger)
+                else -> Icon(Icons.Default.CheckCircle, null, Modifier.size(16.dp), tint = CodexColors.Accent)
+            }
+        },
+        modifier = modifier,
+    ) {
+        Text(
+            text = item.tool.replace('_', ' '),
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+            color = CodexColors.TextPrimary,
+        )
+        item.output?.takeIf { it.isNotBlank() }?.let { OutputBlock(it) }
+    }
+}
+
+@Composable
+fun WebSearchCard(item: ChatItem.WebSearch, modifier: Modifier = Modifier) {
+    SectionCard(
+        title = L10n.t("网络搜索", "網路搜尋", "Web search"),
+        icon = {
+            Icon(
+                imageVector = Icons.Outlined.Public,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = CodexColors.TextSecondary,
+            )
+        },
+        modifier = modifier,
+    ) {
+        if (item.query.isNotBlank()) {
+            Text(
+                text = item.query,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = CodexColors.TextPrimary,
+            )
+        }
+        item.url?.takeIf { it.isNotBlank() }?.let { url ->
+            Text(
+                text = url,
+                style = MaterialTheme.typography.bodySmall,
+                color = CodexColors.AccentSoft,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (item.results.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                item.results.forEach { entry ->
+                    Text(
+                        text = "• " + entry.replace('\n', ' '),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = CodexColors.TextSecondary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ImageGeneratingPanel(modifier: Modifier = Modifier) {
+    val transition = rememberInfiniteTransition(label = "imagegen")
+    val progress by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(animation = tween(durationMillis = 1400, easing = LinearEasing)),
+        label = "imagegen-progress",
+    )
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(190.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0xFF1E1E1E)),
+    ) {
+        val w = constraints.maxWidth.toFloat()
+        val center = w * (progress * 2.2f - 0.6f)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(Color.Transparent, Color(0x26FFFFFF), Color.Transparent),
+                        start = Offset(center - w * 0.3f, 0f),
+                        end = Offset(center + w * 0.3f, 0f),
+                    ),
+                ),
+        )
+        Column(
+            modifier = Modifier.align(Alignment.Center),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Draw,
+                contentDescription = null,
+                tint = CodexColors.TextSecondary,
+                modifier = Modifier.size(26.dp),
+            )
+            Spacer(Modifier.height(8.dp))
+            ShimmerText(
+                text = L10n.t("正在生成图片…", "正在生成圖片…", "Generating image…"),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+    }
+}
+
+@Composable
+fun ImageGenerationCard(item: ChatItem.ImageGeneration, modifier: Modifier = Modifier) {
+    var expanded by remember(item.id) { mutableStateOf(false) }
+    val inProgress = item.status == "inProgress" || item.status == "generating"
+    val rootfsDir = File(LocalContext.current.filesDir, "runtime/rootfs")
+    val bitmap = remember(item.id, item.savedPath, item.inlineResult) { loadItemBitmap(item.savedPath, item.inlineResult, rootfsDir) }
+    Surface(
+        color = CodexColors.CodeBlock,
+        shape = RoundedCornerShape(16.dp),
+        modifier = modifier.fillMaxWidth().animateContentSize(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Outlined.Image,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                    tint = CodexColors.TextSecondary,
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = L10n.t("图片生成", "圖片生成", "Image generation"),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = CodexColors.TextSecondary,
+                    modifier = Modifier.weight(1f),
+                )
+                when {
+                    inProgress -> CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = CodexColors.TextSecondary)
+                    item.failure != null || item.status == "failed" -> Icon(Icons.Default.ErrorOutline, null, Modifier.size(16.dp), tint = CodexColors.Danger)
+                    else -> Icon(Icons.Default.CheckCircle, null, Modifier.size(16.dp), tint = CodexColors.Accent)
+                }
+            }
+            if (inProgress) {
+                ImageGeneratingPanel()
+            }
+            item.failure?.let { ErrorBanner(message = it) }
+            item.revisedPrompt?.takeIf { it.isNotBlank() }?.let { prompt ->
+                Text(
+                    text = prompt,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = CodexColors.TextSecondary,
+                    maxLines = if (expanded) Int.MAX_VALUE else 3,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clickable { expanded = !expanded },
+                )
+            }
+            if (bitmap != null) {
+                val visibleState = remember(bitmap) {
+                    androidx.compose.animation.core.MutableTransitionState(false).apply { targetState = true }
+                }
+                AnimatedVisibility(
+                    visibleState = visibleState,
+                    enter = fadeIn(animationSpec = tween(350)) + scaleIn(initialScale = 0.94f, animationSpec = tween(350)),
+                ) {
+                    Image(
+                        bitmap = bitmap,
+                        contentDescription = L10n.t("生成的图片", "生成的圖片", "Generated image"),
+                        contentScale = ContentScale.FillWidth,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 420.dp)
+                            .clip(RoundedCornerShape(10.dp)),
+                    )
+                }
+            }
+            (item.savedPath ?: item.inlineResult?.takeIf { it.length < 200 && it.startsWith("/") })?.let { path ->
+                Text(
+                    text = path,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = CodexColors.TextMuted,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun ImageViewCard(item: ChatItem.ImageView, modifier: Modifier = Modifier) {
+    val rootfsDir = File(LocalContext.current.filesDir, "runtime/rootfs")
+    val bitmap = remember(item.id, item.path) { loadItemBitmap(item.path, null, rootfsDir) }
+    SectionCard(
+        title = L10n.t("查看图片", "檢視圖片", "Image view"),
+        icon = {
+            Icon(
+                imageVector = Icons.Outlined.Image,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = CodexColors.TextSecondary,
+            )
+        },
+        modifier = modifier,
+    ) {
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap,
+                contentDescription = item.path,
+                contentScale = ContentScale.FillWidth,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .clip(RoundedCornerShape(10.dp)),
+            )
+        }
+        Text(
+            text = item.path,
+            style = MaterialTheme.typography.bodySmall,
+            color = CodexColors.TextSecondary,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+private fun loadItemBitmap(savedPath: String?, inlineResult: String?, rootfsDir: File): ImageBitmap? =
+    runCatching {
+        when {
+            inlineResult != null && inlineResult.startsWith("data:image") -> {
+                val encoded = inlineResult.substringAfter("base64,", "")
+                if (encoded.isBlank()) return@runCatching null
+                val bytes = Base64.decode(encoded, Base64.DEFAULT)
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+            }
+
+            savedPath != null && savedPath.startsWith("/") -> {
+                val file = File(rootfsDir, savedPath.removePrefix("/"))
+                if (file.isFile) BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap() else null
+            }
+
+            else -> null
+        }
+    }.getOrNull()
+
+@Composable
+fun ContextCompactionCard(modifier: Modifier = Modifier) {
+    Surface(
+        color = Color(0xFF242424),
+        shape = RoundedCornerShape(50),
+        modifier = modifier.wrapContentWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Compress,
+                contentDescription = null,
+                modifier = Modifier.size(14.dp),
+                tint = CodexColors.TextSecondary,
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = L10n.t("上下文已压缩", "上下文已壓縮", "Context compacted"),
+                style = MaterialTheme.typography.labelMedium,
+                color = CodexColors.TextSecondary,
+            )
+        }
+    }
+}
+
+@Composable
+fun ReviewModeCard(item: ChatItem.ReviewMode, modifier: Modifier = Modifier) {
+    SectionCard(
+        title = L10n.t(
+            if (item.entered) "进入代码审查" else "完成代码审查",
+            if (item.entered) "進入程式碼審查" else "完成程式碼審查",
+            if (item.entered) "Code review started" else "Code review finished",
+        ),
+        icon = {
+            Icon(
+                imageVector = Icons.Outlined.ListAlt,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = CodexColors.TextSecondary,
+            )
+        },
+        modifier = modifier,
+    ) {
+        if (item.review.isNotBlank()) {
+            MarkdownText(text = item.review, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+@Composable
+fun CollabAgentCard(item: ChatItem.CollabAgentCall, modifier: Modifier = Modifier) {
+    val inProgress = item.status == "inProgress"
+    SectionCard(
+        title = L10n.t("子代理", "子代理", "Sub-agent"),
+        icon = {
+            Icon(
+                imageVector = Icons.Outlined.SmartToy,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = CodexColors.TextSecondary,
+            )
+        },
+        trailing = {
+            if (inProgress) {
+                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = CodexColors.TextSecondary)
+            } else if (item.status == "failed" || item.status == "interrupted") {
+                Icon(Icons.Default.ErrorOutline, null, Modifier.size(16.dp), tint = CodexColors.Danger)
+            } else {
+                Icon(Icons.Default.CheckCircle, null, Modifier.size(16.dp), tint = CodexColors.Accent)
+            }
+        },
+        modifier = modifier,
+    ) {
+        Text(
+            text = item.tool + (if (item.agentCount > 1) " · ${item.agentCount}" else ""),
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+            color = CodexColors.TextPrimary,
+        )
+        item.prompt?.takeIf { it.isNotBlank() }?.let { prompt ->
+            Text(
+                text = prompt,
+                style = MaterialTheme.typography.bodySmall,
+                color = CodexColors.TextSecondary,
+                maxLines = 4,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

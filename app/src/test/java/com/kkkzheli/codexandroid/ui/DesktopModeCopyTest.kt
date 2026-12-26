@@ -63,9 +63,22 @@ class DesktopModeCopyTest {
     }
 
     @Test
-    fun workPlusMenuHasDesktopEntries() {
-        val labels = workAddMenuItems().map { it.first }
-        assertTrue(labels.containsAll(listOf("文件和文件夹", "在项目中工作", "绘图", "目标", "计划模式")))
-        assertTrue(labels.contains("Hugging Face"))
+    fun workPlusMenuHasDesktopEntriesPlusInstalledPluginsOnly() {
+        val labels = workAddMenuItems(plugins = listOf("Browser Use" to "Browse and automate websites")).map { it.first }
+        assertTrue(labels.containsAll(listOf("文件和文件夹", "在项目中工作", "绘图", "目标", "计划模式", "Browser Use")))
+        assertFalse(workAddMenuItems().map { it.first }.contains("Hugging Face"))
+        assertFalse(workAddMenuItems().map { it.first }.contains("Canva"))
+    }
+
+    @Test
+    fun installedPluginItemsFiltersToInstalledAndEnabled() {
+        val items = installedPluginItems(
+            listOf(
+                com.kkkzheli.codexandroid.app.PluginEntry("a", "Browser Use", " Browse and automate websites ", true, true, "m"),
+                com.kkkzheli.codexandroid.app.PluginEntry("b", "Canva", "x", false, true, "m"),
+                com.kkkzheli.codexandroid.app.PluginEntry("c", "Disabled", "y", true, false, "m"),
+            ),
+        )
+        assertEquals(listOf("Browser Use" to "Browse and automate websites"), items)
     }
 }

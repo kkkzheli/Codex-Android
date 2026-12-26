@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -310,6 +311,7 @@ fun ChatGptScreen(
     onToggleIncognito: () -> Unit = {},
     onConfirmIncognito: () -> Unit = {},
     onDismissIncognitoIntro: () -> Unit = {},
+    transcribeAudio: (suspend (ByteArray) -> String)? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -375,24 +377,13 @@ fun ChatGptScreen(
         }
     }
 
-    var pendingSpeechBase by remember { mutableStateOf("") }
-    val speechLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-            if (!spoken.isNullOrBlank()) onInputChange(pendingSpeechBase + spoken)
-        }
-    }
-    val startSpeech = {
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
-        }
-        pendingSpeechBase = latestInput.takeIf { it.isNotBlank() }?.let { "$it " } ?: ""
-        runCatching { speechLauncher.launch(intent) }.onFailure {
-            Toast.makeText(context, context.getString(R.string.speech_unavailable), Toast.LENGTH_SHORT).show()
-        }
-        Unit
-    }
+    val voice = rememberVoiceInput(
+        onText = { spoken ->
+            val base = latestInput
+            onInputChange(base + (if (base.isBlank() || base.last().isWhitespace()) "" else " ") + spoken)
+        },
+        transcribe = transcribeAudio,
+    )
 
     Column(
         modifier = modifier
@@ -472,7 +463,7 @@ fun ChatGptScreen(
                     onStop = onStop,
                     onSelectModel = onSelectModel,
                     onAddFiles = { filePicker.launch(arrayOf("*/*")) },
-                    onStartSpeech = startSpeech,
+                    voice = voice,
                     modifier = Modifier
                         .widthIn(max = 760.dp)
                         .fillMaxWidth()
@@ -535,7 +526,7 @@ fun ChatGptScreen(
                 onStop = onStop,
                 onSelectModel = onSelectModel,
                 onAddFiles = { filePicker.launch(arrayOf("*/*")) },
-                onStartSpeech = startSpeech,
+                voice = voice,
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
@@ -1048,7 +1039,7 @@ private fun ChatGptComposer(
     onStop: () -> Unit,
     onSelectModel: (String) -> Unit,
     onAddFiles: () -> Unit,
-    onStartSpeech: () -> Unit,
+    voice: VoiceInputState,
     modifier: Modifier = Modifier,
 ) {
     val marginPx = with(LocalDensity.current) { 16.dp.roundToPx() }
@@ -1061,10 +1052,6 @@ private fun ChatGptComposer(
     val modelLabel = modelOptions.firstOrNull { it.slug == state.chatGptModel }?.label ?: chatGptModelLabel(state.chatGptModel)
     val canSend = state.chatGptInput.isNotBlank() && !state.chatGptSending
     val placeholder = if (state.chatGptIncognito) stringResource(R.string.chatgpt_temp_chat) else chatGptPlaceholder()
-    val prefill: (String) -> Unit = { prefix ->
-        val current = state.chatGptInput
-        onInputChange(if (current.isBlank()) prefix else "$prefix$current")
-    }
 
     Box(modifier = modifier) {
         Surface(
@@ -1081,7 +1068,7 @@ private fun ChatGptComposer(
                 Box {
                     Box(
                         modifier = Modifier
-                            .size(38.dp)
+                            .requiredSize(38.dp)
                             .clip(CircleShape)
                             .clickable { addMenuOpen = !addMenuOpen },
                         contentAlignment = Alignment.Center,
@@ -1106,10 +1093,6 @@ private fun ChatGptComposer(
                                 onFiles = {
                                     addMenuOpen = false
                                     onAddFiles()
-                                },
-                                onPrefill = { prefix ->
-                                    addMenuOpen = false
-                                    prefill(prefix)
                                 },
                             )
                         }
@@ -1146,6 +1129,7 @@ private fun ChatGptComposer(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
+                            .widthIn(max = 104.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .clickable { modelPopupOpen = !modelPopupOpen }
                             .padding(horizontal = 8.dp, vertical = 6.dp),
@@ -1177,11 +1161,35 @@ private fun ChatGptComposer(
                 }
                 ComposerIconButton(
                     icon = Icons.Outlined.Mic,
-                    contentDescription = stringResource(R.string.composer_mic),
-                    onClick = onStartSpeech,
+                    contentDescription = if (voice.recording) L10n.t("停止录音", "停止錄音", "Stop recording") else stringResource(R.string.composer_mic),
+                    onClick = { voice.onMicClick() },
+                    tint = if (voice.recording) CodexColors.Danger else Color(0xFFE0E0E0),
                 )
                 Spacer(Modifier.width(2.dp))
                 when {
+                    voice.recording -> CircleAction(
+                        icon = Icons.Default.Stop,
+                        contentDescription = L10n.t("停止录音", "停止錄音", "Stop recording"),
+                        onClick = { voice.onMicClick() },
+                        enabled = true,
+                        background = CodexColors.Danger,
+                        tint = Color.White,
+                    )
+
+                    voice.transcribing -> Box(
+                        modifier = Modifier
+                            .requiredSize(36.dp)
+                            .clip(CircleShape)
+                            .background(CodexColors.SendDisabled),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = CodexColors.Accent,
+                        )
+                    }
+
                     state.chatGptSending -> CircleAction(
                         icon = Icons.Default.Stop,
                         contentDescription = stringResource(R.string.session_stop),
@@ -1203,7 +1211,7 @@ private fun ChatGptComposer(
                     else -> CircleAction(
                         icon = Icons.Outlined.GraphicEq,
                         contentDescription = stringResource(R.string.composer_mic),
-                        onClick = onStartSpeech,
+                        onClick = { voice.onMicClick() },
                         enabled = true,
                         background = VoiceBlue,
                         tint = Color.White,
@@ -1215,19 +1223,10 @@ private fun ChatGptComposer(
 }
 
 @Composable
-private fun ChatGptAddMenuPopup(onFiles: () -> Unit, onPrefill: (String) -> Unit) {
+private fun ChatGptAddMenuPopup(onFiles: () -> Unit) {
     CodexMenuCard(width = 280.dp) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp)) {
             ChatGptAddRow(Icons.Outlined.AttachFile, stringResource(R.string.chatgpt_add_files), onFiles)
-            ChatGptAddRow(Icons.Outlined.Draw, stringResource(R.string.chatgpt_add_create_image)) {
-                onPrefill(L10n.t("请帮我创建一张图片：", "請幫我建立一張圖片：", "Create an image of: "))
-            }
-            ChatGptAddRow(Icons.Outlined.Lightbulb, stringResource(R.string.chatgpt_add_deep_research)) {
-                onPrefill(L10n.t("请对以下主题进行深度研究：", "請對以下主題進行深度研究：", "Do deep research on: "))
-            }
-            ChatGptAddRow(Icons.Outlined.Public, stringResource(R.string.chatgpt_add_web_search)) {
-                onPrefill(L10n.t("请搜索网络后回答：", "請搜尋網路後回答：", "Search the web and answer: "))
-            }
         }
     }
 }
@@ -1278,10 +1277,10 @@ private fun ChatGptModelMenuItem(option: ChatGptModelOption, selected: Boolean, 
 }
 
 @Composable
-private fun ComposerIconButton(icon: ImageVector, contentDescription: String, onClick: () -> Unit) {
+private fun ComposerIconButton(icon: ImageVector, contentDescription: String, onClick: () -> Unit, tint: Color = Color(0xFFE0E0E0)) {
     Box(
         modifier = Modifier
-            .size(36.dp)
+            .requiredSize(36.dp)
             .clip(CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -1289,7 +1288,7 @@ private fun ComposerIconButton(icon: ImageVector, contentDescription: String, on
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = Color(0xFFE0E0E0),
+            tint = tint,
             modifier = Modifier.size(21.dp),
         )
     }
@@ -1306,7 +1305,7 @@ private fun CircleAction(
 ) {
     Box(
         modifier = Modifier
-            .size(36.dp)
+            .requiredSize(36.dp)
             .clip(CircleShape)
             .background(background)
             .clickable(enabled = enabled, onClick = onClick),
