@@ -1,0 +1,15 @@
+.gradle/
+build/
+app/build/
+local.properties
+.idea/
+*.iml
+.DS_Store
+.kotlin/
+.superpowers/
+dist/
+app/src/main/assets/runtime/
+app/src/main/jniLibs/
+captures/
+*.apk
+*.hprof
