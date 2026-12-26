@@ -33,7 +33,7 @@ fun CodexLogoMark(
         contentAlignment = Alignment.Center,
     ) {
         Image(
-            painter = painterResource(R.drawable.ic_launcher_foreground),
+            painter = painterResource(R.drawable.codex_blossom_logo),
             contentDescription = null,
             colorFilter = ColorFilter.tint(tint, BlendMode.SrcIn),
             modifier = Modifier.size(size * 1.72f),
