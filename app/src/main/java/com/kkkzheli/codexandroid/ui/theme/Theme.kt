@@ -1,3 +1,4 @@
+// © 2026 kkkzheli — Codex for Android (kkkzheli)
 package com.kkkzheli.codexandroid.ui.theme
 
 import androidx.compose.material3.MaterialTheme

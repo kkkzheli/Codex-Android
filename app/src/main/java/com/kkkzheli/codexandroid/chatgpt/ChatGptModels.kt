@@ -1,4 +1,7 @@
+// © 2026 kkkzheli — Codex for Android (kkkzheli)
 package com.kkkzheli.codexandroid.chatgpt
+
+import com.kkkzheli.codexandroid.app.L10n
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -19,6 +22,8 @@ data class ChatGptConversation(
 data class ChatGptMessage(
     val role: String,
     val text: String,
+    val thinkingSummary: String? = null,
+    val thinkingContent: String? = null,
 )
 
 data class ChatGptConversationDetail(
@@ -40,6 +45,16 @@ sealed interface ChatGptStreamEvent {
         val conversationId: String?,
         val done: Boolean,
     ) : ChatGptStreamEvent
+
+    /** Reasoning models stream `thoughts` content before the visible answer. */
+    data class ThinkingDelta(
+        val summary: String?,
+        val text: String,
+        val done: Boolean,
+    ) : ChatGptStreamEvent
+
+    /** Trailing recap of a reasoning turn, e.g. "思考了 7s". */
+    data class ThinkingRecap(val label: String) : ChatGptStreamEvent
 
     data class Error(val message: String) : ChatGptStreamEvent
     data object Done : ChatGptStreamEvent
@@ -77,6 +92,30 @@ object ChatGptParsing {
             (part as? JsonPrimitive)?.takeIf { it.isString }?.content
         }.joinToString("")
 
+    private fun thoughtsSummary(content: JsonObject): String? =
+        content.arr("thoughts")
+            ?.mapNotNull { (it as? JsonObject)?.str("summary")?.trim()?.ifBlank { null } }
+            ?.distinct()
+            ?.joinToString("；")
+            ?.ifBlank { null }
+            ?: content.str("summary")?.trim()?.ifBlank { null }
+
+    private fun thoughtsText(content: JsonObject): String {
+        val parts = content.arr("thoughts").orEmpty().mapNotNull { el ->
+            val o = el as? JsonObject ?: return@mapNotNull null
+            val body = o.str("content")?.trim().orEmpty()
+            if (body.isNotEmpty()) return@mapNotNull body
+            o.arr("chunks").orEmpty().mapNotNull { chunk ->
+                when (chunk) {
+                    is JsonPrimitive -> chunk.takeIf { it.isString }?.content
+                    is JsonObject -> chunk.str("text") ?: chunk.str("content")
+                    else -> null
+                }
+            }.joinToString("").trim().ifBlank { null }
+        }
+        return parts.joinToString("\n\n")
+    }
+
     fun parseConversations(raw: String): List<ChatGptConversation> = runCatching {
         val root = json.parseToJsonElement(raw).jsonObject
         root.arr("items").orEmpty().mapNotNull { element ->
@@ -108,6 +147,9 @@ object ChatGptParsing {
             }
             chain.reverse()
             val messages = ArrayList<ChatGptMessage>()
+            val pendingSummaries = ArrayList<String>()
+            val pendingBody = ArrayList<String>()
+            var pendingRecap: String? = null
             for (node in chain) {
                 val message = node.obj("message") ?: continue
                 val role = message.obj("author")?.str("role") ?: continue
@@ -115,7 +157,18 @@ object ChatGptParsing {
                 val recipient = message.str("recipient")
                 if (recipient != null && recipient != "all") continue
                 val content = message.obj("content") ?: continue
-                val text = when (content.str("content_type").orEmpty()) {
+                val contentType = content.str("content_type").orEmpty()
+                if (role == "assistant" && contentType == "thoughts") {
+                    thoughtsSummary(content)?.let { pendingSummaries.add(it) }
+                    thoughtsText(content).ifBlank { null }?.let { pendingBody.add(it) }
+                    continue
+                }
+                if (role == "assistant" && contentType == "reasoning_recap") {
+                    val recap = content.str("content")?.trim()?.ifBlank { null }
+                    if (recap != null) pendingRecap = recap
+                    continue
+                }
+                val text = when (contentType) {
                     "text", "multimodal_text" -> joinStringParts(content.arr("parts"))
                     "code", "execution_output" -> {
                         val body = content.str("text") ?: joinStringParts(content.arr("parts"))
@@ -124,7 +177,20 @@ object ChatGptParsing {
 
                     else -> ""
                 }
-                if (text.isNotBlank()) messages.add(ChatGptMessage(role, text))
+                if (text.isNotBlank()) {
+                    if (role == "assistant") {
+                        val summary = pendingRecap
+                            ?: pendingSummaries.lastOrNull { it != "思考了" }
+                            ?: pendingSummaries.lastOrNull()
+                        val body = pendingBody.joinToString("\n\n").ifBlank { null }
+                        messages.add(ChatGptMessage(role, text, summary, body))
+                    } else {
+                        messages.add(ChatGptMessage(role, text))
+                    }
+                }
+                pendingSummaries.clear()
+                pendingBody.clear()
+                pendingRecap = null
             }
             ChatGptConversationDetail(
                 id = root.str("conversation_id").orEmpty(),
@@ -135,18 +201,32 @@ object ChatGptParsing {
         }.getOrDefault(empty)
     }
 
+    /**
+     * Live model catalog from `GET /backend-api/models`: Auto first, then every selectable
+     * category the account can use (names come straight from the server so renames and new
+     * models appear without an app update).
+     */
     fun parseModels(raw: String): List<ChatGptModelOption> = runCatching {
         val root = json.parseToJsonElement(raw).jsonObject
         val categories = root.arr("categories").orEmpty().mapNotNull { it as? JsonObject }
         val result = ArrayList<ChatGptModelOption>()
+        val seen = HashSet<String>()
         result.add(ChatGptModelOption("auto", "Auto"))
-        val nonAuto = categories.filter { it.str("category") != "auto" }
-        val preferred = nonAuto.firstOrNull {
-            it.str("human_category_short_name").orEmpty().contains("Instant", ignoreCase = true)
-        } ?: nonAuto.firstOrNull()
-        val slug = preferred?.str("default_model")
-        if (!slug.isNullOrBlank() && slug != "auto") {
-            result.add(ChatGptModelOption(slug, chatGptModelLabel(slug)))
+        seen.add("auto")
+        val ordered = categories.filter { it.str("category") != "auto" }
+            .sortedBy { category ->
+                when {
+                    category.str("human_category_short_name").orEmpty().contains("Instant", ignoreCase = true) -> 0
+                    category.str("human_category_short_name").orEmpty().contains("Thinking", ignoreCase = true) -> 1
+                    else -> 2
+                }
+            }
+        for (category in ordered) {
+            val slug = category.str("default_model")?.trim().orEmpty()
+            if (slug.isEmpty() || !seen.add(slug)) continue
+            val label = category.str("human_category_short_name")?.trim()?.takeIf { it.isNotEmpty() }
+                ?: chatGptModelLabel(slug)
+            result.add(ChatGptModelOption(slug, label))
         }
         if (result.size < 2) result.add(ChatGptModelOption("gpt-6", "6"))
         result
@@ -161,7 +241,7 @@ object ChatGptParsing {
         if (message == null) {
             root.str("detail")?.let { return ChatGptStreamEvent.Error(it) }
             root.obj("error")?.let { err ->
-                return ChatGptStreamEvent.Error(err.str("message") ?: "ChatGPT 请求失败")
+                return ChatGptStreamEvent.Error(err.str("message") ?: L10n.t("ChatGPT 请求失败", "ChatGPT 請求失敗", "ChatGPT request failed"))
             }
             (root["error"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.let {
                 return ChatGptStreamEvent.Error(it)
@@ -174,6 +254,17 @@ object ChatGptParsing {
         if (recipient != null && recipient != "all") return ChatGptStreamEvent.Ignore
         val content = message.obj("content") ?: return ChatGptStreamEvent.Ignore
         val contentType = content.str("content_type").orEmpty()
+        if (contentType == "thoughts") {
+            val summary = thoughtsSummary(content)
+            val text = thoughtsText(content)
+            if (summary == null && text.isBlank()) return ChatGptStreamEvent.Ignore
+            return ChatGptStreamEvent.ThinkingDelta(summary, text, message.str("status") == "finished_successfully")
+        }
+        if (contentType == "reasoning_recap") {
+            val label = content.str("content")?.trim().orEmpty()
+            if (label.isEmpty()) return ChatGptStreamEvent.Ignore
+            return ChatGptStreamEvent.ThinkingRecap(label)
+        }
         if (contentType != "text" && contentType != "multimodal_text") return ChatGptStreamEvent.Ignore
         val text = joinStringParts(content.arr("parts"))
         val done = message.str("status") == "finished_successfully"

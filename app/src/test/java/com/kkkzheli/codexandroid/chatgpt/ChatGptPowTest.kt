@@ -1,3 +1,4 @@
+// © 2026 kkkzheli — Codex for Android (kkkzheli)
 package com.kkkzheli.codexandroid.chatgpt
 
 import org.junit.Assert.assertEquals

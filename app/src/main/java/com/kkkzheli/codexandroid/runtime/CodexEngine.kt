@@ -1,5 +1,7 @@
+// © 2026 kkkzheli — Codex for Android (kkkzheli)
 package com.kkkzheli.codexandroid.runtime
 
+import com.kkkzheli.codexandroid.app.L10n
 import com.kkkzheli.codexandroid.protocol.AppServerClient
 import com.kkkzheli.codexandroid.protocol.ApprovalRequest
 import com.kkkzheli.codexandroid.protocol.ApprovalRouter
@@ -11,6 +13,8 @@ import com.kkkzheli.codexandroid.protocol.ThreadPage
 import com.kkkzheli.codexandroid.protocol.TurnProgress
 import com.kkkzheli.codexandroid.protocol.TurnReducer
 import com.kkkzheli.codexandroid.protocol.string
+import com.kkkzheli.codexandroid.usage.TokenUsageSummary
+import com.kkkzheli.codexandroid.usage.UsageSnapshot
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -106,7 +110,7 @@ class CodexEngine(
         val generation = startGeneration.next()
         _state.value = State.Starting
         val effectiveProxy = proxyUrl?.trim().orEmpty()
-        addLog(if (effectiveProxy.isEmpty()) "正在启动 Codex 引擎…" else "正在启动 Codex 引擎（已启用代理）…")
+        addLog(if (effectiveProxy.isEmpty()) L10n.t("正在启动 Codex 引擎…", "正在啟動 Codex 引擎…", "Starting Codex engine…") else L10n.t("正在启动 Codex 引擎（已启用代理）…", "正在啟動 Codex 引擎（已啟用代理）…", "Starting Codex engine (proxy enabled)…"))
 
         val engineScope = CoroutineScope(parentScope.coroutineContext + SupervisorJob(parentScope.coroutineContext[Job]))
         runScope = engineScope
@@ -131,7 +135,7 @@ class CodexEngine(
                     exitSignal.complete(code)
                     if (!startGeneration.isCurrent(generation)) return@onExit
                     _approvals.value = emptyList()
-                    addLog("引擎进程退出：code=$code")
+                    addLog(L10n.t("引擎进程退出：code=$code", "引擎程序結束：code=$code", "Engine process exited: code=$code"))
                     if (!stopping.get()) {
                         _state.value = State.Failed("Codex engine exited (code=$code)")
                     }
@@ -157,14 +161,14 @@ class CodexEngine(
                     val parsed = try {
                         ApprovalRouter.parse(request)
                     } catch (t: IllegalArgumentException) {
-                        addLog("审批请求无效：$method（${t.message}）")
+                        addLog(L10n.t("审批请求无效：$method（${t.message}）", "審批請求無效：$method（${t.message}）", "Invalid approval request: $method (${t.message})"))
                         null
                     }
                     if (parsed != null) {
                         _approvals.update { it + PendingApproval(request, parsed) }
-                        addLog("等待用户审批：$method")
+                        addLog(L10n.t("等待用户审批：$method", "等待使用者審批：$method", "Waiting for user approval: $method"))
                     } else {
-                        addLog("服务端请求（本版本不支持，已拒绝）：$method")
+                        addLog(L10n.t("服务端请求（本版本不支持，已拒绝）：$method", "伺服器請求（本版本不支援，已拒絕）：$method", "Server request (unsupported in this version, declined): $method"))
                         val id = request["id"]
                         if (id != null) {
                             runCatching {
@@ -180,12 +184,12 @@ class CodexEngine(
             if (!startGeneration.isCurrent(generation)) {
                 return Result.failure(IllegalStateException("Engine stopped during startup"))
             }
-            addLog("initialize 成功：userAgent=${init.string("userAgent") ?: "n/a"}")
+            addLog(L10n.t("initialize 成功：userAgent=${init.string("userAgent") ?: "n/a"}", "initialize 成功：userAgent=${init.string("userAgent") ?: "n/a"}", "initialize succeeded: userAgent=${init.string("userAgent") ?: "n/a"}"))
             val account = newClient.readAccount()
             if (!startGeneration.isCurrent(generation)) {
                 return Result.failure(IllegalStateException("Engine stopped during startup"))
             }
-            addLog(if (account == null) "当前未登录" else "当前已登录：${account.string("type") ?: "unknown"}")
+            addLog(if (account == null) L10n.t("当前未登录", "目前未登入", "Not signed in") else L10n.t("当前已登录：${account.string("type") ?: "unknown"}", "目前登入中：${account.string("type") ?: "unknown"}", "Signed in: ${account.string("type") ?: "unknown"}"))
             client = newClient
             _state.value = State.Ready
             Result.success(Unit)
@@ -195,7 +199,7 @@ class CodexEngine(
             if (startGeneration.isCurrent(generation)) {
                 val message = t.message ?: t.toString()
                 _state.value = State.Failed(message)
-                addLog("启动失败：$message")
+                addLog(L10n.t("启动失败：$message", "啟動失敗：$message", "Start failed: $message"))
                 if (activeProcess === running) activeProcess = null
                 if (rpc === runRpc) rpc = null
                 client = null
@@ -258,6 +262,25 @@ class CodexEngine(
 
     suspend fun logout() = requireClient().logout()
 
+    suspend fun readRateLimits(): UsageSnapshot? = requireClient().readRateLimits()
+
+    suspend fun readTokenUsage(threadId: String? = null): TokenUsageSummary? =
+        requireClient().readTokenUsage(threadId)
+
+    suspend fun startReview(threadId: String, target: JsonObject): JsonObject =
+        requireClient().startReview(threadId, target)
+
+    suspend fun listPlugins(): JsonObject = requireClient().listPlugins()
+
+    suspend fun readThreadTokenUsage(threadId: String) = requireClient().readThreadTokenUsage(threadId)
+
+    suspend fun compactThread(threadId: String) = requireClient().compactThread(threadId)
+
+    suspend fun setThreadGoal(threadId: String, objective: String): JsonObject =
+        requireClient().setThreadGoal(threadId, objective)
+
+    suspend fun listMcpServers(): JsonObject = requireClient().listMcpServers()
+
     suspend fun respondApproval(requestId: JsonElement, result: JsonObject): Result<Unit> {
         val activeRpc = rpc ?: return Result.failure(IllegalStateException("Codex engine is not ready"))
         return try {
@@ -266,7 +289,7 @@ class CodexEngine(
             Result.success(Unit)
         } catch (t: Throwable) {
             if (t is CancellationException) throw t
-            addLog("审批响应发送失败：${t.message ?: t}")
+            addLog(L10n.t("审批响应发送失败：${t.message ?: t}", "審批回應傳送失敗：${t.message ?: t}", "Failed to send approval response: ${t.message ?: t}"))
             Result.failure(t)
         }
     }
@@ -278,7 +301,7 @@ class CodexEngine(
                 activeRpc.respondError(requestId, -32000, reason)
             } catch (t: Throwable) {
                 if (t is CancellationException) throw t
-                addLog("审批拒绝发送失败：${t.message ?: t}")
+                addLog(L10n.t("审批拒绝发送失败：${t.message ?: t}", "審批拒絕傳送失敗：${t.message ?: t}", "Failed to send approval decline: ${t.message ?: t}"))
             }
         }
         _approvals.update { list -> list.filterNot { it.raw["id"] == requestId } }
@@ -301,7 +324,7 @@ class CodexEngine(
                 ?: models.firstOrNull()
                 ?: error("no available models returned by model/list")
             val threadId = server.startThread(model.model, "/root/workspace")
-            addLog("已创建线程：$threadId（模型 ${model.model}）")
+            addLog(L10n.t("已创建线程：$threadId（模型 ${model.model}）", "已建立執行緒：$threadId（模型 ${model.model}）", "Thread created: $threadId (model ${model.model})"))
 
             val finished = CompletableDeferred<TurnProgress>()
             val progressRef = AtomicReference(TurnProgress())
@@ -337,10 +360,10 @@ class CodexEngine(
                         if (after === before) return@collect
                         progressRef.set(after)
                         if (after.warnings.size > before.warnings.size) {
-                            after.warnings.drop(before.warnings.size).forEach { addLog("警告：$it") }
+                            after.warnings.drop(before.warnings.size).forEach { addLog(L10n.t("警告：$it", "警告：$it", "Warning: $it")) }
                         }
                         if (after.error != null && after.error != before.error) {
-                            addLog("错误：${after.error}")
+                            addLog(L10n.t("错误：${after.error}", "錯誤：${after.error}", "Error: ${after.error}"))
                         }
                         if (method == "item/agentMessage/delta") {
                             onDelta(after.deltaText)
@@ -356,23 +379,23 @@ class CodexEngine(
 
             val turnId = server.startTurn(threadId, text)
             activeTurnId = turnId
-            addLog("已提交 turn：$turnId")
+            addLog(L10n.t("已提交 turn：$turnId", "已提交 turn：$turnId", "Turn submitted: $turnId"))
 
             val finalProgress = withTimeoutOrNull(180_000) { finished.await() }
             if (finalProgress == null) {
-                addLog("等待 turn 完成超时")
+                addLog(L10n.t("等待 turn 完成超时", "等待 turn 完成逾時", "Timed out waiting for the turn"))
                 return Result.failure(IllegalStateException("Timed out waiting for turn/completed"))
             }
             val error = finalProgress.error
             if (error != null) {
-                addLog("turn 失败：$error")
+                addLog(L10n.t("turn 失败：$error", "turn 失敗：$error", "Turn failed: $error"))
                 return Result.failure(IllegalStateException("Turn failed: $error"))
             }
             val reply = TurnReducer.finalText(finalProgress)
-            addLog("turn 完成：status=${finalProgress.status}，回复 ${reply.length} 字符")
+            addLog(L10n.t("turn 完成：status=${finalProgress.status}，回复 ${reply.length} 字符", "turn 完成：status=${finalProgress.status}，回覆 ${reply.length} 字元", "Turn completed: status=${finalProgress.status}, reply length ${reply.length}"))
             Result.success(reply)
         } catch (t: Throwable) {
-            addLog("测试 turn 异常：${t.message ?: t}")
+            addLog(L10n.t("测试 turn 异常：${t.message ?: t}", "測試 turn 異常：${t.message ?: t}", "Test turn error: ${t.message ?: t}"))
             Result.failure(t)
         } finally {
             collector?.cancel()

@@ -1,3 +1,4 @@
+// © 2026 kkkzheli — Codex for Android (kkkzheli)
 pluginManagement {
     repositories {
         google()

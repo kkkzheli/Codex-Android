@@ -1,5 +1,7 @@
+// © 2026 kkkzheli — Codex for Android (kkkzheli)
 package com.kkkzheli.codexandroid.ui
 
+import com.kkkzheli.codexandroid.app.L10n
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -62,10 +64,10 @@ fun DiagnosticsScreen(
             }
 
             item {
-                SectionCard(title = if (state.smokePassed) "PRoot 自检完成" else "运行环境", busy = state.busy) {
+                SectionCard(title = if (state.smokePassed) L10n.t("PRoot 自检完成", "PRoot 自檢完成", "PRoot self-check done") else L10n.t("运行环境", "執行環境", "Runtime"), busy = state.busy) {
                     if (state.bootSteps.isEmpty()) {
                         Text(
-                            text = "尚未开始",
+                            text = L10n.t("尚未开始", "尚未開始", "Not started"),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -89,7 +91,7 @@ fun DiagnosticsScreen(
             state.smokeOutput?.let { output ->
                 item {
                     Text(
-                        text = "PRoot 输出",
+                        text = L10n.t("PRoot 输出", "PRoot 輸出", "PRoot output"),
                         style = MaterialTheme.typography.titleMedium,
                     )
                     SelectionContainer {
@@ -104,14 +106,14 @@ fun DiagnosticsScreen(
             }
 
             item {
-                SectionCard(title = "Codex 引擎", busy = state.engineBusy) {
+                SectionCard(title = L10n.t("Codex 引擎", "Codex 引擎", "Codex engine"), busy = state.engineBusy) {
                     Text(
-                        text = "状态：${state.engineState}",
+                        text = L10n.t("状态：${state.engineState}", "狀態：${state.engineState}", "Status: ${state.engineState}"),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     state.modelsSummary?.let { summary ->
                         Text(
-                            text = "模型：$summary",
+                            text = L10n.t("模型：$summary", "模型：$summary", "Model: $summary"),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -121,18 +123,18 @@ fun DiagnosticsScreen(
                             onClick = onStartEngine,
                             enabled = !state.engineBusy && !state.engineReady && state.smokePassed,
                         ) {
-                            Text("启动引擎")
+                            Text(L10n.t("启动引擎", "啟動引擎", "Start engine"))
                         }
                         OutlinedButton(
                             onClick = onStopEngine,
                             enabled = state.engineReady || state.engineBusy,
                         ) {
-                            Text("停止引擎")
+                            Text(L10n.t("停止引擎", "停止引擎", "Stop engine"))
                         }
                     }
                     if (state.systemProxyEnabled) {
                         Text(
-                            text = "系统代理：已自动检测并传给引擎",
+                            text = L10n.t("系统代理：已自动检测并传给引擎", "系統代理：已自動偵測並傳給引擎", "System proxy: auto-detected and passed to the engine"),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -141,9 +143,9 @@ fun DiagnosticsScreen(
             }
 
             item {
-                SectionCard(title = "OpenAI 账号", busy = state.loginPending) {
+                SectionCard(title = L10n.t("OpenAI 账号", "OpenAI 帳號", "OpenAI account"), busy = state.loginPending) {
                     Text(
-                        text = "账号：${state.accountLabel}",
+                        text = L10n.t("账号：${state.accountLabel}", "帳號：${state.accountLabel}", "Account: ${state.accountLabel}"),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     state.loginHint?.let { hint ->
@@ -157,7 +159,7 @@ fun DiagnosticsScreen(
                         SelectionContainer {
                             Column {
                                 Text(
-                                    text = "验证码：${code.userCode}",
+                                    text = L10n.t("验证码：${code.userCode}", "驗證碼：${code.userCode}", "Code: ${code.userCode}"),
                                     style = MaterialTheme.typography.titleLarge,
                                 )
                                 Text(
@@ -179,24 +181,24 @@ fun DiagnosticsScreen(
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button(onClick = onBrowserLogin, enabled = state.engineReady) {
-                            Text("浏览器登录")
+                            Text(L10n.t("浏览器登录", "瀏覽器登入", "Browser sign-in"))
                         }
                         OutlinedButton(onClick = onDeviceCodeLogin, enabled = state.engineReady) {
-                            Text("设备码登录")
+                            Text(L10n.t("设备码登录", "裝置碼登入", "Device code sign-in"))
                         }
                     }
                     if (state.loginUrl != null || state.deviceCode != null) {
                         OutlinedButton(onClick = onReopenUrl) {
-                            Text("重新打开登录页面")
+                            Text(L10n.t("重新打开登录页面", "重新開啟登入頁面", "Reopen sign-in page"))
                         }
                     }
                 }
             }
 
             item {
-                SectionCard(title = "最小对话测试", busy = state.turnRunning) {
+                SectionCard(title = L10n.t("最小对话测试", "最小對話測試", "Minimal conversation test"), busy = state.turnRunning) {
                     Text(
-                        text = "发送固定提示词，验证在线模型能流式返回。",
+                        text = L10n.t("发送固定提示词，验证在线模型能流式返回。", "傳送固定提示詞，驗證線上模型能串流返回。", "Send a fixed prompt to verify the online model streams a reply."),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -204,7 +206,7 @@ fun DiagnosticsScreen(
                         onClick = onSendTest,
                         enabled = state.engineReady && !state.turnRunning,
                     ) {
-                        Text(if (state.turnRunning) "等待回复…" else "发送测试消息")
+                        Text(if (state.turnRunning) L10n.t("等待回复…", "等待回覆…", "Waiting for reply…") else L10n.t("发送测试消息", "傳送測試訊息", "Send test message"))
                     }
                     if (state.streamingText.isNotEmpty() || state.turnRunning) {
                         SelectionContainer {
@@ -219,14 +221,14 @@ fun DiagnosticsScreen(
                     }
                     state.turnResult?.let { result ->
                         Text(
-                            text = "完成：$result",
+                            text = L10n.t("完成：$result", "完成：$result", "Done: $result"),
                             color = MaterialTheme.colorScheme.primary,
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
                     state.turnError?.let { error ->
                         Text(
-                            text = "失败：$error",
+                            text = L10n.t("失败：$error", "失敗：$error", "Failed: $error"),
                             color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodyMedium,
                         )
@@ -237,7 +239,7 @@ fun DiagnosticsScreen(
             if (state.logs.isNotEmpty()) {
                 item {
                     Text(
-                        text = "引擎日志（最近 ${minOf(state.logs.size, 60)} 条）",
+                        text = L10n.t("引擎日志（最近 ${minOf(state.logs.size, 60)} 条）", "引擎日誌（最近 ${minOf(state.logs.size, 60)} 條）", "Engine logs (latest ${minOf(state.logs.size, 60)})"),
                         style = MaterialTheme.typography.titleMedium,
                     )
                     SelectionContainer {
@@ -254,10 +256,10 @@ fun DiagnosticsScreen(
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(onClick = onRetry, enabled = !state.busy && !state.engineBusy) {
-                        Text("重新自检")
+                        Text(L10n.t("重新自检", "重新自檢", "Re-run self-check"))
                     }
                     OutlinedButton(onClick = onClear, enabled = !state.busy && !state.engineBusy) {
-                        Text("清除环境重建")
+                        Text(L10n.t("清除环境重建", "清除環境重建", "Clear and rebuild environment"))
                     }
                 }
             }

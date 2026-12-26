@@ -1,0 +1,320 @@
+// © 2026 kkkzheli — Codex for Android (kkkzheli)
+package com.kkkzheli.codexandroid.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.kkkzheli.codexandroid.R
+import com.kkkzheli.codexandroid.app.AppUiState
+import com.kkkzheli.codexandroid.app.SlashCommand
+import com.kkkzheli.codexandroid.ui.theme.CodexColors
+import com.kkkzheli.codexandroid.usage.UsageFormat
+
+fun contextPercentUsed(state: AppUiState): Int? {
+    val usage = state.threadTokenUsage ?: return null
+    val window = usage.contextWindow ?: return null
+    if (window <= 0) return null
+    return ((usage.totalTokens * 100) / window).toInt().coerceIn(0, 100)
+}
+
+@Composable
+fun ContextUsageBar(percentUsed: Int, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(6.dp)
+            .clip(RoundedCornerShape(3.dp))
+            .background(Color(0xFF3A3A3A)),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth((percentUsed / 100f).coerceIn(0f, 1f))
+                .height(6.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(if (percentUsed >= 85) CodexColors.Orange else CodexColors.Accent),
+        )
+    }
+}
+
+@Composable
+private fun InfoRow(label: String, value: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text = label, fontSize = 14.sp, color = CodexColors.TextPrimary, modifier = Modifier.weight(1f))
+        Text(text = value, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = CodexColors.TextPrimary)
+    }
+}
+
+@Composable
+fun ContextDialog(state: AppUiState, onDismiss: () -> Unit, onCompact: () -> Unit) {
+    val usage = state.threadTokenUsage
+    val percent = contextPercentUsed(state)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = CodexColors.Menu,
+        titleContentColor = CodexColors.TextPrimary,
+        textContentColor = CodexColors.TextSecondary,
+        title = { Text(stringResource(R.string.context_dialog_title), fontWeight = FontWeight.SemiBold) },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                if (usage == null) {
+                    Text(stringResource(R.string.context_empty), fontSize = 13.sp)
+                } else {
+                    val window = usage.contextWindow
+                    InfoRow(
+                        stringResource(R.string.context_window),
+                        if (window != null && window > 0) UsageFormat.tokenCount(window) else stringResource(R.string.context_window_unknown),
+                    )
+                    InfoRow(stringResource(R.string.context_used), UsageFormat.tokenCount(usage.totalTokens))
+                    if (percent != null) {
+                        InfoRow(stringResource(R.string.context_percent), "$percent%")
+                        Spacer(Modifier.height(4.dp))
+                        ContextUsageBar(percentUsed = percent)
+                    }
+                    HorizontalDivider(color = CodexColors.Divider, modifier = Modifier.padding(vertical = 8.dp))
+                    InfoRow(stringResource(R.string.usage_tokens_input), UsageFormat.tokenCount(usage.inputTokens))
+                    InfoRow(stringResource(R.string.usage_tokens_output), UsageFormat.tokenCount(usage.outputTokens))
+                    InfoRow(stringResource(R.string.usage_tokens_reasoning), UsageFormat.tokenCount(usage.reasoningOutputTokens))
+                    InfoRow(stringResource(R.string.usage_tokens_cached), UsageFormat.tokenCount(usage.cachedInputTokens))
+                    if (window == null) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(stringResource(R.string.context_window_hint), fontSize = 12.sp, color = CodexColors.TextMuted)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.common_close), color = CodexColors.AccentSoft)
+            }
+        },
+        dismissButton = if (usage != null) {
+            {
+                TextButton(
+                    onClick = {
+                        onCompact()
+                        onDismiss()
+                    },
+                ) {
+                    Text(stringResource(R.string.context_compact), color = CodexColors.TextSecondary)
+                }
+            }
+        } else {
+            null
+        },
+    )
+}
+
+@Composable
+fun StatusDialog(
+    state: AppUiState,
+    onDismiss: () -> Unit,
+    onCompact: () -> Unit,
+    onUpgrade: () -> Unit,
+    onLearnMore: () -> Unit,
+) {
+    val threadId = state.threadView?.threadId ?: (state.screen as? Screen.Session)?.threadId
+    val percent = contextPercentUsed(state)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = CodexColors.Menu,
+        titleContentColor = CodexColors.TextPrimary,
+        textContentColor = CodexColors.TextSecondary,
+        title = { Text(stringResource(R.string.status_dialog_title), fontWeight = FontWeight.SemiBold) },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                InfoRow(stringResource(R.string.status_thread_id), threadId ?: "—")
+                InfoRow(stringResource(R.string.status_model), state.selectedModel ?: "—")
+                InfoRow(stringResource(R.string.status_approval), accessModeTitle(state.runMode))
+                InfoRow(stringResource(R.string.context_percent), percent?.let { "$it%" } ?: "—")
+                state.threadTokenUsage?.let { InfoRow(stringResource(R.string.status_thread_tokens), UsageFormat.tokenCount(it.totalTokens)) }
+                HorizontalDivider(color = CodexColors.Divider, modifier = Modifier.padding(vertical = 8.dp))
+                Text(stringResource(R.string.usage_dialog_title), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = CodexColors.TextPrimary)
+                Spacer(Modifier.height(4.dp))
+                UsageSection(
+                    usage = effectiveUsage(state),
+                    loading = state.usageLoading,
+                    onUpgrade = { onDismiss(); onUpgrade() },
+                    onLearnMore = { onDismiss(); onLearnMore() },
+                )
+                HorizontalDivider(color = CodexColors.Divider, modifier = Modifier.padding(vertical = 8.dp))
+                Text(stringResource(R.string.usage_tokens_title), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = CodexColors.TextPrimary)
+                Spacer(Modifier.height(4.dp))
+                TokenStatsSection(state)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.common_close), color = CodexColors.AccentSoft)
+            }
+        },
+        dismissButton = if (state.threadView != null) {
+            {
+                TextButton(
+                    onClick = {
+                        onCompact()
+                        onDismiss()
+                    },
+                ) {
+                    Text(stringResource(R.string.context_compact), color = CodexColors.TextSecondary)
+                }
+            }
+        } else {
+            null
+        },
+    )
+}
+
+@Composable
+fun McpDialog(state: AppUiState, onDismiss: () -> Unit, onRefresh: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = CodexColors.Menu,
+        titleContentColor = CodexColors.TextPrimary,
+        textContentColor = CodexColors.TextSecondary,
+        title = { Text(stringResource(R.string.slash_mcp_title), fontWeight = FontWeight.SemiBold) },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                when {
+                    state.mcpLoading && state.mcpServers.isEmpty() -> Text(stringResource(R.string.library_loading), fontSize = 13.sp)
+                    state.mcpError != null && state.mcpServers.isEmpty() -> Text(state.mcpError, fontSize = 13.sp, color = CodexColors.Danger)
+                    state.mcpServers.isEmpty() -> Text(stringResource(R.string.slash_mcp_empty), fontSize = 13.sp)
+                    else -> state.mcpServers.forEach { server ->
+                        val auth = when (server.authStatus) {
+                            "bearerToken" -> "Bearer Token"
+                            "oauth" -> "OAuth"
+                            else -> server.authStatus
+                        }
+                        InfoRow(
+                            server.name,
+                            stringResource(R.string.slash_mcp_tools, server.tools) + if (auth.isNotBlank()) " · $auth" else "",
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.common_close), color = CodexColors.AccentSoft)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onRefresh) {
+                Text(stringResource(R.string.common_refresh), color = CodexColors.TextSecondary)
+            }
+        },
+    )
+}
+
+@Composable
+fun SlashCommandPopup(matches: List<SlashCommand>, onPick: (SlashCommand) -> Unit) {
+    CodexMenuCard(width = 340.dp) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 360.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 6.dp, vertical = 4.dp),
+        ) {
+            matches.forEach { cmd ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { onPick(cmd) }
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = cmd.command,
+                        fontSize = 13.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = CodexColors.AccentSoft,
+                    )
+                    Spacer(Modifier.height(0.dp))
+                    Box(modifier = Modifier.padding(start = 10.dp).weight(1f)) {
+                        Column {
+                            Text(
+                                text = cmd.title,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = CodexColors.TextPrimary,
+                            )
+                            Text(
+                                text = cmd.description,
+                                fontSize = 12.sp,
+                                color = CodexColors.TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SlashHelpDialog(onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = CodexColors.Menu,
+        titleContentColor = CodexColors.TextPrimary,
+        textContentColor = CodexColors.TextSecondary,
+        title = { Text(stringResource(R.string.slash_help_title), fontWeight = FontWeight.SemiBold) },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                SlashCommand.entries.forEach { command ->
+                    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                        Text(
+                            text = command.command,
+                            fontSize = 13.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = CodexColors.AccentSoft,
+                            modifier = Modifier.padding(end = 10.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(command.title, fontSize = 14.sp, color = CodexColors.TextPrimary)
+                            Text(command.description, fontSize = 12.sp, color = CodexColors.TextSecondary)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.common_close), color = CodexColors.AccentSoft)
+            }
+        },
+    )
+}

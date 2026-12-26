@@ -1,9 +1,10 @@
+// © 2026 kkkzheli — Codex for Android (kkkzheli)
 package com.kkkzheli.codexandroid.runtime
 
 import java.io.File
 
 object BootstrapMarker {
-    const val REVISION = "codex-0.180.0-debian-trixie-slim-1"
+    const val REVISION = "codex-0.180.0-debian-trixie-tools-3"
 
     fun isReady(marker: File, rootfs: File): Boolean {
         if (!marker.isFile) return false

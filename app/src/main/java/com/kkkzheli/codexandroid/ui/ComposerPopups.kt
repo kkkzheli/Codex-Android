@@ -1,3 +1,4 @@
+// © 2026 kkkzheli — Codex for Android (kkkzheli)
 package com.kkkzheli.codexandroid.ui
 
 import androidx.compose.foundation.background
@@ -148,7 +149,7 @@ fun ModelEffortPopup(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
-                    text = state.selectedEffort?.let { effortLabel(it) } ?: "默认",
+                    text = state.selectedEffort?.let { effortLabel(it) } ?: stringResource(R.string.session_model_default_tag),
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = CodexColors.TextPrimary,
@@ -320,17 +321,17 @@ fun AddMenuPopup(onItemClick: (String) -> Unit) {
 @Composable
 fun WorkAddMenuPopup(onItemClick: (String) -> Unit) {
     val icons = mapOf(
-        "文件和文件夹" to Icons.Outlined.AttachFile,
-        "在项目中工作" to Icons.Outlined.Folder,
-        "绘图" to Icons.Outlined.Draw,
+        workAddLabelFiles() to Icons.Outlined.AttachFile,
+        workAddLabelProject() to Icons.Outlined.Folder,
+        workAddLabelDraw() to Icons.Outlined.Draw,
         "Finances" to Icons.Outlined.Paid,
         "Canva" to Icons.Outlined.Brush,
         "Browser Use" to Icons.Outlined.Public,
         "Google Calendar" to Icons.Outlined.CalendarMonth,
         "Outlook Email" to Icons.Outlined.Mail,
         "Hugging Face" to Icons.Outlined.EmojiEmotions,
-        "目标" to Icons.Outlined.TrackChanges,
-        "计划模式" to Icons.Outlined.Lightbulb,
+        workAddLabelGoal() to Icons.Outlined.TrackChanges,
+        workAddLabelPlan() to Icons.Outlined.Lightbulb,
     )
     CodexMenuCard(width = 340.dp) {
         Column(

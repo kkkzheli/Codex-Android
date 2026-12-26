@@ -1,7 +1,14 @@
+// © 2026 kkkzheli — Codex for Android (kkkzheli)
 package com.kkkzheli.codexandroid.ui
 
+import com.kkkzheli.codexandroid.app.L10n
+import android.app.Activity
 import android.content.Context
+import android.content.Intent
+import android.speech.RecognizerIntent
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.scrollBy
@@ -51,6 +58,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,6 +77,8 @@ import androidx.compose.ui.window.PopupProperties
 import com.kkkzheli.codexandroid.R
 import com.kkkzheli.codexandroid.app.AppUiState
 import com.kkkzheli.codexandroid.app.ChatGptTab
+import com.kkkzheli.codexandroid.app.SlashCommand
+import com.kkkzheli.codexandroid.usage.UsageFormat
 import com.kkkzheli.codexandroid.protocol.ChatItem
 import com.kkkzheli.codexandroid.protocol.RunMode
 import com.kkkzheli.codexandroid.protocol.ThreadView
@@ -86,10 +96,11 @@ import com.kkkzheli.codexandroid.ui.theme.CodexColors
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import java.util.Locale
 
 private enum class ComposerPopup { None, Access, Model, Add }
 
-private enum class InfoDialog { Computer, Project }
+private enum class InfoDialog { Computer, Project, Panel }
 
 @Composable
 fun SessionScreen(
@@ -114,6 +125,11 @@ fun SessionScreen(
     workTab: Boolean = false,
     placeholderOverride: String? = null,
     onSelectTab: ((ChatGptTab) -> Unit)? = null,
+    onAttachFile: ((android.net.Uri) -> Unit)? = null,
+    onOpenFinance: (() -> Unit)? = null,
+    onWorkIncognito: (() -> Unit)? = null,
+    onOpenContext: (() -> Unit)? = null,
+    onSlashCommand: ((SlashCommand, String) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -129,6 +145,45 @@ fun SessionScreen(
     var infoDialog by remember { mutableStateOf<InfoDialog?>(null) }
     var composerPopup by remember { mutableStateOf(ComposerPopup.None) }
     var scrollTick by remember { mutableStateOf(0) }
+    val latestInput by rememberUpdatedState(state.input)
+    val attachLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) onAttachFile?.invoke(uri)
+    }
+    var pendingSpeechBase by remember { mutableStateOf("") }
+    val speechLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+            if (!spoken.isNullOrBlank()) onInputChange(pendingSpeechBase + spoken)
+        }
+    }
+    val startSpeech: () -> Unit = {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
+        }
+        pendingSpeechBase = latestInput.takeIf { it.isNotBlank() }?.let { "$it " } ?: ""
+        runCatching { speechLauncher.launch(intent) }.onFailure {
+            toast(context, context.getString(R.string.speech_unavailable))
+        }
+    }
+    val prefill: (String) -> Unit = { prefix ->
+        val current = latestInput
+        onInputChange(if (current.isBlank()) prefix else prefix + current)
+    }
+    val onAddMenuItem: (String) -> Unit = { label ->
+        composerPopup = ComposerPopup.None
+        when (label) {
+            context.getString(R.string.add_files), workAddLabelFiles() -> attachLauncher.launch(arrayOf("*/*"))
+            context.getString(R.string.add_goal), workAddLabelGoal() -> prefill(L10n.t("目标：", "目標：", "Goal: "))
+            context.getString(R.string.add_plan_mode), workAddLabelPlan() -> prefill(
+                L10n.t("请先制定详细计划，再按计划执行：", "請先制定詳細計畫，再按計畫執行：", "Make a detailed plan first, then carry it out: "),
+            )
+            context.getString(R.string.add_draw), workAddLabelDraw() -> prefill(L10n.t("请帮我绘制：", "請幫我繪製：", "Draw for me: "))
+            workAddLabelProject() -> infoDialog = InfoDialog.Project
+            "Finances" -> onOpenFinance?.invoke()
+            else -> prefill(L10n.t("使用 $label 插件：", "使用 $label 外掛：", "Use the $label plugin: "))
+        }
+    }
 
     val view = state.threadView
     val sessionThreadId = (state.screen as? Screen.Session)?.threadId
@@ -164,6 +219,9 @@ fun SessionScreen(
         else -> stringResource(R.string.composer_placeholder_new)
     }
     val running = view?.activeTurnId != null
+    val slashMatches = SlashCommand.matching(state.input)
+    val contextInfo = state.threadTokenUsage
+    val contextPercent = contextPercentUsed(state)
 
     Box(modifier = modifier.fillMaxSize().background(CodexColors.Main)) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -173,6 +231,8 @@ fun SessionScreen(
                     selected = ChatGptTab.WORK,
                     onSelectTab = { tab -> onSelectTab?.invoke(tab) },
                     onOpenDrawer = onOpenDrawer,
+                    onInfo = { infoDialog = InfoDialog.Panel },
+                    onToggleIncognito = onWorkIncognito,
                 )
             } else if (hasThread) {
                 SessionHeader(
@@ -240,22 +300,56 @@ fun SessionScreen(
             }
 
             Box(modifier = Modifier.fillMaxWidth()) {
-                CodexComposer(
-                    input = state.input,
-                    sending = state.sending,
-                    activeTurn = running,
-                    enabled = inputEnabled,
-                    runMode = state.runMode,
-                    isNewThread = isNewChat && !running && !workTab,
-                    workBar = workTab,
-                    placeholder = placeholder,
-                    modelEffortLabel = modelEffortLabel,
-                    onInputChange = onInputChange,
-                    onSend = {
-                        scrollTick++
-                        composerPopup = ComposerPopup.None
-                        onSend()
-                    },
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    if (contextInfo != null && !workTab) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(end = 16.dp, bottom = 2.dp),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            ContextChip(
+                                percent = contextPercent,
+                                tokens = contextInfo.totalTokens,
+                                windowTokens = contextInfo.contextWindow,
+                                onClick = { onOpenContext?.invoke() },
+                            )
+                        }
+                    }
+                    CodexComposer(
+                        input = state.input,
+                        sending = state.sending,
+                        activeTurn = running,
+                        enabled = inputEnabled,
+                        runMode = state.runMode,
+                        isNewThread = isNewChat && !running && !workTab,
+                        workBar = workTab,
+                        placeholder = placeholder,
+                        modelEffortLabel = modelEffortLabel,
+                        onInputChange = onInputChange,
+                        onSend = {
+                            scrollTick++
+                            composerPopup = ComposerPopup.None
+                            val parsed = SlashCommand.parse(latestInput)
+                            if (parsed != null) {
+                                val (cmd, arg) = parsed
+                                when {
+                                    cmd == SlashCommand.MODEL -> {
+                                        onInputChange("")
+                                        composerPopup = ComposerPopup.Model
+                                    }
+
+                                    cmd.takesArg && arg.isBlank() -> {
+                                        toast(context, context.getString(R.string.slash_goal_hint))
+                                    }
+
+                                    else -> {
+                                        onInputChange("")
+                                        onSlashCommand?.invoke(cmd, arg)
+                                    }
+                                }
+                            } else {
+                                onSend()
+                            }
+                        },
                     onStop = onStop,
                     onSteer = {
                         scrollTick++
@@ -273,8 +367,9 @@ fun SessionScreen(
                     },
                     onProjectClick = { infoDialog = InfoDialog.Project },
                     onComputerClick = { infoDialog = InfoDialog.Computer },
-                    onMicClick = { toast(context, context.getString(R.string.composer_mic)) },
+                    onMicClick = startSpeech,
                 )
+                }
                 when (composerPopup) {
                     ComposerPopup.Access -> Popup(
                         popupPositionProvider = AboveAnchorPositionProvider(horizontalMarginPx = marginPx, gapPx = gapPx),
@@ -316,23 +411,39 @@ fun SessionScreen(
                         properties = PopupProperties(focusable = true),
                     ) {
                         if (workTab) {
-                            WorkAddMenuPopup(
-                                onItemClick = { label ->
-                                    composerPopup = ComposerPopup.None
-                                    toast(context, context.getString(R.string.coming_soon, label))
-                                },
-                            )
+                            WorkAddMenuPopup(onItemClick = onAddMenuItem)
                         } else {
-                            AddMenuPopup(
-                                onItemClick = { label ->
-                                    composerPopup = ComposerPopup.None
-                                    toast(context, context.getString(R.string.coming_soon, label))
-                                },
-                            )
+                            AddMenuPopup(onItemClick = onAddMenuItem)
                         }
                     }
 
                     ComposerPopup.None -> Unit
+                }
+                if (slashMatches.isNotEmpty() && composerPopup == ComposerPopup.None) {
+                    Popup(
+                        popupPositionProvider = AboveAnchorPositionProvider(horizontalMarginPx = marginPx, gapPx = gapPx),
+                        onDismissRequest = {},
+                        properties = PopupProperties(focusable = false),
+                    ) {
+                        SlashCommandPopup(
+                            matches = slashMatches,
+                            onPick = { cmd ->
+                                when {
+                                    cmd == SlashCommand.MODEL -> {
+                                        onInputChange("")
+                                        composerPopup = ComposerPopup.Model
+                                    }
+
+                                    cmd.takesArg -> onInputChange(cmd.command + " ")
+
+                                    else -> {
+                                        onInputChange("")
+                                        onSlashCommand?.invoke(cmd, "")
+                                    }
+                                }
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -383,6 +494,11 @@ fun SessionScreen(
                 titleRes = R.string.composer_project_title
                 messageRes = R.string.composer_project_message
             }
+
+            InfoDialog.Panel -> {
+                titleRes = R.string.chatgpt_panel
+                messageRes = R.string.chatgpt_panel_unavailable
+            }
         }
         AlertDialog(
             onDismissRequest = { infoDialog = null },
@@ -402,6 +518,44 @@ fun SessionScreen(
 
 private fun toast(context: Context, text: String) {
     Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+}
+
+@Composable
+private fun ContextChip(
+    percent: Int?,
+    tokens: Long,
+    windowTokens: Long?,
+    onClick: () -> Unit,
+) {
+    val label = when {
+        percent != null -> stringResource(R.string.context_chip, percent)
+        else -> stringResource(R.string.context_chip_tokens, UsageFormat.tokenCount(tokens))
+    }
+    val tint = when {
+        percent != null && percent >= 85 -> CodexColors.Accent
+        else -> CodexColors.TextSecondary
+    }
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(Color(0x1AFFFFFF))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(tint),
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            color = CodexColors.TextSecondary,
+        )
+    }
 }
 
 @Composable
@@ -583,7 +737,7 @@ private fun LoadFailedView(message: String, onRetry: () -> Unit) {
 
 @Composable
 private fun EngineFailedBanner(state: AppUiState, onRestartEngine: () -> Unit) {
-    if (!state.engineState.startsWith("失败")) return
+    if (!state.engineState.startsWith(L10n.t("失败", "失敗", "Failed"))) return
     Surface(color = CodexColors.Menu, modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
@@ -863,11 +1017,11 @@ private fun TurnStatusRow(entry: ChatEntry.TurnStatus, usage: TokenUsage?) {
 }
 
 internal fun effortLabel(effort: String): String = when (effort.lowercase()) {
-    "minimal" -> "极低"
-    "low" -> "低"
-    "medium" -> "中"
-    "high" -> "高"
-    "xhigh" -> "超高"
-    "max" -> "最高"
+    "minimal" -> L10n.t("极低", "極低", "Minimal")
+    "low" -> L10n.t("低", "低", "Low")
+    "medium" -> L10n.t("中", "中", "Medium")
+    "high" -> L10n.t("高", "高", "High")
+    "xhigh" -> L10n.t("超高", "超高", "Extra high")
+    "max" -> L10n.t("最高", "最高", "Max")
     else -> effort
 }

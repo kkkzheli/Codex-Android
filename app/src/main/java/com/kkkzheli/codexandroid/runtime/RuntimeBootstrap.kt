@@ -1,5 +1,7 @@
+// © 2026 kkkzheli — Codex for Android (kkkzheli)
 package com.kkkzheli.codexandroid.runtime
 
+import com.kkkzheli.codexandroid.app.L10n
 import android.content.Context
 import java.io.File
 import java.io.FileOutputStream
@@ -15,12 +17,12 @@ class RuntimeBootstrap(
 
     suspend fun prepare(onStep: (String) -> Unit): Result<Unit> = withContext(Dispatchers.IO) {
         try {
-            onStep("检查运行环境")
+            onStep(L10n.t("检查运行环境", "檢查執行環境", "Checking runtime"))
             if (BootstrapMarker.isReady(paths.marker, paths.rootfs)) {
                 // The active network may have changed since first launch; refresh DNS.
                 writeResolvConf()
                 ensureCaCertificates(onStep)
-                onStep("运行环境已就绪")
+                onStep(L10n.t("运行环境已就绪", "執行環境已就緒", "Runtime ready"))
                 return@withContext Result.success(Unit)
             }
 
@@ -68,7 +70,7 @@ class RuntimeBootstrap(
     }
 
     private suspend fun extractRootfs(onStep: (String) -> Unit) {
-        onStep("解压 Debian 根文件系统")
+        onStep(L10n.t("解压 Debian 根文件系统", "解壓縮 Debian 根檔案系統", "Extracting Debian root filesystem"))
         val archive = File(paths.cacheDir, "bootstrap-rootfs.tgz")
         try {
             copyAsset("runtime/debian-rootfs.tgz", archive)
@@ -82,7 +84,7 @@ class RuntimeBootstrap(
     }
 
     private suspend fun extractCodex(onStep: (String) -> Unit) {
-        onStep("解压 Codex 0.180.0")
+        onStep(L10n.t("解压 Codex 0.180.0", "解壓縮 Codex 0.180.0", "Extracting Codex 0.180.0"))
         val archive = File(paths.cacheDir, "bootstrap-codex.tgz")
         val extractDir = File(paths.rootfs, "usr/local/lib/codex-extract")
         try {
@@ -125,7 +127,7 @@ class RuntimeBootstrap(
     }
 
     private suspend fun prepareRuntimeConfig(onStep: (String) -> Unit) {
-        onStep("准备运行配置")
+        onStep(L10n.t("准备运行配置", "準備執行設定", "Preparing runtime config"))
         File(paths.rootfs, "root/.codex").mkdirs()
         paths.workspace.mkdirs()
         for (directory in listOf("dev", "proc", "sys", "tmp", "etc")) {
@@ -136,7 +138,7 @@ class RuntimeBootstrap(
 
     private fun ensureCaCertificates(onStep: (String) -> Unit) {
         if (CaCertificates.isInstalled(paths.rootfs)) return
-        onStep("安装 CA 证书")
+        onStep(L10n.t("安装 CA 证书", "安裝 CA 憑證", "Installing CA certificates"))
         val bundle = File(paths.rootfs, CaCertificates.GUEST_PATH)
         bundle.parentFile?.mkdirs()
         copyAsset(CaCertificates.ASSET_PATH, bundle)

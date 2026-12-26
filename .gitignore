@@ -13,3 +13,9 @@ app/src/main/jniLibs/
 captures/
 *.apk
 *.hprof
+keystore.properties
+*.jks
+*.keystore
+*.p12
+*.pfx
+signing/

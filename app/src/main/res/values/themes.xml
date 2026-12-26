@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- © 2026 kkkzheli — Codex for Android (kkkzheli) -->
 <resources>
     <style name="Theme.CodexAndroid" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/codex_background</item>

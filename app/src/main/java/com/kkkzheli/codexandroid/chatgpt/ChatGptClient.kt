@@ -1,5 +1,7 @@
+// © 2026 kkkzheli — Codex for Android (kkkzheli)
 package com.kkkzheli.codexandroid.chatgpt
 
+import com.kkkzheli.codexandroid.app.L10n
 import java.io.BufferedReader
 import java.io.IOException
 import java.io.InputStreamReader
@@ -8,6 +10,9 @@ import java.net.Proxy
 import java.net.URL
 import java.util.TimeZone
 import java.util.UUID
+import com.kkkzheli.codexandroid.usage.AccountProfile
+import com.kkkzheli.codexandroid.usage.UsageParsing
+import com.kkkzheli.codexandroid.usage.UsageSnapshot
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -54,11 +59,8 @@ class ChatGptClient(
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) " +
             "Chrome/142.0.0.0 Safari/537.36"
 
-    @Volatile
-    private var cachedSentinel: Pair<Long, Map<String, String>>? = null
-
     private fun requireCredentials(): ChatGptAuth.Credentials =
-        credentials() ?: throw ChatGptApiException(401, "unauthorized", "未找到 ChatGPT 登录凭据，请先登录")
+        credentials() ?: throw ChatGptApiException(401, "unauthorized", L10n.t("未找到 ChatGPT 登录凭据，请先登录", "找不到 ChatGPT 登入憑據，請先登入", "ChatGPT credentials not found. Please sign in first."))
 
     private fun baseHeaders(creds: ChatGptAuth.Credentials): MutableMap<String, String> = mutableMapOf(
         "Authorization" to "Bearer ${creds.accessToken}",
@@ -101,16 +103,18 @@ class ChatGptClient(
         val status = connection.responseCode
         val raw = runCatching { connection.errorStream?.bufferedReader()?.use { it.readText() } }.getOrNull().orEmpty()
         val parsed = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull()
-        val detail = (parsed?.get("detail") as? JsonPrimitive)?.content
+        val detail = (parsed?.get("detail") as? JsonPrimitive)?.takeIf { it.isString }?.content
+            ?: (parsed?.get("detail") as? JsonObject)?.let { (it["message"] as? JsonPrimitive)?.content }
             ?: (parsed?.get("error") as? JsonObject)?.let { (it["message"] as? JsonPrimitive)?.content }
             ?: (parsed?.get("message") as? JsonPrimitive)?.content
         val code = (parsed?.get("error") as? JsonObject)?.let { (it["code"] as? JsonPrimitive)?.content }
+            ?: (parsed?.get("detail") as? JsonObject)?.let { (it["code"] as? JsonPrimitive)?.content }
         val message = when {
             detail != null -> detail
-            status == 401 -> "ChatGPT 登录状态已失效，请重新登录"
-            status == 403 -> "ChatGPT 拒绝了该请求（HTTP 403）"
-            status == 429 -> "请求过于频繁，请稍后再试"
-            else -> "ChatGPT 请求失败（HTTP $status）"
+            status == 401 -> L10n.t("ChatGPT 登录状态已失效，请重新登录", "ChatGPT 登入狀態已失效，請重新登入", "Your ChatGPT session has expired. Please sign in again.")
+            status == 403 -> L10n.t("ChatGPT 拒绝了该请求（HTTP 403）", "ChatGPT 拒絕了該請求（HTTP 403）", "ChatGPT rejected the request (HTTP 403)")
+            status == 429 -> L10n.t("请求过于频繁，请稍后再试", "請求過於頻繁，請稍後再試", "Too many requests. Please try again later.")
+            else -> L10n.t("ChatGPT 请求失败（HTTP $status）", "ChatGPT 請求失敗（HTTP $status）", "ChatGPT request failed (HTTP $status)")
         }
         return ChatGptApiException(status, code, message)
     }
@@ -171,68 +175,56 @@ class ChatGptClient(
         return base.toString()
     }
 
-    private fun sentinelHeaders(): Map<String, String> {
-        val now = System.currentTimeMillis()
-        cachedSentinel?.let { (expiresAt, headers) ->
-            if (now < expiresAt) return headers
-        }
-        synchronized(this) {
-            cachedSentinel?.let { (expiresAt, headers) ->
-                if (now < expiresAt) return headers
-            }
-            val p = "gAAAAAC" + ChatGptPow.base64Json(fingerprintPayload(0, 0))
-            val prepareBody = buildJsonObject { put("p", p) }.toString()
-            val prepareRaw = requestText(
-                "/backend-api/sentinel/chat-requirements/prepare",
-                "POST",
-                prepareBody,
-                mapOf("Accept" to "*/*"),
-            )
-            val prepare = json.parseToJsonElement(prepareRaw).jsonObject
-            val chatReq = (prepare["chatRequirements"] as? JsonObject) ?: prepare
-            val token = (chatReq["token"] as? JsonPrimitive)?.content
-            val headers = LinkedHashMap<String, String>()
-            var expiresInSeconds = 300L
-            if (!token.isNullOrBlank()) {
-                headers["openai-sentinel-chat-requirements-token"] = token
-            } else {
-                val pow = chatReq["proofofwork"] as? JsonObject
-                val powRequired = (pow?.get("required") as? JsonPrimitive)?.content == "true"
-                val prepareToken = (chatReq["prepare_token"] as? JsonPrimitive)?.content
-                    ?: throw ChatGptApiException(500, "sentinel", "无法获取 ChatGPT 会话校验令牌")
-                var proofToken: String? = null
-                if (powRequired && pow != null) {
-                    val seed = (pow["seed"] as? JsonPrimitive)?.content.orEmpty()
-                    val difficulty = (pow["difficulty"] as? JsonPrimitive)?.content.orEmpty()
-                    proofToken = ChatGptPow.solvePow(
-                        seed = seed,
-                        difficulty = difficulty,
-                        baseJson = { iteration, elapsedMs -> fingerprintPayload(iteration, elapsedMs) },
-                    ) ?: throw ChatGptApiException(500, "pow", "ChatGPT 校验计算失败")
-                }
-                val finalizeBody = buildJsonObject {
-                    put("prepare_token", prepareToken)
-                    if (proofToken != null) put("proofofwork", proofToken)
-                }.toString()
-                val finalizeRaw = requestText(
-                    "/backend-api/sentinel/chat-requirements/finalize",
-                    "POST",
-                    finalizeBody,
-                    mapOf("Accept" to "*/*"),
-                )
-                val finalize = json.parseToJsonElement(finalizeRaw).jsonObject
-                val finalToken = (finalize["token"] as? JsonPrimitive)?.content
-                    ?: throw ChatGptApiException(500, "sentinel", "ChatGPT 会话校验失败")
-                headers["openai-sentinel-chat-requirements-token"] = finalToken
-                if (proofToken != null) headers["openai-sentinel-proof-token"] = proofToken
-                expiresInSeconds = (finalize["expire_after"] as? JsonPrimitive)?.content?.toDoubleOrNull()?.toLong() ?: 300L
-                if (expiresInSeconds <= 0) expiresInSeconds = 300L
-            }
-            // Refresh a little before the server-side expiry.
-            val ttlMs = ((expiresInSeconds - 30L).coerceAtLeast(30L)) * 1000L
-            cachedSentinel = (now + ttlMs) to headers
+    // Sentinel tokens are single-use: reusing one for a second conversation request fails with
+    // 403 "Unusual activity has been detected from your device", so every send runs the full
+    // prepare -> proof-of-work -> finalize handshake.
+    private fun freshSentinelHeaders(): Map<String, String> {
+        val p = "gAAAAAC" + ChatGptPow.base64Json(fingerprintPayload(0, 0))
+        val prepareBody = buildJsonObject { put("p", p) }.toString()
+        val prepareRaw = requestText(
+            "/backend-api/sentinel/chat-requirements/prepare",
+            "POST",
+            prepareBody,
+            mapOf("Accept" to "*/*"),
+        )
+        val prepare = json.parseToJsonElement(prepareRaw).jsonObject
+        val chatReq = (prepare["chatRequirements"] as? JsonObject) ?: prepare
+        val headers = LinkedHashMap<String, String>()
+        val token = (chatReq["token"] as? JsonPrimitive)?.content
+        if (!token.isNullOrBlank()) {
+            headers["openai-sentinel-chat-requirements-token"] = token
             return headers
         }
+        val pow = chatReq["proofofwork"] as? JsonObject
+        val powRequired = (pow?.get("required") as? JsonPrimitive)?.content == "true"
+        val prepareToken = (chatReq["prepare_token"] as? JsonPrimitive)?.content
+            ?: throw ChatGptApiException(500, "sentinel", L10n.t("无法获取 ChatGPT 会话校验令牌", "無法取得 ChatGPT 工作階段校驗權杖", "Could not obtain the ChatGPT sentinel token"))
+        var proofToken: String? = null
+        if (powRequired && pow != null) {
+            val seed = (pow["seed"] as? JsonPrimitive)?.content.orEmpty()
+            val difficulty = (pow["difficulty"] as? JsonPrimitive)?.content.orEmpty()
+            proofToken = ChatGptPow.solvePow(
+                seed = seed,
+                difficulty = difficulty,
+                baseJson = { iteration, elapsedMs -> fingerprintPayload(iteration, elapsedMs) },
+            ) ?: throw ChatGptApiException(500, "pow", L10n.t("ChatGPT 校验计算失败", "ChatGPT 校驗計算失敗", "ChatGPT proof-of-work failed"))
+        }
+        val finalizeBody = buildJsonObject {
+            put("prepare_token", prepareToken)
+            if (proofToken != null) put("proofofwork", proofToken)
+        }.toString()
+        val finalizeRaw = requestText(
+            "/backend-api/sentinel/chat-requirements/finalize",
+            "POST",
+            finalizeBody,
+            mapOf("Accept" to "*/*"),
+        )
+        val finalize = json.parseToJsonElement(finalizeRaw).jsonObject
+        val finalToken = (finalize["token"] as? JsonPrimitive)?.content
+            ?: throw ChatGptApiException(500, "sentinel", L10n.t("ChatGPT 会话校验失败", "ChatGPT 工作階段校驗失敗", "ChatGPT session verification failed"))
+        headers["openai-sentinel-chat-requirements-token"] = finalToken
+        if (proofToken != null) headers["openai-sentinel-proof-token"] = proofToken
+        return headers
     }
 
     // ---- public api -----------------------------------------------------------------------
@@ -262,6 +254,31 @@ class ChatGptClient(
         Unit
     }
 
+    suspend fun getMe(): AccountProfile = flowOnIo {
+        val raw = requestText("/backend-api/me", "GET", headers = mapOf("Accept" to "application/json"))
+        UsageParsing.parseProfile(raw) ?: throw ChatGptApiException(500, "profile", L10n.t("无法读取 ChatGPT 账户资料", "無法讀取 ChatGPT 帳戶資料", "Could not read the ChatGPT profile"))
+    }
+
+    suspend fun getUsage(): UsageSnapshot = flowOnIo {
+        val raw = requestText("/backend-api/wham/usage", "GET", headers = mapOf("Accept" to "application/json"))
+        UsageParsing.parseWhamUsage(raw) ?: throw ChatGptApiException(500, "usage", L10n.t("无法读取 ChatGPT 用量信息", "無法讀取 ChatGPT 用量資訊", "Could not read ChatGPT usage"))
+    }
+
+    suspend fun downloadAvatar(url: String): ByteArray = flowOnIo {
+        val target = URL(url)
+        val connection = (if (proxy() != null) target.openConnection(proxy()) else target.openConnection()) as HttpURLConnection
+        connection.connectTimeout = 15_000
+        connection.readTimeout = 20_000
+        connection.setRequestProperty("User-Agent", userAgent)
+        try {
+            val status = connection.responseCode
+            if (status >= 400) throw ChatGptApiException(status, "avatar", L10n.t("头像下载失败（HTTP $status）", "頭像下載失敗（HTTP $status）", "Avatar download failed (HTTP $status)"))
+            connection.inputStream.use { it.readBytes() }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     suspend fun deleteConversation(id: String) = flowOnIo {
         requestText("/backend-api/conversation/id/$id", "DELETE", null, mapOf("Accept" to "*/*"))
         Unit
@@ -272,15 +289,34 @@ class ChatGptClient(
         parentMessageId: String?,
         prompt: String,
         model: String,
+        historyDisabled: Boolean = false,
+        history: List<ChatGptMessage> = emptyList(),
     ): Flow<ChatGptStreamEvent> = flow {
-        val sentinel = sentinelHeaders()
+        val sentinel = freshSentinelHeaders()
         val nowSeconds = System.currentTimeMillis() / 1000.0
         val timezoneOffsetMin = -TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60000
+        val historyIds = history.map { UUID.randomUUID().toString() }
+        val promptId = UUID.randomUUID().toString()
         val body = buildJsonObject {
             put("action", "next")
             putJsonArray("messages") {
+                if (historyDisabled) {
+                    history.forEachIndexed { index, message ->
+                        addJsonObject {
+                            put("id", historyIds[index])
+                            putJsonObject("author") { put("role", message.role) }
+                            put("create_time", nowSeconds - (history.size - index))
+                            putJsonObject("content") {
+                                put("content_type", "text")
+                                putJsonArray("parts") { add(message.text) }
+                            }
+                            putJsonObject("metadata") {}
+                            put("status", "finished_successfully")
+                        }
+                    }
+                }
                 addJsonObject {
-                    put("id", UUID.randomUUID().toString())
+                    put("id", promptId)
                     putJsonObject("author") { put("role", "user") }
                     put("create_time", nowSeconds)
                     putJsonObject("content") {
@@ -291,11 +327,18 @@ class ChatGptClient(
                     put("status", "finished_successfully")
                 }
             }
-            put("parent_message_id", parentMessageId ?: "client-created-root")
-            if (!conversationId.isNullOrBlank()) put("conversation_id", conversationId)
+            if (historyDisabled) {
+                // Temporary chats are never persisted: follow-ups reuse the ephemeral
+                // conversation_id + parent id with history_and_training_disabled=true.
+                put("parent_message_id", historyIds.lastOrNull() ?: parentMessageId ?: "client-created-root")
+                if (!conversationId.isNullOrBlank()) put("conversation_id", conversationId)
+            } else {
+                put("parent_message_id", parentMessageId ?: "client-created-root")
+                if (!conversationId.isNullOrBlank()) put("conversation_id", conversationId)
+            }
             put("model", model)
             put("timezone_offset_min", timezoneOffsetMin)
-            put("history_and_training_disabled", false)
+            put("history_and_training_disabled", historyDisabled)
             putJsonObject("conversation_mode") { put("kind", "primary_assistant") }
             put("force_paragen", false)
             put("force_rate_limit", false)

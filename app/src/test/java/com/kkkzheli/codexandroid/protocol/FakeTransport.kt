@@ -1,3 +1,4 @@
+// © 2026 kkkzheli — Codex for Android (kkkzheli)
 package com.kkkzheli.codexandroid.protocol
 
 import kotlinx.coroutines.flow.Flow

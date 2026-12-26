@@ -1,5 +1,7 @@
+// © 2026 kkkzheli — Codex for Android (kkkzheli)
 package com.kkkzheli.codexandroid.app
 
+import android.graphics.Bitmap
 import com.kkkzheli.codexandroid.chatgpt.ChatGptConversation
 import com.kkkzheli.codexandroid.chatgpt.ChatGptMessage
 import com.kkkzheli.codexandroid.chatgpt.ChatGptModelOption
@@ -9,6 +11,10 @@ import com.kkkzheli.codexandroid.protocol.ThreadSummary
 import com.kkkzheli.codexandroid.protocol.ThreadView
 import com.kkkzheli.codexandroid.runtime.PendingApproval
 import com.kkkzheli.codexandroid.ui.Screen
+import com.kkkzheli.codexandroid.usage.AccountProfile
+import com.kkkzheli.codexandroid.usage.ThreadTokenUsage
+import com.kkkzheli.codexandroid.usage.TokenUsageSummary
+import com.kkkzheli.codexandroid.usage.UsageSnapshot
 
 data class DeviceCodeInfo(
     val verificationUrl: String,
@@ -24,11 +30,12 @@ data class AppUiState(
     val busy: Boolean = false,
     val smokeOutput: String? = null,
     val smokePassed: Boolean = false,
-    val engineState: String = "未启动",
+    val engineState: String = L10n.t("未启动", "未啟動", "Not started"),
     val engineReady: Boolean = false,
     val engineBusy: Boolean = false,
     val systemProxyEnabled: Boolean = false,
-    val accountLabel: String = "未登录",
+    val accountLabel: String = L10n.t("未登录", "未登入", "Signed out"),
+    val accountPlanType: String? = null,
     val loggedIn: Boolean = false,
     val loginPending: Boolean = false,
     val loginHint: String? = null,
@@ -73,4 +80,49 @@ data class AppUiState(
     val chatGptError: String? = null,
     val chatGptInput: String = "",
     val chatGptParentId: String? = null,
+    val chatGptIncognito: Boolean = false,
+    val chatGptShowIncognitoIntro: Boolean = false,
+    val chatGptStreamingThinkingSummary: String? = null,
+    val chatGptStreamingThinkingText: String = "",
+    val chatGptStreamingRecap: String? = null,
+    // Account profile, quotas and token usage (desktop parity)
+    val profile: AccountProfile? = null,
+    val avatarBitmap: Bitmap? = null,
+    val avatarLoadedUrl: String? = null,
+    val chatGptUsage: UsageSnapshot? = null,
+    val codexUsage: UsageSnapshot? = null,
+    val tokenUsage: TokenUsageSummary? = null,
+    val threadTokenUsage: ThreadTokenUsage? = null,
+    val usageLoading: Boolean = false,
+    val usageUpdatedAt: Long = 0L,
+    // Library / review / plugins screens
+    val libraryThreads: List<ThreadSummary> = emptyList(),
+    val libraryQuery: String = "",
+    val libraryLoading: Boolean = false,
+    val libraryError: String? = null,
+    val reviewRunning: Boolean = false,
+    val reviewError: String? = null,
+    val plugins: List<PluginEntry> = emptyList(),
+    val pluginsLoading: Boolean = false,
+    val pluginsError: String? = null,
+    val usageDialogOpen: Boolean = false,
+    val reviewDialogOpen: Boolean = false,
+    val pluginsDialogOpen: Boolean = false,
+    val libraryDialogOpen: Boolean = false,
+    val moreDialogOpen: Boolean = false,
+    val profileDialogOpen: Boolean = false,
+    // Update checks against GitHub releases and the npm registry (@openai/codex)
+    val updateChecking: Boolean = false,
+    val pendingAppUpdate: AppUpdate? = null,
+    val pendingCodexUpdate: String? = null,
+    val updateDialogOpen: Boolean = false,
+    val updateMessage: String? = null,
+    // Context usage / status / MCP / slash help dialogs
+    val contextDialogOpen: Boolean = false,
+    val statusDialogOpen: Boolean = false,
+    val mcpDialogOpen: Boolean = false,
+    val slashHelpOpen: Boolean = false,
+    val mcpServers: List<McpServerEntry> = emptyList(),
+    val mcpLoading: Boolean = false,
+    val mcpError: String? = null,
 )

@@ -1,11 +1,15 @@
+// © 2026 kkkzheli — Codex for Android (kkkzheli)
 package com.kkkzheli.codexandroid.app
 
 import android.app.Application
 import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.kkkzheli.codexandroid.BuildConfig
+import com.kkkzheli.codexandroid.R
 import com.kkkzheli.codexandroid.chatgpt.ChatGptApiException
 import com.kkkzheli.codexandroid.chatgpt.ChatGptAuth
 import com.kkkzheli.codexandroid.chatgpt.ChatGptClient
@@ -26,6 +30,7 @@ import com.kkkzheli.codexandroid.runtime.RuntimePaths
 import com.kkkzheli.codexandroid.runtime.SystemProxy
 import com.kkkzheli.codexandroid.ui.AppNavigator
 import com.kkkzheli.codexandroid.ui.Screen
+import com.kkkzheli.codexandroid.usage.UsageParsing
 import java.io.File
 import java.net.InetSocketAddress
 import java.net.Proxy
@@ -63,6 +68,9 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
     private var chatGptListJob: Job? = null
     private var chatGptDetailJob: Job? = null
     private val chatGptStreamGen = AtomicInteger(0)
+    private var usageJob: Job? = null
+    private var librarySearchJob: Job? = null
+    private var autoUpdateChecked = false
 
     init {
         viewModelScope.launch {
@@ -119,7 +127,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                     _state.update {
                         it.copy(
                             loginPending = false,
-                            loginHint = "登录成功，正在刷新账号…",
+                            loginHint = L10n.t("登录成功，正在刷新账号…", "登入成功，正在重新整理帳號…", "Signed in. Refreshing account…"),
                             loginUrl = null,
                             deviceCode = null,
                         )
@@ -129,9 +137,9 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                     refreshThreads()
                     if (_state.value.appMode == AppMode.CHATGPT) refreshChatGpt()
                 } else {
-                    val error = params.string("error") ?: "未知错误"
+                    val error = params.string("error") ?: L10n.t("未知错误", "未知錯誤", "Unknown error")
                     _state.update {
-                        it.copy(loginPending = false, loginHint = "登录失败：$error")
+                        it.copy(loginPending = false, loginHint = L10n.t("登录失败：$error", "登入失敗：$error", "Sign-in failed: $error"))
                     }
                 }
             }
@@ -142,12 +150,24 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                 }
             }
 
+            "thread/tokenUsage/updated" -> {
+                val params = message["params"] as? JsonObject ?: return
+                val usage = UsageParsing.parseThreadTokenUsage(params) ?: return
+                val threadId = params.string("threadId")
+                if (threadId == null || threadId == currentSessionThreadId()) {
+                    _state.update { it.copy(threadTokenUsage = usage) }
+                }
+            }
+
+            "account/rateLimits/updated" -> refreshUsage()
+
             else -> {
                 _state.update { current ->
                     val view = current.threadView ?: return@update current
                     val updated = ThreadEventReducer.apply(view, message)
                     if (updated === view) current else current.copy(threadView = updated)
                 }
+                if (message.string("method") == "turn/completed") refreshUsage()
             }
         }
     }
@@ -183,7 +203,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                     it.copy(
                         busy = false,
                         bootStage = BootStage.Failed,
-                        bootError = "环境准备失败：${failure.message ?: failure}",
+                        bootError = L10n.t("环境准备失败：${failure.message ?: failure}", "環境準備失敗：${failure.message ?: failure}", "Environment preparation failed: ${failure.message ?: failure}"),
                     )
                 }
                 return@launch
@@ -212,7 +232,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                     busy = false,
                     smokeOutput = output,
                     smokePassed = passed,
-                    bootError = if (passed) null else "PRoot 自检未通过",
+                    bootError = if (passed) null else L10n.t("PRoot 自检未通过", "PRoot 自檢未通過", "PRoot self-check failed"),
                     bootStage = if (passed) BootStage.Checking else BootStage.Failed,
                 )
             }
@@ -230,7 +250,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
     fun restartEngine() {
         val threadId = currentSessionThreadId()
         engine.stop()
-        _state.update { it.copy(engineReady = false, engineBusy = false, engineState = "未启动") }
+        _state.update { it.copy(engineReady = false, engineBusy = false, engineState = L10n.t("未启动", "未啟動", "Not started")) }
         viewModelScope.launch {
             if (startEngineInternal() && threadId != null && currentSessionThreadId() == threadId) {
                 loadThread(threadId)
@@ -250,12 +270,12 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             _state.update { it.copy(bootSteps = it.bootSteps + step) }
         }
         if (prepared.isFailure) {
-            val message = prepared.exceptionOrNull()?.message ?: "未知错误"
+            val message = prepared.exceptionOrNull()?.message ?: L10n.t("未知错误", "未知錯誤", "Unknown error")
             _state.update {
                 it.copy(
                     engineBusy = false,
                     bootStage = BootStage.Failed,
-                    bootError = "环境准备失败：$message",
+                    bootError = L10n.t("环境准备失败：$message", "環境準備失敗：$message", "Environment preparation failed: $message"),
                 )
             }
             return false
@@ -272,7 +292,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                 it.copy(
                     engineBusy = false,
                     bootStage = BootStage.Ready,
-                    loginHint = "引擎就绪，用时 $elapsed ms",
+                    loginHint = L10n.t("引擎就绪，用时 $elapsed ms", "引擎就緒，用時 $elapsed ms", "Engine ready in $elapsed ms"),
                 )
             }
             refreshAccount()
@@ -280,13 +300,13 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             refreshThreads()
             true
         } else {
-            val message = result.exceptionOrNull()?.message ?: "未知错误"
+            val message = result.exceptionOrNull()?.message ?: L10n.t("未知错误", "未知錯誤", "Unknown error")
             _state.update {
                 it.copy(
                     engineBusy = false,
                     bootStage = BootStage.Failed,
-                    bootError = "引擎启动失败：$message",
-                    loginHint = "引擎启动失败：$message",
+                    bootError = L10n.t("引擎启动失败：$message", "引擎啟動失敗：$message", "Engine failed to start: $message"),
+                    loginHint = L10n.t("引擎启动失败：$message", "引擎啟動失敗：$message", "Engine failed to start: $message"),
                 )
             }
             false
@@ -313,7 +333,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         engine.stop()
         val paths = RuntimePaths.from(getApplication())
         viewModelScope.launch {
-            _state.value = AppUiState(busy = true, bootSteps = listOf("清除运行环境"))
+            _state.value = AppUiState(busy = true, bootSteps = listOf(L10n.t("清除运行环境", "清除執行環境", "Clearing runtime")))
             withContext(Dispatchers.IO) {
                 deleteRecursively(paths.runtimeDir)
             }
@@ -329,7 +349,9 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             val account = runCatching { engine.account() }.getOrNull()
             val loggedIn = account != null
-            _state.update { it.copy(accountLabel = describeAccount(account), loggedIn = loggedIn) }
+            _state.update { it.copy(accountLabel = describeAccount(account), accountPlanType = account?.string("planType"), loggedIn = loggedIn) }
+            if (loggedIn) refreshUsage()
+            if (loggedIn) checkForUpdatesOnStart()
             if (loggedIn && navigator.current == Screen.Onboarding) {
                 navigator.reset(Screen.Session(null))
                 syncNavigation()
@@ -358,8 +380,8 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                 current.copy(
                     models = models,
                     modelsSummary = when {
-                        default == null -> "未获取到可用模型"
-                        else -> "${default.displayName}（${default.model}），可用 ${models.size} 个"
+                        default == null -> L10n.t("未获取到可用模型", "未取得可用模型", "No available models found")
+                        else -> L10n.t("${default.displayName}（${default.model}），可用 ${models.size} 个", "${default.displayName}（${default.model}），可用 ${models.size} 個", "${default.displayName} (${default.model}), ${models.size} available")
                     },
                     selectedModel = selected,
                     selectedEffort = effort,
@@ -374,7 +396,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             _state.update {
                 it.copy(
                     loginPending = true,
-                    loginHint = "正在创建浏览器登录…",
+                    loginHint = L10n.t("正在创建浏览器登录…", "正在建立瀏覽器登入…", "Creating browser sign-in…"),
                     loginUrl = null,
                     deviceCode = null,
                     turnError = null,
@@ -386,16 +408,16 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                     _state.update {
                         it.copy(
                             loginUrl = login.authUrl,
-                            loginHint = "已打开浏览器，请在手机上完成 ChatGPT 登录",
+                            loginHint = L10n.t("已打开浏览器，请在手机上完成 ChatGPT 登录", "已開啟瀏覽器，請在手機上完成 ChatGPT 登入", "Browser opened. Complete ChatGPT sign-in on your phone."),
                         )
                     }
-                    openUrl(login.authUrl, "无法打开浏览器")
+                    openUrl(login.authUrl, L10n.t("无法打开浏览器", "無法開啟瀏覽器", "Could not open the browser"))
                 }
                 .onFailure { failure ->
                     _state.update {
                         it.copy(
                             loginPending = false,
-                            loginHint = "创建浏览器登录失败：${failure.message ?: failure}",
+                            loginHint = L10n.t("创建浏览器登录失败：${failure.message ?: failure}", "建立瀏覽器登入失敗：${failure.message ?: failure}", "Failed to create browser sign-in: ${failure.message ?: failure}"),
                         )
                     }
                 }
@@ -408,7 +430,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             _state.update {
                 it.copy(
                     loginPending = true,
-                    loginHint = "正在获取设备码…",
+                    loginHint = L10n.t("正在获取设备码…", "正在取得裝置碼…", "Requesting device code…"),
                     loginUrl = null,
                     deviceCode = null,
                     turnError = null,
@@ -420,16 +442,16 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                     _state.update {
                         it.copy(
                             deviceCode = DeviceCodeInfo(login.verificationUrl, login.userCode),
-                            loginHint = "请在浏览器中输入验证码完成登录",
+                            loginHint = L10n.t("请在浏览器中输入验证码完成登录", "請在瀏覽器中輸入驗證碼完成登入", "Enter the code in your browser to finish signing in"),
                         )
                     }
-                    openUrl(login.verificationUrl, "无法打开设备码页面")
+                    openUrl(login.verificationUrl, L10n.t("无法打开设备码页面", "無法開啟裝置碼頁面", "Could not open the device code page"))
                 }
                 .onFailure { failure ->
                     _state.update {
                         it.copy(
                             loginPending = false,
-                            loginHint = "获取设备码失败：${failure.message ?: failure}",
+                            loginHint = L10n.t("获取设备码失败：${failure.message ?: failure}", "取得裝置碼失敗：${failure.message ?: failure}", "Failed to get device code: ${failure.message ?: failure}"),
                         )
                     }
                 }
@@ -438,7 +460,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
 
     fun reopenLoginUrl() {
         val url = _state.value.loginUrl ?: _state.value.deviceCode?.verificationUrl ?: return
-        openUrl(url, "无法打开浏览器")
+        openUrl(url, L10n.t("无法打开浏览器", "無法開啟瀏覽器", "Could not open the browser"))
     }
 
     fun logout() {
@@ -452,7 +474,8 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             threadsRequestId.incrementAndGet()
             _state.update {
                 it.copy(
-                    accountLabel = "未登录",
+                    accountLabel = L10n.t("未登录", "未登入", "Signed out"),
+                    accountPlanType = null,
                     loggedIn = false,
                     loginPending = false,
                     loginHint = null,
@@ -480,6 +503,19 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                     chatGptError = null,
                     chatGptInput = "",
                     chatGptParentId = null,
+                    chatGptIncognito = false,
+                    chatGptShowIncognitoIntro = false,
+                    chatGptStreamingThinkingSummary = null,
+                    chatGptStreamingThinkingText = "",
+                    chatGptStreamingRecap = null,
+                    profile = null,
+                    avatarBitmap = null,
+                    avatarLoadedUrl = null,
+                    chatGptUsage = null,
+                    codexUsage = null,
+                    tokenUsage = null,
+                    threadTokenUsage = null,
+                    usageUpdatedAt = 0L,
                 )
             }
             navigator.reset(Screen.Onboarding)
@@ -523,7 +559,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             runCatching { engine.renameThread(threadId, name) }
                 .onSuccess { refreshThreads() }
                 .onFailure { failure ->
-                    _state.update { it.copy(threadsError = "重命名失败：${failure.message ?: failure}") }
+                    _state.update { it.copy(threadsError = L10n.t("重命名失败：${failure.message ?: failure}", "重新命名失敗：${failure.message ?: failure}", "Rename failed: ${failure.message ?: failure}")) }
                 }
         }
     }
@@ -535,7 +571,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                     if (currentSessionThreadId() == threadId) navigateToHome() else refreshThreads()
                 }
                 .onFailure { failure ->
-                    _state.update { it.copy(threadsError = "归档失败：${failure.message ?: failure}") }
+                    _state.update { it.copy(threadsError = L10n.t("归档失败：${failure.message ?: failure}", "封存失敗：${failure.message ?: failure}", "Archive failed: ${failure.message ?: failure}")) }
                 }
         }
     }
@@ -551,7 +587,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                     }
                 }
                 .onFailure { failure ->
-                    _state.update { it.copy(threadsError = "删除失败：${failure.message ?: failure}") }
+                    _state.update { it.copy(threadsError = L10n.t("删除失败：${failure.message ?: failure}", "刪除失敗：${failure.message ?: failure}", "Delete failed: ${failure.message ?: failure}")) }
                 }
         }
     }
@@ -606,7 +642,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
 
     private fun loadThread(threadId: String) {
         viewModelScope.launch {
-            _state.update { it.copy(threadLoading = true, threadError = null, threadView = null) }
+            _state.update { it.copy(threadLoading = true, threadError = null, threadView = null, threadTokenUsage = null) }
             val result = runCatching {
                 val model = _state.value.selectedModel
                 val effort = _state.value.selectedEffort
@@ -621,6 +657,14 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                             current.copy(threadLoading = false, threadView = view, threadError = null)
                         } else {
                             current
+                        }
+                    }
+                    if (currentSessionThreadId() == threadId) {
+                        viewModelScope.launch {
+                            val usage = runCatching { engine.readThreadTokenUsage(threadId) }.getOrNull() ?: return@launch
+                            if (_state.value.threadView?.threadId == threadId && _state.value.threadTokenUsage == null) {
+                                _state.update { it.copy(threadTokenUsage = usage) }
+                            }
                         }
                     }
                 }
@@ -672,6 +716,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                 threadError = null,
                 pendingApprovals = emptyList(),
                 sending = false,
+                threadTokenUsage = null,
             )
         }
         syncNavigation()
@@ -784,7 +829,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                     _state.update {
                         it.copy(
                             sending = false,
-                            threadError = "发送失败：${failure.message ?: failure}",
+                            threadError = L10n.t("发送失败：${failure.message ?: failure}", "傳送失敗：${failure.message ?: failure}", "Send failed: ${failure.message ?: failure}"),
                             input = if (it.input.isEmpty()) text else it.input,
                         )
                     }
@@ -798,7 +843,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             runCatching { engine.interrupt(view.threadId, turnId) }
                 .onFailure { failure ->
-                    _state.update { it.copy(threadError = "停止失败：${failure.message ?: failure}") }
+                    _state.update { it.copy(threadError = L10n.t("停止失败：${failure.message ?: failure}", "停止失敗：${failure.message ?: failure}", "Stop failed: ${failure.message ?: failure}")) }
                 }
         }
     }
@@ -817,7 +862,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                     _state.update {
                         it.copy(
                             sending = false,
-                            threadError = "追加失败：${failure.message ?: failure}",
+                            threadError = L10n.t("追加失败：${failure.message ?: failure}", "追加失敗：${failure.message ?: failure}", "Steer failed: ${failure.message ?: failure}"),
                             input = if (it.input.isEmpty()) text else it.input,
                         )
                     }
@@ -828,7 +873,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
     fun respondApproval(requestId: JsonElement, result: JsonObject) {
         viewModelScope.launch {
             engine.respondApproval(requestId, result).onFailure { failure ->
-                _state.update { it.copy(threadError = "审批响应失败：${failure.message ?: failure}") }
+                _state.update { it.copy(threadError = L10n.t("审批响应失败：${failure.message ?: failure}", "審批回應失敗：${failure.message ?: failure}", "Approval response failed: ${failure.message ?: failure}")) }
             }
         }
     }
@@ -852,6 +897,8 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         prefs.edit().putString(KEY_APP_MODE, mode.stored).apply()
         _state.update { it.copy(appMode = mode) }
         if (mode == AppMode.CHATGPT) refreshChatGpt() else refreshThreads()
+        refreshModels()
+        refreshUsage()
     }
 
     fun setChatGptTab(tab: ChatGptTab) {
@@ -881,7 +928,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                         it.copy(chatGptListLoading = false, chatGptListError = failure.message ?: failure.toString())
                     }
                 }
-            if (listResult.isSuccess && _state.value.chatGptModels.isEmpty()) {
+            if (listResult.isSuccess) {
                 runCatching { chatGptClient.getModels() }
                     .onSuccess { models ->
                         if (models.isNotEmpty()) {
@@ -892,6 +939,357 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                             }
                         }
                     }
+            }
+            refreshUsage()
+        }
+    }
+
+    fun openContextDialog() {
+        _state.update { it.copy(contextDialogOpen = true) }
+        refreshCurrentThreadUsage()
+    }
+
+    fun closeContextDialog() {
+        _state.update { it.copy(contextDialogOpen = false) }
+    }
+
+    fun openStatusDialog() {
+        _state.update { it.copy(statusDialogOpen = true) }
+        refreshUsage()
+        refreshCurrentThreadUsage()
+    }
+
+    fun closeStatusDialog() {
+        _state.update { it.copy(statusDialogOpen = false) }
+    }
+
+    fun openSlashHelp() {
+        _state.update { it.copy(slashHelpOpen = true) }
+    }
+
+    fun closeSlashHelp() {
+        _state.update { it.copy(slashHelpOpen = false) }
+    }
+
+    fun openMcpDialog() {
+        _state.update { it.copy(mcpDialogOpen = true) }
+        refreshMcpServers()
+    }
+
+    fun closeMcpDialog() {
+        _state.update { it.copy(mcpDialogOpen = false) }
+    }
+
+    private fun refreshCurrentThreadUsage() {
+        val threadId = _state.value.threadView?.threadId ?: currentSessionThreadId() ?: return
+        if (engine.state.value !is CodexEngine.State.Ready) return
+        viewModelScope.launch {
+            val usage = runCatching { engine.readThreadTokenUsage(threadId) }.getOrNull() ?: return@launch
+            val current = _state.value.threadTokenUsage
+            if (_state.value.threadView?.threadId == threadId && (current == null || current.totalTokens < usage.totalTokens)) {
+                _state.update { it.copy(threadTokenUsage = usage) }
+            }
+        }
+    }
+
+    fun refreshMcpServers() {
+        if (engine.state.value !is CodexEngine.State.Ready) {
+            _state.update { it.copy(mcpError = L10n.t("Codex 引擎尚未就绪", "Codex 引擎尚未就緒", "Codex engine is not ready yet")) }
+            return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(mcpLoading = true, mcpError = null) }
+            runCatching { engine.listMcpServers() }
+                .onSuccess { result ->
+                    _state.update { it.copy(mcpServers = McpParsing.parse(result), mcpLoading = false, mcpError = null) }
+                }
+                .onFailure { failure ->
+                    if (failure is CancellationException) throw failure
+                    _state.update { it.copy(mcpLoading = false, mcpError = failure.message ?: failure.toString()) }
+                }
+        }
+    }
+
+    fun compactCurrentThread() {
+        val threadId = _state.value.threadView?.threadId ?: currentSessionThreadId()
+        if (threadId == null) {
+            _state.update { it.copy(threadError = L10n.t("当前没有可压缩的对话", "目前沒有可壓縮的對話", "No conversation to compact")) }
+            return
+        }
+        if (engine.state.value !is CodexEngine.State.Ready) {
+            _state.update { it.copy(threadError = L10n.t("Codex 引擎尚未就绪", "Codex 引擎尚未就緒", "Codex engine is not ready yet")) }
+            return
+        }
+        viewModelScope.launch {
+            runCatching { engine.compactThread(threadId) }
+                .onFailure { failure ->
+                    if (failure is CancellationException) throw failure
+                    _state.update { it.copy(threadError = L10n.t("压缩上下文失败：${failure.message ?: failure}", "壓縮上下文失敗：${failure.message ?: failure}", "Compact context failed: ${failure.message ?: failure}")) }
+                }
+        }
+    }
+
+    fun setThreadGoal(objective: String) {
+        if (objective.isBlank()) return
+        if (engine.state.value !is CodexEngine.State.Ready) {
+            _state.update { it.copy(threadError = L10n.t("Codex 引擎尚未就绪", "Codex 引擎尚未就緒", "Codex engine is not ready yet")) }
+            return
+        }
+        viewModelScope.launch {
+            try {
+                var threadId = _state.value.threadView?.threadId ?: currentSessionThreadId()
+                if (threadId == null) {
+                    threadId = engine.startNewThread(_state.value.selectedModel, _state.value.selectedEffort, _state.value.runMode.approvalPolicy)
+                    openThread(threadId)
+                    var waited = 0
+                    while (waited < 60 && _state.value.threadView?.threadId != threadId) {
+                        delay(100)
+                        waited++
+                    }
+                }
+                engine.setThreadGoal(threadId, objective)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (t: Throwable) {
+                _state.update { it.copy(threadError = L10n.t("设置目标失败：${t.message ?: t}", "設定目標失敗：${t.message ?: t}", "Set goal failed: ${t.message ?: t}")) }
+            }
+        }
+    }
+
+    fun executeSlashCommand(command: SlashCommand, arg: String = "") {
+        when (command) {
+            SlashCommand.MODEL -> Unit
+            SlashCommand.PLAN -> _state.update { it.copy(input = L10n.t("请先制定详细计划，再按计划执行：", "請先制定詳細計畫，再按計畫執行：", "Make a detailed plan first, then carry it out: ") + arg) }
+            SlashCommand.GOAL -> setThreadGoal(arg)
+            SlashCommand.REVIEW -> openReviewDialog()
+            SlashCommand.COMPACT -> compactCurrentThread()
+            SlashCommand.STATUS -> openStatusDialog()
+            SlashCommand.USAGE -> openUsageDialog()
+            SlashCommand.MCP -> openMcpDialog()
+            SlashCommand.NEW -> {
+                _state.update { it.copy(input = "") }
+                newThread()
+            }
+
+            SlashCommand.CLEAR -> _state.update { it.copy(input = "") }
+            SlashCommand.SETTINGS -> openSettings()
+            SlashCommand.HELP -> openSlashHelp()
+        }
+    }
+
+    fun openProfileDialog() {
+        _state.update { it.copy(profileDialogOpen = true) }
+        refreshUsage()
+    }
+
+    fun closeProfileDialog() {
+        _state.update { it.copy(profileDialogOpen = false) }
+    }
+
+    fun openUsageDialog() {
+        _state.update { it.copy(usageDialogOpen = true) }
+        refreshUsage()
+    }
+
+    fun closeUsageDialog() {
+        _state.update { it.copy(usageDialogOpen = false) }
+    }
+
+    fun openReviewDialog() {
+        _state.update { it.copy(reviewDialogOpen = true, reviewError = null) }
+    }
+
+    fun closeReviewDialog() {
+        _state.update { it.copy(reviewDialogOpen = false) }
+    }
+
+    fun openPluginsDialog() {
+        _state.update { it.copy(pluginsDialogOpen = true) }
+        refreshPlugins()
+    }
+
+    fun closePluginsDialog() {
+        _state.update { it.copy(pluginsDialogOpen = false) }
+    }
+
+    fun openLibraryDialog() {
+        _state.update { it.copy(libraryDialogOpen = true) }
+        refreshLibrary()
+    }
+
+    fun closeLibraryDialog() {
+        _state.update { it.copy(libraryDialogOpen = false) }
+    }
+
+    fun openMoreDialog() {
+        _state.update { it.copy(moreDialogOpen = true) }
+    }
+
+    fun closeMoreDialog() {
+        _state.update { it.copy(moreDialogOpen = false) }
+    }
+
+    fun dismissUpdateDialog() {
+        _state.update { it.copy(updateDialogOpen = false) }
+    }
+
+    fun checkForUpdates(manual: Boolean = false) {
+        if (_state.value.updateChecking) return
+        viewModelScope.launch {
+            _state.update { it.copy(updateChecking = true, updateMessage = null) }
+            val result = runCatching {
+                UpdateChecker.check(systemProxy(), BuildConfig.VERSION_NAME)
+            }.getOrDefault(UpdateCheckResult())
+            val hasUpdate = result.appUpdate != null || result.latestCodexVersion != null
+            val upToDateText = getApplication<Application>().getString(R.string.more_up_to_date, BuildConfig.VERSION_NAME)
+            _state.update {
+                it.copy(
+                    updateChecking = false,
+                    pendingAppUpdate = result.appUpdate,
+                    pendingCodexUpdate = result.latestCodexVersion,
+                    updateDialogOpen = hasUpdate || it.updateDialogOpen,
+                    updateMessage = if (!hasUpdate && manual) upToDateText else null,
+                )
+            }
+        }
+    }
+
+    private fun checkForUpdatesOnStart() {
+        if (autoUpdateChecked) return
+        autoUpdateChecked = true
+        checkForUpdates(manual = false)
+    }
+
+    fun refreshUsage() {
+        usageJob?.cancel()
+        usageJob = viewModelScope.launch {
+            _state.update { it.copy(usageLoading = true) }
+            val hasAuth = runCatching { chatGptAuth.read() }.getOrNull() != null
+            if (hasAuth) {
+                runCatching { chatGptClient.getMe() }.onSuccess { me ->
+                    _state.update { it.copy(profile = me) }
+                    val url = me.pictureUrl
+                    if (!url.isNullOrBlank() && _state.value.avatarLoadedUrl != url) {
+                        runCatching { chatGptClient.downloadAvatar(url) }.onSuccess { bytes ->
+                            val bitmap = withContext(Dispatchers.IO) {
+                                runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
+                            }
+                            if (bitmap != null) {
+                                _state.update { it.copy(avatarBitmap = bitmap, avatarLoadedUrl = url) }
+                            }
+                        }
+                    }
+                }
+                runCatching { chatGptClient.getUsage() }.onSuccess { usage ->
+                    _state.update { it.copy(chatGptUsage = usage) }
+                }
+            }
+            if (engine.state.value is CodexEngine.State.Ready) {
+                runCatching { engine.readRateLimits() }.onSuccess { snap ->
+                    if (snap != null) _state.update { it.copy(codexUsage = snap) }
+                }
+                runCatching { engine.readTokenUsage() }.onSuccess { summary ->
+                    if (summary != null) _state.update { it.copy(tokenUsage = summary) }
+                }
+            }
+            _state.update { it.copy(usageLoading = false, usageUpdatedAt = System.currentTimeMillis()) }
+        }
+    }
+
+    fun toggleChatGptIncognito() {
+        val current = _state.value
+        if (current.chatGptIncognito) {
+            _state.update { it.copy(chatGptIncognito = false, chatGptShowIncognitoIntro = false) }
+            newChatGpt()
+        } else {
+            _state.update { it.copy(chatGptShowIncognitoIntro = true) }
+        }
+    }
+
+    fun confirmChatGptIncognitoIntro() {
+        _state.update { it.copy(chatGptShowIncognitoIntro = false, chatGptIncognito = true) }
+        newChatGpt()
+    }
+
+    fun dismissChatGptIncognitoIntro() {
+        _state.update { it.copy(chatGptShowIncognitoIntro = false) }
+    }
+
+    fun refreshPlugins() {
+        if (engine.state.value !is CodexEngine.State.Ready) {
+            _state.update { it.copy(pluginsError = L10n.t("Codex 引擎尚未就绪，无法加载插件", "Codex 引擎尚未就緒，無法載入外掛", "Codex engine is not ready yet; cannot load plugins")) }
+            return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(pluginsLoading = true, pluginsError = null) }
+            runCatching { engine.listPlugins() }
+                .onSuccess { result ->
+                    _state.update {
+                        it.copy(plugins = PluginParsing.parseList(result), pluginsLoading = false, pluginsError = null)
+                    }
+                }
+                .onFailure { failure ->
+                    if (failure is CancellationException) throw failure
+                    _state.update {
+                        it.copy(pluginsLoading = false, pluginsError = failure.message ?: failure.toString())
+                    }
+                }
+        }
+    }
+
+    fun refreshLibrary() {
+        viewModelScope.launch {
+            _state.update { it.copy(libraryLoading = true, libraryError = null) }
+            val query = _state.value.libraryQuery.trim().takeIf { it.isNotEmpty() }
+            val threads = if (engine.state.value is CodexEngine.State.Ready) {
+                runCatching { engine.listThreads(limit = 100, searchTerm = query).threads }.getOrNull().orEmpty()
+            } else {
+                emptyList()
+            }
+            runCatching { chatGptClient.listConversations(limit = 50) }
+                .onSuccess { list -> _state.update { it.copy(chatGptConversations = list) } }
+            _state.update { it.copy(libraryThreads = threads, libraryLoading = false, libraryError = null) }
+        }
+    }
+
+    fun updateLibraryQuery(query: String) {
+        _state.update { it.copy(libraryQuery = query) }
+        librarySearchJob?.cancel()
+        librarySearchJob = viewModelScope.launch {
+            delay(250)
+            refreshLibrary()
+        }
+    }
+
+    fun startCodeReview(target: CodeReviewTarget) {
+        if (_state.value.reviewRunning) return
+        if (engine.state.value !is CodexEngine.State.Ready) {
+            _state.update { it.copy(reviewError = L10n.t("Codex 引擎尚未就绪", "Codex 引擎尚未就緒", "Codex engine is not ready yet")) }
+            return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(reviewRunning = true, reviewError = null) }
+            try {
+                var threadId = currentSessionThreadId()
+                if (threadId == null) {
+                    val model = _state.value.selectedModel
+                    val effort = _state.value.selectedEffort
+                    threadId = engine.startNewThread(model, effort, _state.value.runMode.approvalPolicy)
+                    openThread(threadId)
+                    var waited = 0
+                    while (waited < 60 && _state.value.threadView?.threadId != threadId) {
+                        delay(100)
+                        waited++
+                    }
+                } else if (_state.value.threadView?.threadId != threadId) {
+                    engine.resumeThread(threadId, _state.value.selectedModel, _state.value.selectedEffort, _state.value.runMode.approvalPolicy)
+                }
+                engine.startReview(threadId, target.toJson())
+                _state.update { it.copy(reviewRunning = false, reviewDialogOpen = false, libraryDialogOpen = false) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (t: Throwable) {
+                _state.update { it.copy(reviewRunning = false, reviewError = L10n.t("代码审查启动失败：${t.message ?: t}", "程式碼審查啟動失敗：${t.message ?: t}", "Code review failed to start: ${t.message ?: t}")) }
             }
         }
     }
@@ -915,8 +1313,69 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                 chatGptSending = false,
                 chatGptError = null,
                 chatGptParentId = null,
+                chatGptStreamingThinkingSummary = null,
+                chatGptStreamingThinkingText = "",
+                chatGptStreamingRecap = null,
             )
         }
+    }
+
+    fun attachWorkspaceFile(uri: Uri) {
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val resolver = app.contentResolver
+                    var name: String? = null
+                    runCatching {
+                        resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                            if (c.moveToFirst()) {
+                                val idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                                if (idx >= 0) name = c.getString(idx)
+                            }
+                        }
+                    }
+                    val safe = (name ?: uri.lastPathSegment?.substringAfterLast('/') ?: "file")
+                        .replace(Regex("[^A-Za-z0-9._\\-\\u4e00-\\u9fff]"), "_")
+                        .ifBlank { "file" }
+                    val dir = File(RuntimePaths.from(app).rootfs, "root/workspace/uploads").apply { mkdirs() }
+                    val target = File(dir, safe)
+                    resolver.openInputStream(uri)?.use { input ->
+                        target.outputStream().use { out -> input.copyTo(out) }
+                    } ?: error(L10n.t("无法读取所选文件", "無法讀取所選檔案", "Could not read the selected file"))
+                    safe
+                }
+            }
+            result
+                .onSuccess { safe ->
+                    _state.update { current ->
+                        val prefix = if (current.input.isBlank()) "" else current.input.trimEnd() + " "
+                        current.copy(input = "$prefix@uploads/$safe ")
+                    }
+                }
+                .onFailure { failure ->
+                    if (failure is CancellationException) throw failure
+                    _state.update { it.copy(threadError = L10n.t("添加文件失败：${failure.message ?: failure}", "新增檔案失敗：${failure.message ?: failure}", "Add file failed: ${failure.message ?: failure}")) }
+                }
+        }
+    }
+
+    fun openThreadFromLibrary(threadId: String) {
+        _state.update { it.copy(libraryDialogOpen = false) }
+        openThread(threadId)
+    }
+
+    fun openChatGptFromLibrary(id: String) {
+        newThread()
+        prefs.edit().putString(KEY_APP_MODE, AppMode.CHATGPT.stored).apply()
+        _state.update {
+            it.copy(
+                appMode = AppMode.CHATGPT,
+                chatGptTab = ChatGptTab.CHAT,
+                libraryDialogOpen = false,
+            )
+        }
+        openChatGpt(id)
     }
 
     fun openChatGpt(id: String) {
@@ -934,6 +1393,11 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                 chatGptSending = false,
                 chatGptError = null,
                 chatGptParentId = null,
+                chatGptIncognito = false,
+                chatGptStreamingThinkingSummary = null,
+                chatGptStreamingThinkingText = "",
+                chatGptStreamingRecap = null,
+                libraryDialogOpen = false,
             )
         }
         chatGptDetailJob = viewModelScope.launch {
@@ -964,6 +1428,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         val current = _state.value
         val prompt = current.chatGptInput.trim()
         if (prompt.isEmpty() || current.chatGptSending) return
+        val incognito = current.chatGptIncognito
         val existingId = current.chatGptSelectedId
         val parentId = if (existingId != null) current.chatGptParentId else null
         val model = current.chatGptModel
@@ -975,6 +1440,9 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                 chatGptError = null,
                 chatGptSending = true,
                 chatGptStreamingText = "",
+                chatGptStreamingThinkingSummary = null,
+                chatGptStreamingThinkingText = "",
+                chatGptStreamingRecap = null,
                 chatGptMessages = it.chatGptMessages + ChatGptMessage("user", prompt),
             )
         }
@@ -982,10 +1450,42 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             var conversationId = existingId
             var messageId = parentId
             var assistantText = ""
+            var thinkingSummary: String? = null
+            var thinkingText = ""
+            var recap: String? = null
             try {
-                chatGptClient.streamConversation(existingId, parentId, prompt, model).collect { event ->
+                chatGptClient.streamConversation(
+                    conversationId = existingId,
+                    parentMessageId = parentId,
+                    prompt = prompt,
+                    model = model,
+                    historyDisabled = incognito,
+                    history = emptyList(),
+                ).collect { event ->
                     if (chatGptStreamGen.get() != gen) return@collect
                     when (event) {
+                        is ChatGptStreamEvent.ThinkingDelta -> {
+                            event.summary?.let { thinkingSummary = it }
+                            if (event.text.isNotBlank()) thinkingText = event.text
+                            _state.update {
+                                it.copy(
+                                    chatGptStreamingThinkingSummary = thinkingSummary,
+                                    chatGptStreamingThinkingText = thinkingText,
+                                )
+                            }
+                        }
+
+                        is ChatGptStreamEvent.ThinkingRecap -> {
+                            recap = event.label
+                            thinkingSummary = event.label
+                            _state.update {
+                                it.copy(
+                                    chatGptStreamingRecap = event.label,
+                                    chatGptStreamingThinkingSummary = event.label,
+                                )
+                            }
+                        }
+
                         is ChatGptStreamEvent.MessageDelta -> {
                             conversationId = event.conversationId ?: conversationId
                             messageId = event.messageId ?: messageId
@@ -1004,9 +1504,11 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                     }
                 }
                 if (chatGptStreamGen.get() != gen) return@launch
+                val finalSummary = recap ?: thinkingSummary
+                val finalBody = thinkingText.ifBlank { null }
                 _state.update { state ->
                     val messages = if (assistantText.isNotBlank()) {
-                        state.chatGptMessages + ChatGptMessage("assistant", assistantText)
+                        state.chatGptMessages + ChatGptMessage("assistant", assistantText, finalSummary, finalBody)
                     } else {
                         state.chatGptMessages
                     }
@@ -1014,12 +1516,15 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                         chatGptSelectedId = conversationId ?: state.chatGptSelectedId,
                         chatGptMessages = messages,
                         chatGptStreamingText = "",
+                        chatGptStreamingThinkingSummary = null,
+                        chatGptStreamingThinkingText = "",
+                        chatGptStreamingRecap = null,
                         chatGptSending = false,
                         chatGptParentId = messageId,
                         chatGptError = null,
                     )
                 }
-                refreshChatGpt()
+                if (incognito) refreshUsage() else refreshChatGpt()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -1028,7 +1533,10 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                     it.copy(
                         chatGptSending = false,
                         chatGptStreamingText = "",
-                        chatGptError = "发送失败：${failure.message ?: failure}",
+                        chatGptStreamingThinkingSummary = null,
+                        chatGptStreamingThinkingText = "",
+                        chatGptStreamingRecap = null,
+                        chatGptError = L10n.t("发送失败：${failure.message ?: failure}", "傳送失敗：${failure.message ?: failure}", "Send failed: ${failure.message ?: failure}"),
                     )
                 }
             }
@@ -1037,16 +1545,25 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
 
     fun stopChatGpt() {
         val streaming = _state.value.chatGptStreamingText
+        val summary = _state.value.chatGptStreamingRecap ?: _state.value.chatGptStreamingThinkingSummary
+        val body = _state.value.chatGptStreamingThinkingText.ifBlank { null }
         chatGptStreamGen.incrementAndGet()
         chatGptStreamJob?.cancel()
         chatGptStreamJob = null
         _state.update { state ->
             val messages = if (streaming.isNotBlank() && state.chatGptSending) {
-                state.chatGptMessages + ChatGptMessage("assistant", streaming)
+                state.chatGptMessages + ChatGptMessage("assistant", streaming, summary, body)
             } else {
                 state.chatGptMessages
             }
-            state.copy(chatGptSending = false, chatGptStreamingText = "", chatGptMessages = messages)
+            state.copy(
+                chatGptSending = false,
+                chatGptStreamingText = "",
+                chatGptStreamingThinkingSummary = null,
+                chatGptStreamingThinkingText = "",
+                chatGptStreamingRecap = null,
+                chatGptMessages = messages,
+            )
         }
     }
 
@@ -1068,7 +1585,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                 }
                 .onFailure { failure ->
                     if (failure is CancellationException) throw failure
-                    _state.update { it.copy(chatGptError = "重命名失败：${failure.message ?: failure}") }
+                    _state.update { it.copy(chatGptError = L10n.t("重命名失败：${failure.message ?: failure}", "重新命名失敗：${failure.message ?: failure}", "Rename failed: ${failure.message ?: failure}")) }
                 }
         }
     }
@@ -1084,7 +1601,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                 }
                 .onFailure { failure ->
                     if (failure is CancellationException) throw failure
-                    _state.update { it.copy(chatGptListError = "删除失败：${failure.message ?: failure}") }
+                    _state.update { it.copy(chatGptListError = L10n.t("删除失败：${failure.message ?: failure}", "刪除失敗：${failure.message ?: failure}", "Delete failed: ${failure.message ?: failure}")) }
                 }
         }
     }
@@ -1120,15 +1637,15 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun describeEngineState(engineState: CodexEngine.State): String = when (engineState) {
-        is CodexEngine.State.Stopped -> "未启动"
-        is CodexEngine.State.Starting -> "正在启动…"
-        is CodexEngine.State.Ready -> "就绪"
-        is CodexEngine.State.Failed -> "失败：${engineState.message}"
+        is CodexEngine.State.Stopped -> L10n.t("未启动", "未啟動", "Not started")
+        is CodexEngine.State.Starting -> L10n.t("正在启动…", "正在啟動…", "Starting…")
+        is CodexEngine.State.Ready -> L10n.t("就绪", "就緒", "Ready")
+        is CodexEngine.State.Failed -> L10n.t("失败：${engineState.message}", "失敗：${engineState.message}", "Failed: ${engineState.message}")
     }
 
     private fun describeAccount(account: JsonObject?): String {
-        if (account == null) return "未登录"
-        val type = account.string("type") ?: "未知"
+        if (account == null) return L10n.t("未登录", "未登入", "Signed out")
+        val type = account.string("type") ?: L10n.t("未知", "未知", "Unknown")
         return when (type) {
             "chatgpt" -> buildString {
                 append("ChatGPT")
@@ -1159,7 +1676,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
     }
 
     companion object {
-        const val TEST_PROMPT = "请只回复：CODEX_ANDROID_OK"
+        val TEST_PROMPT = L10n.t("请只回复：CODEX_ANDROID_OK", "請只回覆：CODEX_ANDROID_OK", "Reply with exactly: CODEX_ANDROID_OK")
         const val PREFS_NAME = "codex_settings"
         const val KEY_MODEL = "selected_model"
         const val KEY_EFFORT = "selected_effort"

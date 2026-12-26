@@ -1,3 +1,4 @@
+# © 2026 kkkzheli — Codex for Android (kkkzheli)
 #!/usr/bin/env python3
 """Download, verify and stage the pinned Codex Android runtime payloads.
 

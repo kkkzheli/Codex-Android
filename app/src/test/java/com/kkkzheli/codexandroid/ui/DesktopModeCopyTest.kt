@@ -1,3 +1,4 @@
+// © 2026 kkkzheli — Codex for Android (kkkzheli)
 package com.kkkzheli.codexandroid.ui
 
 import com.kkkzheli.codexandroid.app.AppMode
@@ -58,7 +59,7 @@ class DesktopModeCopyTest {
     fun defaultConversationTitleIsLocalized() {
         assertEquals("新聊天", chatGptConversationTitle("New chat"))
         assertEquals("新聊天", chatGptConversationTitle("  "))
-        assertEquals("写网易云乐评", chatGptConversationTitle("写网易云乐评"))
+        assertEquals("示例对话标题", chatGptConversationTitle("示例对话标题"))
     }
 
     @Test

@@ -1,4 +1,7 @@
+// © 2026 kkkzheli — Codex for Android (kkkzheli)
 package com.kkkzheli.codexandroid.ui.components
+
+import com.kkkzheli.codexandroid.app.L10n
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -102,7 +105,7 @@ fun UserMessageBubble(text: String, modifier: Modifier = Modifier) {
             ) {
                 Icon(
                     imageVector = Icons.Outlined.ContentCopy,
-                    contentDescription = "复制",
+                    contentDescription = L10n.t("复制", "複製", "Copy"),
                     tint = CodexColors.TextSecondary,
                     modifier = Modifier.size(14.dp),
                 )
@@ -130,10 +133,10 @@ fun ReasoningCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (streaming) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(13.dp),
-                    strokeWidth = 1.5.dp,
-                    color = CodexColors.TextSecondary,
+                ShimmerText(
+                    text = stringResource(R.string.session_reasoning_streaming),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f),
                 )
             } else {
                 Icon(
@@ -142,16 +145,14 @@ fun ReasoningCard(
                     modifier = Modifier.size(15.dp),
                     tint = CodexColors.TextSecondary,
                 )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.session_reasoning_title),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = CodexColors.TextSecondary,
+                    modifier = Modifier.weight(1f),
+                )
             }
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = stringResource(
-                    if (streaming) R.string.session_reasoning_streaming else R.string.session_reasoning_title,
-                ),
-                style = MaterialTheme.typography.bodyMedium,
-                color = CodexColors.TextSecondary,
-                modifier = Modifier.weight(1f),
-            )
             Icon(
                 imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                 contentDescription = null,

@@ -1,10 +1,84 @@
+<!-- © 2026 kkkzheli — Codex for Android (kkkzheli) -->
 # Changelog
 
 本项目所有值得记录的变更都写在这里。格式参考 Keep a Changelog，版本号遵循设计文档 §5.10（`0.x.y`，`versionCode` 单调递增）。
 
-## 未发布（Unreleased）
+## 0.2.0 — 2026-12-26
 
-Phase 0 全分支代码审查后的修复（不改变已发布的 0.1.0 APK 内容；尚未推送/发版）。
+**桌面端桌面风格 + 实时 OpenAI 云端同步 + 多语言 + 发布签名。** 内嵌 Codex 引擎 0.180.0；Debian 根文件系统升级为带常用开发工具的 `trixie` 版本（git、python3、curl、wget、openssl、nano、jq、less、file、procps、patch、bzip2、xz、zip/unzip、ca-certificates），并修复了 toybox tar 在 部分系统 上解压硬链接失败的问题。`versionCode 2`，`versionName 0.2.0`。
+
+### Added — 桌面端界面桌面风格（ChatGPT 桌面 + Codex 桌面）
+
+- **侧边栏**：ChatGPT / Codex 模式切换（带副标题说明）；导航项「新聊天 / 资料库 / 代码审查（Codex 模式）/ 插件 / 财务 / 更多」全部为真实功能；「项目」按工作区分组线程、「最近」列表、搜索框、展开/收起、置顶分组；账户行显示真实头像与昵称，账户菜单含「剩余用量 / 个人资料 / 个性化 / 设置 / 升级至 Plus / 了解更多 / 退出登录」。
+- **ChatGPT 模式**：顶部分段「聊天 | 工作」；标题下拉菜单（重命名 / 分享对话 / 删除）；对话信息弹窗（消息数量、当前模型、重命名）；分享（系统分享面板）、复制、朗读（TTS）、赞/踩（反馈提示）、更多；输入框加号菜单（添加照片和文件 / 创建图片 / 深度研究 / 网络搜索）；语音输入（系统语音识别）；文件选择并把文本内容作为附件发送；空聊天欢迎语与占位文案与桌面一致。
+- **临时聊天（Incognito）**：首次进入的说明弹窗（继续按钮 + 30 天保留提示）、标题「临时聊天」、顶部副标题、输入框下方脚注；请求携带 `history_and_training_disabled`，不进入历史记录；**支持多轮追问**（使用服务端返回的临时 `conversation_id` + 上一条 `parent_message_id`，修复了追问 HTTP 400 `message_id_is_root_node_id`）。
+- **思考过程（桌面桌面风格）**：解析 SSE `thoughts` 与 `reasoning_recap`，流式显示「正在思考」流光渐变文字（CSS 式 2 秒渐变扫光，无旋转图标），完成后变为可展开的「思考了 Ns / 思考过程」行，展开查看真实思考内容；历史对话同样解析并展示思考摘要（挂在紧随其后的助手回复上）。
+- **等待动画**：普通等待为桌面同款蓝色脉动圆点（#2C67C5）；**绘图请求**（如“创建/生成/画…图片/image/picture…”）在回复开始前显示带流光扫光的图片生成占位卡片「正在创建图片…」。
+- **LaTeX / KaTeX**：内嵌 KaTeX 0.19.2（JS/CSS/20 个 woff2 字体，MIT），WebView 渲染 `$$…$$` / `\[…\]` 独立公式与 `$…$` / `\(…\)` 行内公式；流式输出期间回退为纯文本，完成后再异步测量高度并渲染；支持行内公式与粗体/行内代码混排。
+- **内容渲染**：Markdown 列表、表格、代码块（复制按钮）、行内代码、粗体等。
+- **动态模型目录**：模型选择完全由服务器 `/backend-api/models` 分类驱动（Auto 优先，随后按 Instant/Thinking/其他排序，名称直接使用服务器的 `human_category_short_name`，例如「6 Instant」「6 Thinking」）；服务器改名或新增可用模型时无需更新应用即可实时出现；模型目录不可读时回退到内置列表。
+- **实时账户数据**：`/backend-api/me` 获取昵称、邮箱、头像 URL（下载并缓存为 Bitmap，失败回退首字母头像）；`/backend-api/wham/usage` 获取套餐、额度窗口、剩余比例与重置时间。
+
+### Added — 配额、Token 与上下文
+
+- **剩余用量弹窗**（侧边栏账户菜单 / `/usage`）：按桌面行展示额度窗口（如「5 小时」「每周」「1 个月」）、剩余百分比、重置日期（同日显示 `HH:mm`，否则 `M月D日`）、渐变进度条、「已使用 N%」、积分、升级至 Plus 与了解更多链接。
+- **Token 使用统计**：今日已用、累计已用、单日峰值、连续使用（当前/最长天数）、最长回合时长；数据来自 Codex 引擎 `account/usage/read`，ChatGPT 模式优先展示 ChatGPT 额度、Codex 模式优先展示引擎额度。
+- **会话状态弹窗**（`/status`）：线程 ID、模型、审批模式、上下文占用比例、本对话 Token、剩余用量与 Token 统计。
+- **上下文占用**：解析 `thread/tokenUsage/updated` 通知（以及加载线程时的 `account/usage/read threadUsage`），输入/输出/推理/缓存 Token 与上下文窗口大小；输入框上方显示可点击的「● 上下文 N%」胶囊（无窗口数据时显示本对话 Token 数），点击打开「上下文占用」弹窗（窗口大小、已用、比例、进度条、四类 Token 明细、「压缩上下文」按钮）。
+- **压缩上下文**：`thread/compact/start`。
+
+### Added — 斜杠命令（桌面全部命令）
+
+- 输入 `/` 弹出命令面板（等宽命令名 + 标题 + 说明，可继续输入过滤），发送时也可直接输入命令：
+  - `/model` 打开模型与推理强度选择
+  - `/plan [说明]` 预填“先制定详细计划再执行”提示（Codex app-server 0.180.0 的 `thread/start`、`turn/start` 不接受 `collaborationMode` 参数，因此以提示词方式实现）
+  - `/goal <目标>` 调用 `thread/goal/set` 为当前/新对话设置持续目标
+  - `/review` 打开代码审查弹窗（未提交更改 / 与基础分支比较 / 指定提交 SHA / 自定义说明），调用 `review/start`
+  - `/compact` 压缩当前对话上下文
+  - `/status` 会话状态弹窗
+  - `/usage` 剩余用量弹窗
+  - `/mcp` 调用 `mcpServerStatus/list` 展示 MCP 服务、工具数与认证方式
+  - `/new` 新对话、`/clear` 清空输入、`/settings` 设置、`/help` 斜杠命令帮助
+
+### Added — 侧边栏功能与更新
+
+- **资料库**：搜索并打开全部 Codex 任务与 ChatGPT 对话（含加载中/空结果/错误状态）。
+- **代码审查**：支持 `uncommittedChanges`、`baseBranch`、`commit`、`custom` 四种目标并调用真实 `review/start`。
+- **插件**：`plugin/list` 真实数据，区分已安装/可安装，展示描述与开发者，点击在浏览器打开详情。
+- **更多**：帮助与文档（developers.openai.com/codex）、检查更新、关于（版本 + 内置引擎版本 + 作者 kkkzheli）、退出登录。
+- **更新检查** `UpdateChecker`：启动时与手动检查；对比 GitHub Releases 最新 APK 版本与 npm registry `@openai/codex/latest` 引擎版本；有更新时弹窗展示版本/说明/引擎更新提示，可打开发布页下载；已是最新时提示当前版本。
+- **工作区文件附件**：选择任意文件，复制到 rootfs `/root/workspace/uploads/` 并在输入框插入 `@uploads/<文件名>`。
+- **ChatGPT 侧栏最近对话**：真实会话列表、打开历史对话（服务端保存消息历史）、重命名、删除、分享、标题展示与实时更新。
+
+### Added — 多语言与适配
+
+- 全部界面文案三语化：默认 `values/strings.xml` 为英文，`values-zh-rCN` 为简体中文，`values-zh-rTW` 为繁体中文；代码中的动态文案（错误提示、斜杠命令、运行模式、时间/额度格式、思考标题等）通过 `L10n` 按设备语言选择（简体 / 繁体 / 英文，其他语言回退英文）。
+- 响应式布局：手机竖屏与平板/横屏自适应边距、抽屉与分栏；字体缩放（1.15× 手写字体实测）。
+
+### Added — 安全、水印与发布
+
+- **发布签名**：release 签名使用仓库外保存的 `kkkzheli-release.p12`（`../Codex-Android-keys/keystore.properties`），`assembleRelease` 开启 R8 代码压缩与资源收缩、`debuggable=false`；apksigner 验证证书 SHA-256 `2499aacf…bdab5c4`（CN/OU/O=kkkzheli）。
+- **防篡改**：运行时校验签名证书 SHA-256（`KkkzheliIntegrity`），不一致时显示专用篡改警告页（`KkkzheliTamperedScreen`）。
+- **水印**：所有 Kotlin/XML/Gradle/Markdown/脚本源文件头部带 `© 2026 kkkzheli — Codex for Android (kkkzheli)` 水印；应用名、包名、关于页与 API 均带 kkkzheli 标识。
+- **单元测试**：185 个测试全部通过（新增 `UsageParsingTest`、`SlashCommandTest`、`UpdateCheckerTest`、`ChatGptParsingTest` +6、`MarkdownParserTest` +4 等）。
+
+### Fixed
+
+- 临时聊天追问 HTTP 400 `message_id_is_root_node_id`（见上）。
+- 新 Debian 工具 rootfs 在 部分系统 上解压失败：`toybox tar` 无法创建硬链接（`link(2)` EPERM）。重新打包 rootfs 时把硬链接实体化为普通文件；新资产 SHA-256 `5bdeca80…6da257`，`BootstrapMarker.REVISION = codex-0.180.0-debian-trixie-tools-3`。
+- ChatGPT 对话详情中思考摘要与回复错位：现在把待处理思考/recap 精确附加到紧随其后的助手文本消息。
+- SSE `error` / `detail` 对象格式解析（`{"detail":{"message","code"}}`）。
+- 模型目录只显示内置列表：现在每次刷新都重新拉取服务器目录。
+- 长按/分享/语音等交互中的多处空实现改为真实行为。
+
+### Known issues
+
+- 模型生成的图片资产（`image_asset_pointer`）暂未在客户端渲染为图片，仅显示文本回复；绘图请求期间会显示「正在创建图片…」等待卡片。
+- `/plan` 为提示词预填，无法通过 app-server 协议强制切换协作模式。
+- 代码审查、压缩、设置目标等依赖运行中的 Codex 引擎，引擎未就绪时会给出明确错误提示。
+- Computer Use、桌面内置浏览器、桌面原生沙箱、IDE 同步等桌面专有功能不包含在独立版中。
+
+### Phase 0 代码审查修复（此前未发布，随 0.2.0 一并发布）
 
 ### Fixed
 

@@ -1,3 +1,4 @@
+<!-- © 2026 kkkzheli — Codex for Android (kkkzheli) -->
 # Third-Party Notices / 第三方声明
 
 本项目（Codex Android，非官方个人项目）以 **GNU GPL v3.0 或更高版本** 发布（见 [LICENSE](LICENSE)）。APK 内嵌或使用了以下第三方组件，其版权与许可证归各自作者所有。许可证信息取自实际下载的包内文件与官方仓库（2026-12-26 核对）。
@@ -7,6 +8,7 @@
 - 来源：Docker Hub 官方镜像 `library/debian:trixie-slim`（arm64），层 digest 锁定在 `scripts/runtime.lock.json`。
 - 版权：Debian Project 及各软件包作者；Debian 主线软件包均遵循 Debian 自由软件准则（DFSG），多为 GPL/LGPL/BSD/MIT/MPL 等自由软件许可证。
 - 该精简镜像包含 78 个软件包（`apt`、`base-files`、`base-passwd`、`bash`、`coreutils`、`dash`、`debconf`、`debian-archive-keyring`、`debianutils`、`diffutils`、`dpkg`、`findutils`、`gcc-14-base`、`grep`、`gzip`、`hostname`、`init-system-helpers`、`libacl1`、`libapt-pkg7.0`、`libattr1`、`libaudit-common`、`libaudit1`、`libblkid1`、`libbsd0`、`libbz2-1.0`、`libc-bin`、`libc6`、`libcap-ng0`、`libcap2`、`libcrypt1`、`libdb5.3t64`、`libdebconfclient0`、`libgcc-s1`、`libgmp10`、`libhogweed6t64`、`liblastlog2-2`、`liblz4-1`、`liblzma5`、`libmd0`、`libmount1`、`libnettle8t64`、`libpam-modules`、`libpam-modules-bin`、`libpam-runtime`、`libpam0g`、`libpcre2-8-0`、`libseccomp2`、`libselinux1`、`libsemanage-common`、`libsemanage2`、`libsepol2`、`libsmartcols1`、`libsqlite3-0`、`libssl3t64`、`libstdc++6`、`libsystemd0`、`libtinfo6`、`libudev1`、`libuuid1`、`libxxhash0`、`libzstd1`、`login`、`login.defs`、`mawk`、`mount`、`ncurses-base`、`ncurses-bin`、`openssl-provider-legacy`、`passwd`、`perl-base`、`sed`、`sqv`、`sysvinit-utils`、`tar`、`tzdata`、`util-linux`、`zlib1g`）。
+- 自 0.2.0 起，在本镜像基础上通过 Debian 官方仓库追加安装了常用开发工具（`git`、`python3`、`curl`、`wget`、`openssl`、`nano`、`jq`、`less`、`file`、`procps`、`patch`、`bzip2`、`xz-utils`、`zip`、`unzip`、`ca-certificates` 及其依赖），各自许可证以 Debian 包声明为准（多为 GPL / BSD / MIT / Apache-2.0 / Artistic 等自由软件许可证），版权归各上游作者所有。
 - 说明：slim 镜像已去除 `/usr/share/doc` 文档目录；完整版权与许可证原文可从 Debian 源码包或对应上游项目获取（<https://www.debian.org/legal/licenses/>）。Debian 源码可通过 <https://snapshot.debian.org/> 按对应版本获取。
 - 许可证汇总：<https://www.debian.org/legal/licenses/>
 
@@ -42,17 +44,24 @@
 - 许可证：**Mozilla Public License 2.0**（证书包文件头声明）；<https://mozilla.org/MPL/2.0/>。
 - 用途：写入 Debian rootfs 的 `/etc/ssl/certs/ca-certificates.crt`，供 Codex 引擎进行标准 HTTPS 请求时的证书校验。
 
-## 7. OpenAI 名称与图标（商标）
+## 7. KaTeX 0.19.2（内嵌于 `app/src/main/assets/katex/`）
+
+- 来源：KaTeX 官方 npm 发行包 `katex@0.19.2`（`dist/katex.min.js`、`dist/katex.min.css`、`dist/fonts/*.woff2` 共 20 个字体文件及 `LICENSE`），随 APK 打包并在本地 WebView 中渲染 LaTeX 公式，不访问网络。
+- 许可证：**MIT**（版权归 Khan Academy 及 KaTeX 贡献者所有；完整原文见 `app/src/main/assets/katex/LICENSE`）。
+- 上游项目：<https://github.com/KaTeX/KaTeX>。
+
+## 8. OpenAI 名称与图标（商标）
 
 - OpenAI、OpenAI 结形标志、Codex 名称与图标为 **OpenAI 的商标**。
 - 本项目的启动图标由官方 Codex Windows 应用包内的白色 OpenAI 结形图标素材生成（`scripts/make_icons.py`），用于该**非官方个人应用**的图标展示，不表示 OpenAI 的赞助、认可或关联。
 - 本项目在 README 与关于信息中明确声明：**非官方应用，与 OpenAI 无关联；OpenAI、Codex 名称与图标归 OpenAI 所有。** OpenAI 品牌规范（<https://openai.com/policies/brand-guidelines/>）。
 
-## 8. 主要构建与运行依赖（未内嵌源码，随 APK 引入的目标代码）
+## 9. 主要构建与运行依赖（未内嵌源码，随 APK 引入的目标代码）
 
 | 组件 | 版本 | 许可证 |
 |---|---|---|
 | Kotlin / kotlinx.coroutines / kotlinx.serialization | 2.0.21 / 1.8.1 / 1.7.3 | Apache-2.0 |
 | Jetpack Compose（BOM）、Material 3、Activity Compose、Lifecycle、Core KTX | BOM 2024.09.02 等 | Apache-2.0 |
 | Android Gradle Plugin / Gradle | 8.5.2 / 8.9 | Apache-2.0 |
+| KaTeX（assets/katex，见第 7 节） | 0.19.2 | MIT |
 | JUnit | 4.13.2 | EPL-1.0 |

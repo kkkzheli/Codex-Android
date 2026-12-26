@@ -1,6 +1,6 @@
+// © 2026 kkkzheli — Codex for Android (kkkzheli)
 package com.kkkzheli.codexandroid.ui
 
-import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -31,16 +31,21 @@ import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.DataUsage
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.LibraryBooks
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Paid
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -80,6 +85,7 @@ import com.kkkzheli.codexandroid.app.AppUiState
 import com.kkkzheli.codexandroid.chatgpt.ChatGptConversation
 import com.kkkzheli.codexandroid.protocol.ThreadSummary
 import com.kkkzheli.codexandroid.ui.theme.CodexColors
+import com.kkkzheli.codexandroid.usage.UsageFormat
 
 @Composable
 fun CodexSidebar(
@@ -99,18 +105,22 @@ fun CodexSidebar(
     onOpenChatGpt: (String) -> Unit,
     onRenameChatGpt: (String, String) -> Unit,
     onDeleteChatGpt: (String) -> Unit,
+    onOpenLibrary: () -> Unit = {},
+    onOpenReview: () -> Unit = {},
+    onOpenPlugins: () -> Unit = {},
+    onOpenFinance: () -> Unit = {},
+    onOpenMore: () -> Unit = {},
+    onOpenProfile: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val marginPx = with(LocalDensity.current) { 8.dp.roundToPx() }
     val gapPx = with(LocalDensity.current) { 6.dp.roundToPx() }
-    val comingSoon: (String) -> Unit = { label ->
-        Toast.makeText(context, context.getString(R.string.coming_soon, label), Toast.LENGTH_SHORT).show()
-    }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var accountMenuOpen by remember { mutableStateOf(false) }
     var modeMenuOpen by remember { mutableStateOf(false) }
     var showLogout by remember { mutableStateOf(false) }
+    var showNotifications by remember { mutableStateOf(false) }
     var recentExpanded by remember { mutableStateOf(false) }
     val collapsedGroups = remember { mutableStateMapOf<String, Boolean>() }
     val expandedGroups = remember { mutableStateMapOf<String, Boolean>() }
@@ -137,7 +147,7 @@ fun CodexSidebar(
                 modeMenuOpen = false
                 onSelectMode(selected)
             },
-            onBell = { comingSoon(context.getString(R.string.sidebar_notifications)) },
+            onBell = { showNotifications = true },
             onToggleSearch = {
                 searchOpen = !searchOpen
                 if (!searchOpen) onSearchChange("")
@@ -200,23 +210,23 @@ fun CodexSidebar(
                         )
 
                         SidebarNav.LIBRARY -> NavItem(Icons.Outlined.LibraryBooks, stringResource(R.string.sidebar_nav_library)) {
-                            comingSoon(context.getString(R.string.sidebar_nav_library))
+                            onOpenLibrary()
                         }
 
                         SidebarNav.CODE_REVIEW -> NavItem(Icons.Outlined.Code, stringResource(R.string.sidebar_nav_review)) {
-                            comingSoon(context.getString(R.string.sidebar_nav_review))
+                            onOpenReview()
                         }
 
                         SidebarNav.PLUGINS -> NavItem(Icons.Outlined.AlternateEmail, stringResource(R.string.sidebar_nav_plugins)) {
-                            comingSoon(context.getString(R.string.sidebar_nav_plugins))
+                            onOpenPlugins()
                         }
 
                         SidebarNav.FINANCE -> NavItem(Icons.Outlined.Paid, stringResource(R.string.sidebar_nav_finance)) {
-                            comingSoon(context.getString(R.string.sidebar_nav_finance))
+                            onOpenFinance()
                         }
 
                         SidebarNav.MORE -> NavItem(Icons.Outlined.Apps, stringResource(R.string.sidebar_nav_more)) {
-                            comingSoon(context.getString(R.string.sidebar_nav_more))
+                            onOpenMore()
                         }
                     }
                 }
@@ -398,10 +408,10 @@ fun CodexSidebar(
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AccountAvatar(label = state.accountLabel, size = 24.dp)
+                ProfileAvatar(state = state, size = 24.dp)
                 Spacer(Modifier.width(10.dp))
                 Text(
-                    text = state.accountLabel,
+                    text = profileDisplayName(state),
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,
                     color = CodexColors.TextPrimary,
@@ -416,6 +426,7 @@ fun CodexSidebar(
                     onDismissRequest = { accountMenuOpen = false },
                     properties = PopupProperties(focusable = true),
                 ) {
+                    val planLabel = UsageFormat.planLabel(profilePlanType(state))
                     CodexMenuCard(width = 280.dp) {
                         Row(
                             modifier = Modifier
@@ -423,11 +434,11 @@ fun CodexSidebar(
                                 .padding(horizontal = 16.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            AccountAvatar(label = state.accountLabel, size = 28.dp)
+                            ProfileAvatar(state = state, size = 28.dp)
                             Spacer(Modifier.width(10.dp))
                             Column {
                                 Text(
-                                    text = state.accountLabel,
+                                    text = profileDisplayName(state),
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = CodexColors.TextPrimary,
@@ -435,7 +446,7 @@ fun CodexSidebar(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    text = stringResource(R.string.sidebar_account_subtitle),
+                                    text = planLabel.ifEmpty { stringResource(R.string.sidebar_account_subtitle) },
                                     fontSize = 12.sp,
                                     color = CodexColors.TextSecondary,
                                 )
@@ -443,12 +454,55 @@ fun CodexSidebar(
                         }
                         CodexMenuDivider()
                         CodexMenuItem(
+                            icon = Icons.Outlined.DataUsage,
+                            label = stringResource(R.string.sidebar_usage_item),
+                            onClick = {
+                                accountMenuOpen = false
+                                onOpenFinance()
+                            },
+                        )
+                        CodexMenuItem(
+                            icon = Icons.Outlined.Person,
+                            label = stringResource(R.string.sidebar_profile_item),
+                            onClick = {
+                                accountMenuOpen = false
+                                onOpenProfile()
+                            },
+                        )
+                        CodexMenuItem(
+                            icon = Icons.Outlined.Tune,
+                            label = stringResource(R.string.sidebar_personalize),
+                            onClick = {
+                                accountMenuOpen = false
+                                openExternalUrl(context, "https://chatgpt.com/#settings/Personalization")
+                            },
+                        )
+                        CodexMenuItem(
                             icon = Icons.Outlined.Settings,
                             label = stringResource(R.string.settings_title),
                             shortcut = stringResource(R.string.sidebar_settings_shortcut),
                             onClick = {
                                 accountMenuOpen = false
                                 onOpenSettings()
+                            },
+                        )
+                        CodexMenuDivider()
+                        if (!isPaidPlan(profilePlanType(state))) {
+                            CodexMenuItem(
+                                icon = Icons.Outlined.OpenInNew,
+                                label = stringResource(R.string.sidebar_upgrade_item),
+                                onClick = {
+                                    accountMenuOpen = false
+                                    openExternalUrl(context, CHATGPT_PRICING_URL)
+                                },
+                            )
+                        }
+                        CodexMenuItem(
+                            icon = Icons.Outlined.HelpOutline,
+                            label = stringResource(R.string.sidebar_learn_more_item),
+                            onClick = {
+                                accountMenuOpen = false
+                                openExternalUrl(context, CODEX_USAGE_HELP_URL)
                             },
                         )
                         CodexMenuDivider()
@@ -465,6 +519,22 @@ fun CodexSidebar(
                 }
             }
         }
+    }
+
+    if (showNotifications) {
+        AlertDialog(
+            onDismissRequest = { showNotifications = false },
+            containerColor = CodexColors.Menu,
+            titleContentColor = CodexColors.TextPrimary,
+            textContentColor = CodexColors.TextSecondary,
+            title = { Text(stringResource(R.string.sidebar_notifications_title)) },
+            text = { Text(stringResource(R.string.sidebar_notifications_empty)) },
+            confirmButton = {
+                TextButton(onClick = { showNotifications = false }) {
+                    Text(stringResource(R.string.common_close), color = CodexColors.AccentSoft)
+                }
+            },
+        )
     }
 
     if (showLogout) {
@@ -897,6 +967,8 @@ private fun ThreadRow(
                 showDelete = false
                 onDelete()
             },
+            title = stringResource(R.string.chatgpt_delete_title),
+            message = stringResource(R.string.chatgpt_delete_message),
         )
     }
 }
@@ -1068,14 +1140,16 @@ fun RenameThreadDialog(
 fun DeleteThreadDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
+    title: String? = null,
+    message: String? = null,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = CodexColors.Menu,
         titleContentColor = CodexColors.TextPrimary,
         textContentColor = CodexColors.TextSecondary,
-        title = { Text(stringResource(R.string.threads_delete_title)) },
-        text = { Text(stringResource(R.string.threads_delete_message)) },
+        title = { Text(title ?: stringResource(R.string.threads_delete_title)) },
+        text = { Text(message ?: stringResource(R.string.threads_delete_message)) },
         confirmButton = {
             TextButton(onClick = onConfirm) {
                 Text(stringResource(R.string.threads_delete), color = CodexColors.Danger)

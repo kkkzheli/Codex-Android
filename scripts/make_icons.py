@@ -1,3 +1,4 @@
+# © 2026 kkkzheli — Codex for Android (kkkzheli)
 #!/usr/bin/env python3
 """Generate the adaptive launcher icon foreground from the official Codex app asset.
 

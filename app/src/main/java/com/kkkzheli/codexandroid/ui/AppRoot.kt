@@ -1,3 +1,4 @@
+// © 2026 kkkzheli — Codex for Android (kkkzheli)
 package com.kkkzheli.codexandroid.ui
 
 import androidx.activity.compose.BackHandler
@@ -18,6 +19,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.kkkzheli.codexandroid.app.AppMode
 import com.kkkzheli.codexandroid.app.AppUiState
@@ -73,6 +75,7 @@ private fun CodexShell(state: AppUiState, viewModel: CodexAppViewModel) {
     val layout = layoutClass(LocalConfiguration.current.screenWidthDp)
     val sessionThreadId = (state.screen as? Screen.Session)?.threadId
     val activeThreadId = state.threadView?.threadId ?: sessionThreadId
+    val context = LocalContext.current
 
     if (layout == LayoutClass.Expanded) {
         Row(modifier = Modifier.fillMaxSize().background(CodexColors.Main)) {
@@ -118,6 +121,8 @@ private fun CodexShell(state: AppUiState, viewModel: CodexAppViewModel) {
             LaunchedEffect(drawerState.isOpen) {
                 if (drawerState.isOpen) {
                     viewModel.refreshThreads()
+                    viewModel.refreshModels()
+                    viewModel.refreshUsage()
                     if (state.appMode == AppMode.CHATGPT) viewModel.refreshChatGpt()
                 }
             }
@@ -128,6 +133,91 @@ private fun CodexShell(state: AppUiState, viewModel: CodexAppViewModel) {
                 onOpenDrawer = { scope.launch { drawerState.open() } },
             )
         }
+    }
+
+    if (state.usageDialogOpen) {
+        UsageDialog(
+            state = state,
+            onDismiss = viewModel::closeUsageDialog,
+            onUpgrade = { openExternalUrl(context, CHATGPT_PRICING_URL) },
+            onLearnMore = { openExternalUrl(context, CODEX_USAGE_HELP_URL) },
+        )
+    }
+    if (state.profileDialogOpen) {
+        ProfileDialog(
+            state = state,
+            onDismiss = viewModel::closeProfileDialog,
+            onUpgrade = { openExternalUrl(context, CHATGPT_PRICING_URL) },
+            onLearnMore = { openExternalUrl(context, CODEX_USAGE_HELP_URL) },
+        )
+    }
+    if (state.reviewDialogOpen) {
+        ReviewDialog(
+            state = state,
+            onDismiss = viewModel::closeReviewDialog,
+            onStart = viewModel::startCodeReview,
+        )
+    }
+    if (state.pluginsDialogOpen) {
+        PluginsDialog(
+            state = state,
+            onDismiss = viewModel::closePluginsDialog,
+            onRefresh = viewModel::refreshPlugins,
+        )
+    }
+    if (state.libraryDialogOpen) {
+        LibraryDialog(
+            state = state,
+            onDismiss = viewModel::closeLibraryDialog,
+            onQueryChange = viewModel::updateLibraryQuery,
+            onOpenThread = viewModel::openThreadFromLibrary,
+            onOpenChatGpt = viewModel::openChatGptFromLibrary,
+        )
+    }
+    if (state.moreDialogOpen) {
+        MoreDialog(
+            state = state,
+            onDismiss = viewModel::closeMoreDialog,
+            onOpenSettings = {
+                viewModel.closeMoreDialog()
+                viewModel.openSettings()
+            },
+            onLogout = viewModel::logout,
+            onCheckUpdate = { viewModel.checkForUpdates(manual = true) },
+        )
+    }
+    if (state.updateDialogOpen) {
+        UpdateDialog(
+            state = state,
+            onDismiss = viewModel::dismissUpdateDialog,
+            onDownload = { url -> openExternalUrl(context, url) },
+        )
+    }
+    if (state.contextDialogOpen) {
+        ContextDialog(
+            state = state,
+            onDismiss = viewModel::closeContextDialog,
+            onCompact = viewModel::compactCurrentThread,
+        )
+    }
+    if (state.statusDialogOpen) {
+        StatusDialog(
+            state = state,
+            onDismiss = viewModel::closeStatusDialog,
+            onCompact = viewModel::compactCurrentThread,
+            onUpgrade = { openExternalUrl(context, CHATGPT_PRICING_URL) },
+            onLearnMore = { openExternalUrl(context, CODEX_USAGE_HELP_URL) },
+        )
+    }
+    if (state.mcpDialogOpen) {
+        McpDialog(
+            state = state,
+            onDismiss = viewModel::closeMcpDialog,
+            onRefresh = viewModel::refreshMcpServers,
+        )
+    }
+    if (state.slashHelpOpen) {
+        SlashHelpDialog(onDismiss = viewModel::closeSlashHelp)
     }
 }
 
@@ -172,6 +262,12 @@ private fun MainPane(
             onSend = viewModel::sendChatGpt,
             onStop = viewModel::stopChatGpt,
             onSelectModel = viewModel::selectChatGptModel,
+            onNewChat = viewModel::newChatGpt,
+            onRename = { title -> state.chatGptSelectedId?.let { viewModel.renameChatGpt(it, title) } },
+            onDelete = { state.chatGptSelectedId?.let { viewModel.deleteChatGpt(it) } },
+            onToggleIncognito = viewModel::toggleChatGptIncognito,
+            onConfirmIncognito = viewModel::confirmChatGptIncognitoIntro,
+            onDismissIncognitoIntro = viewModel::dismissChatGptIncognitoIntro,
         )
     }
 }
@@ -197,6 +293,8 @@ private fun SidebarHost(
         onSearchChange = viewModel::updateSearch,
         onRefresh = {
             viewModel.refreshThreads()
+            viewModel.refreshModels()
+            viewModel.refreshUsage()
             if (state.appMode == AppMode.CHATGPT) viewModel.refreshChatGpt()
         },
         onRename = viewModel::renameThread,
@@ -219,6 +317,12 @@ private fun SidebarHost(
         },
         onRenameChatGpt = viewModel::renameChatGpt,
         onDeleteChatGpt = viewModel::deleteChatGpt,
+        onOpenLibrary = viewModel::openLibraryDialog,
+        onOpenReview = viewModel::openReviewDialog,
+        onOpenPlugins = viewModel::openPluginsDialog,
+        onOpenFinance = viewModel::openUsageDialog,
+        onOpenMore = viewModel::openMoreDialog,
+        onOpenProfile = viewModel::openProfileDialog,
     )
 }
 
@@ -254,5 +358,13 @@ private fun SessionPane(
         workTab = workTab,
         placeholderOverride = placeholderOverride,
         onSelectTab = onSelectTab,
+        onAttachFile = viewModel::attachWorkspaceFile,
+        onOpenFinance = viewModel::openUsageDialog,
+        onWorkIncognito = {
+            viewModel.setChatGptTab(ChatGptTab.CHAT)
+            viewModel.toggleChatGptIncognito()
+        },
+        onOpenContext = viewModel::openContextDialog,
+        onSlashCommand = viewModel::executeSlashCommand,
     )
 }

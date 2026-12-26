@@ -1,103 +1,94 @@
-# Codex Android（非官方独立运行版）
+<!-- © 2026 kkkzheli — Codex for Android (kkkzheli) -->
+# Codex Android（非官方 · kkkzheli）
 
 > **非官方应用，与 OpenAI 无关联。** OpenAI、Codex 名称与图标归 OpenAI 所有。
-> 本应用由个人发起，不是 OpenAI 官方产品，未获 OpenAI 认可或支持。
+> 本应用由个人（kkkzheli）发起，不是 OpenAI 官方产品，未获 OpenAI 认可或支持。
 
-一个原生 Android 应用（Kotlin + Jetpack Compose + Material 3），在手机本地通过 PRoot 运行**官方 OpenAI Codex 引擎**（Codex CLI 0.180.0 `app-server`），直接在手机上登录 ChatGPT 并对话，不依赖电脑。APK 内嵌全部运行时：Debian 13 精简根文件系统、PRoot 5.1.107.105、Codex 0.180.0 arm64 二进制与 Mozilla CA 证书包。
+一个原生 Android 应用（Kotlin + Jetpack Compose + Material 3）：在手机本地通过 PRoot 运行**官方 OpenAI Codex 引擎**（Codex CLI 0.180.0 `app-server`），同时内置一套桌面风格 **ChatGPT / Codex 桌面端**的界面，直接连接 OpenAI 云端获取实时模型目录、账户资料、额度与用量。
 
-当前版本 **v0.1.0（Phase 0：独立运行可行性验证）**，目标是先证明“手机本地跑官方 Codex 引擎 + 手机登录 + 在线流式对话”整条链路可行，已全部通过真机验证；完整会话界面从 Phase 1 开始实现。
+当前版本 **v0.2.0**：桌面端界面与功能桌面风格、实时云端同步、配额 / Token / 上下文占用、斜杠命令、KaTeX 公式、临时聊天、三语界面、release 签名与完整性校验。
 
-## 当前状态：Phase 0 通过 ✅
+## 功能一览
 
-真机：Android 测试机（Android 10 / API 29，arm64，1080×2310，Wi-Fi 经系统 HTTP 代理连接 OpenAI）。
-
-| 通过标准 | 结果 | 实测 |
-|---|---|---|
-| 引擎在手机上启动 | ✅ | `codex app-server` 在 PRoot + Debian 13 内启动，`initialize` 握手成功；冷启动引擎就绪约 2.4–2.6 s，应用内重启引擎 166–816 ms |
-| 手机完成 ChatGPT 登录 | ✅ | 浏览器 OAuth 回调 `127.0.0.1:1455/auth/callback` 成功；`account/read` 返回 `ChatGPT · free`（未复制电脑凭据） |
-| 在线流式回合结束于 `turn/completed` 且内容非空 | ✅ | 模型 `gpt-6-luna`，收到流式 delta，最终回复 `CODEX_ANDROID_OK`（16 字符），`turn.status=completed` |
-| 引导后热启动 ≤ 30 s | ✅ | 引导后重启引擎 0.17–2.6 s；登录态持久化在应用私有目录 |
-
-APK：`Codex-Android-0.1.0-debug.apk`，约 256 MB（244 MiB），包含全部离线运行时（Debian 根文件系统、PRoot、Codex 0.180.0、CA 证书）。
-
-### 截图
-
-| 运行环境与 PRoot 自检 | 账号、流式测试回合与引擎日志 | 桌面图标 |
-|---|---|---|
-| ![runtime](docs/screenshots/0.1.0/phase0-runtime.png) | ![turn](docs/screenshots/0.1.0/phase0-turn.png) | ![icon](docs/screenshots/0.1.0/launcher-icon.png) |
-
-## 功能矩阵（如实标注）
-
-对照设计文档 §2《桌面能力对照》。当前只有 Phase 0 验证页，其余能力按阶段实现：
-
-| 能力 | 状态 |
+| 模块 | 能力 |
 |---|---|
-| 本地运行官方 Codex 引擎（PRoot + Debian + `codex app-server`） | ✅ Phase 0 已验证 |
-| 手机 ChatGPT 登录（浏览器 OAuth；设备码回退） | ✅ Phase 0 已验证（浏览器登录）；设备码 UI 已接，待真机复测 |
-| 在线模型列表与流式最小回合 | ✅ Phase 0 已验证 |
-| 引擎日志脱敏（Bearer / access_token / refresh_token / id_token / api_key / authorization / password） | ✅ 已实现 |
-| 自动沿用 Android 系统 WiFi HTTP 代理（传给引擎 `HTTPS_PROXY`） | ✅ 已实现（无需应用内填写，APK 不含任何网络地址） |
-| 完整会话 UI：线程列表、搜索、新建/继续/分叉/归档、Markdown 渲染 | 🚧 Phase 1 |
-| 推理摘要、计划、工具调用、命令输出、文件 diff、图片附件、停止/追加/排队 | 🚧 Phase 1 |
-| 审批交互（命令、文件修改、额外权限、用户提问） | 🚧 Phase 1（Phase 0 会拒绝所有服务端审批请求） |
-| 模型/推理强度/审批与沙箱策略设置 | 🚧 Phase 1 |
-| 工作区文件浏览/编辑、git 状态与 diff、PTY 终端、工具链安装（git/Node/Python） | 🚧 Phase 1–2 |
-| Skills、Plugins、MCP、Hooks、代码审查、compact、用量展示 | 🚧 Phase 2 |
-| 前台服务保活、后台完成通知、外部存储工作区 | 🚧 Phase 2 |
-| API Key 登录 | 🚧 协议已封装，UI 未接 |
-| Automations（定时任务）、Cloud 任务、图像生成、语音 | 路线图 |
-| Computer Use、桌面内置浏览器、Appshots、桌面原生沙箱、IDE 同步 | 桌面专有，独立版不做（未来可选“远程主机”后端） |
+| 运行环境 | APK 内嵌 Debian 13 (trixie) 工具根文件系统（git、python3、curl、wget、openssl、nano、jq、less、file、procps、patch、bzip2、xz、zip/unzip、ca-certificates）、PRoot 5.1.107.105、Codex 0.180.0 arm64 与 Mozilla CA 证书包；首次启动自动引导，升级保留登录态与工作区 |
+| 登录 | 手机内完成 ChatGPT 登录（浏览器 OAuth 回调；设备码回退）；登录凭据只保存在应用私有目录的 rootfs 中 |
+| 网络 | 自动读取 Android 系统 WiFi HTTP 代理并传给引擎（`HTTPS_PROXY`）；应用内没有任何代理输入项，APK 不内置网络地址 |
+| ChatGPT 模式 | 聊天 / 工作分段；实时 SSE 流式回复；实时模型目录（Auto / 6 Instant / 6 Thinking 等，名称由服务器下发）；思考过程（流光「正在思考」→ 可展开思考内容）；回答操作（复制 / 朗读 / 赞 / 踩 / 分享）；文件附件；语音输入；加号菜单（文件、创建图片、深度研究、网络搜索）；会话标题菜单（重命名 / 分享 / 删除）、对话信息；**临时聊天**（多轮、不保留历史） |
+| 绘图等待 | 识别绘图类请求后显示带流光扫光的「正在创建图片…」占位卡片；普通等待为桌面同款蓝色脉动圆点 |
+| 数学公式 | 内嵌 KaTeX 0.19.2：`$$…$$` / `\[…\]` 独立公式与 `$…$` / `\(…\)` 行内公式（流式期间纯文本回退） |
+| Codex 模式 | 完整会话界面（思考卡片、计划、命令卡片、文件变更 diff、审批底部弹层、停止 / 追加）；线程新建 / 重命名 / 归档 / 删除；模型与推理强度；三种运行模式（手动审批 / 自动审批 / 完全访问）；工作区文件附件（`@uploads/…`） |
+| 上下文与用量 | 输入框上方「● 上下文 N%」胶囊 → 上下文占用弹窗（窗口、已用、比例、输入/输出/推理/缓存 Token、压缩上下文）；剩余用量弹窗（额度窗口、剩余比例、重置时间、进度条、积分、升级链接）；Token 统计（今日 / 累计 / 单日峰值 / 连续天数 / 最长回合时长） |
+| 斜杠命令 | `/model` `/plan` `/goal` `/review` `/compact` `/status` `/usage` `/mcp` `/new` `/clear` `/settings` `/help`（输入 `/` 弹出面板，发送时同样生效） |
+| 侧边栏 | ChatGPT / Codex 模式切换；新聊天、资料库（搜索全部对话与任务）、代码审查（未提交 / 基础分支 / 提交 / 自定义）、插件、财务（剩余用量）、更多（帮助文档 / 检查更新 / 关于 / 退出登录）；项目分组线程、最近列表、账户头像与菜单 |
+| 更新 | 启动自动检查 + 手动检查：GitHub Releases 最新 APK 版本、npm `@openai/codex` 最新引擎版本；发现更新弹窗展示说明与下载入口；模型目录与额度始终实时来自 OpenAI 云端 |
+| 多语言 | 英文（默认）、简体中文、繁体中文；资源文件 + 运行时文案全部三语 |
+| 安全 | release 签名密钥保存在仓库之外（`../Codex-Android-keys/`）；release 构建 `debuggable=false`、R8 压缩与资源收缩；运行时校验签名证书 SHA-256，被二次打包时显示篡改警告页；引擎日志脱敏；`allowBackup=false`、仅 HTTPS；源文件与文档带 kkkzheli 水印 |
 
-## 安装与首次启动
+### 已知限制
 
-1. 安装 APK（需要 Android 10 / API 29 及以上，arm64 设备）：
-   ```powershell
-   adb install -r Codex-Android-0.1.0-debug.apk
-   ```
-2. 首次打开会自动引导（解压 Debian 根文件系统与 Codex 到应用私有目录；需要约 600 MB 可用空间与数十秒，之后启动很快）。
-3. 进入“运行环境”卡片，等待显示“PRoot 自检完成”；引擎会自动启动并显示“状态：就绪”。
-4. 若所在网络需要代理才能访问 OpenAI：在手机 **Wi-Fi 设置里配置 HTTP 代理**即可，应用启动引擎时会自动读取系统代理并传给引擎（应用内没有任何代理输入项，也不内置任何网络地址）。
-5. 在“OpenAI 账号”卡片点 **浏览器登录**，在手机浏览器中完成 ChatGPT 登录；回到应用后账号会显示 `ChatGPT · <套餐>`。
-6. 在“最小对话测试”点 **发送测试消息**，应流式收到 `CODEX_ANDROID_OK` 并显示“完成”。
+- 模型返回的图片资产（`image_asset_pointer`）暂未渲染为图片，仅显示文本回复。
+- `/plan` 以提示词预填实现（Codex app-server 0.180.0 的 `thread/start`、`turn/start` 不接受 `collaborationMode` 参数）。
+- 代码审查 / 压缩 / 设置目标等依赖运行中的 Codex 引擎；引擎未就绪时会给出明确错误提示。
+- Computer Use、桌面内置浏览器、桌面原生沙箱、IDE 同步等桌面专有功能不包含在独立版中。
+- 设备码登录 UI 已接入，主要验证路径为浏览器 OAuth。
 
-## 构建步骤
+## 安装
 
-环境：JDK 21（Android Studio 自带 JBR 可用）、Android SDK（platform 34、build-tools）、Python 3.9+（仅标准库；生成图标需要 Pillow）。
+需要 Android 10（API 29）及以上、arm64 设备。
 
 ```powershell
-# 1. 拉取并校验运行时（约 200 MB 下载，写入 git-ignored 的 assets/jniLibs 目录）
+adb install -r Codex-Android-0.2.0-release.apk
+```
+
+- Debug 包：`Codex-Android-0.2.0-debug.apk`（与 release 包签名不同，二者互相覆盖安装前需先卸载）。
+- 首次打开会自动解压运行环境（需要约 700 MB 可用空间与数十秒），之后启动很快。
+- 若网络需要代理才能访问 OpenAI：在手机 **Wi-Fi 设置中配置 HTTP 代理**即可，应用会自动读取系统代理并传给引擎。
+- 在登录页选择「登录 ChatGPT」完成登录后即可使用；侧边栏「更多 → 检查更新」可随时检查新版本。
+
+## 构建
+
+环境：JDK 21（Android Studio 自带 JBR 可用）、Android SDK（platform 34、build-tools 36）、Python 3.9+（仅标准库）。
+
+```powershell
+# 1. 准备内嵌运行时（写入 git-ignored 的 assets/runtime 与 jniLibs，并校验 SHA-256）
 python scripts/fetch_runtime.py
 python scripts/fetch_runtime.py --verify-only
 
-# （可选）重新生成启动图标——从官方 Codex Windows 包提取 OpenAI 结形图标
-python -m pip install --user pillow
-python scripts/make_icons.py --source <white-openai-knot.png>
-
-# 2. 跑单元测试并构建 Debug APK
+# 2. 单元测试 + Debug APK
 $env:JAVA_HOME = 'C:\Program Files\Android\Android Studio\jbr'
 ./gradlew.bat :app:testDebugUnitTest :app:assembleDebug --console=plain
+
+# 3. Release APK（需要仓库外的签名配置 ../Codex-Android-keys/keystore.properties 与 .p12）
+./gradlew.bat :app:assembleRelease --console=plain
 ```
 
-产物：`app/build/outputs/apk/debug/app-debug.apk`。运行时版本与 SHA-256 全部锁定在 `scripts/runtime.lock.json`，`fetch_runtime.py` 校验失败会拒绝继续；`preBuild` 会检查运行时资产是否齐全。
+产物：`app/build/outputs/apk/debug/app-debug.apk`、`app/build/outputs/apk/release/app-release.apk`。
+
+- 运行时版本与 SHA-256 锁定在 `scripts/runtime.lock.json`；`preBuild` 会校验运行时资产是否齐全。
+- KaTeX 0.19.2 资源随仓库提交在 `app/src/main/assets/katex/`（MIT，见 `THIRD_PARTY_NOTICES.md`）。
+- Release 签名：`keystore.properties`（`storeFile`、`storePassword`、`keyAlias`、`keyPassword`、`certSha256`）放在仓库外；未提供时 release 会回退到 debug 签名，仅供本地验证，请勿分发。
 
 ### 为什么是 `targetSdk 28` 和仅 arm64
 
-- Codex 引擎二进制是 `aarch64-unknown-linux-musl`，所以只打包 `arm64-v8a`（Android 10+ 的主流设备均为 arm64）。
+- Codex 引擎二进制是 `aarch64-unknown-linux-musl`，所以只打包 `arm64-v8a`。
 - PRoot 需要在应用私有目录里执行解压出的 Linux 程序；`targetSdk 28` 让 Android 10 上的 W^X / 执行限制保持兼容（与 Termux 等同类方案的通行做法一致）。
 
 ## 安全与隐私
 
-- `android:allowBackup="false"`，不参与系统备份；不使用 WebView；`usesCleartextTraffic="false"`，仅 HTTPS。
-- 登录凭据（`/root/.codex/auth.json`）只保存在应用私有目录的 Debian rootfs 内，其他应用无法读取；不复制电脑上的 Codex 登录态。
-- 引擎日志在写入界面前做脱敏（Bearer token、`access_token`/`refresh_token`/`id_token`/`api_key`/`authorization`/`password` 等字段）。
-- PRoot 内无法使用 Codex 的 Landlock/seccomp 系统沙箱，引擎以 `danger-full-access` 运行，审批策略取最严格档 `untrusted`；Phase 0 尚无审批 UI，所有服务端审批请求会被自动拒绝。后续版本会在界面上明确告知“Android 版没有系统沙箱，命令由你审批”。
-- 本项目不绕过 OpenAI 的地区、账号或付费限制，只使用标准 HTTPS 访问 OpenAI；网络是否可达取决于你的网络环境（应用只沿用手机系统代理设置）。
+- 签名密钥（`.p12` 与 `keystore.properties`）**不在仓库内**，由项目所有者 kkkzheli 单独保管；泄漏密钥或篡改包的说明见 `docs/`。
+- `KkkzheliIntegrity` 在启动时校验 APK 签名证书 SHA-256，不一致时进入 `KkkzheliTamperedScreen` 并禁用功能。
+- 登录凭据只保存在应用私有目录的 rootfs 内（`/root/.codex/auth.json`）；仓库与 APK 中不包含任何账号 token、聊天记录、家庭网络地址。
+- 引擎日志在写入界面前做脱敏（Bearer、`access_token`、`refresh_token`、`id_token`、`api_key`、`authorization`、`password` 等）。
+- `android:allowBackup="false"`；`usesCleartextTraffic="false"`，仅 HTTPS。
+- 本项目不绕过 OpenAI 的地区、账号或付费限制，只使用标准 HTTPS 访问 OpenAI；网络可达性取决于你的网络环境（应用只沿用手机系统代理设置）。
 
 ## 许可证
 
 - 本项目代码：**GNU GPL v3.0 或更高版本**（见 [LICENSE](LICENSE)）。
 - 第三方组件与商标说明：见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 - 版本变更：见 [CHANGELOG.md](CHANGELOG.md)。
-- 设计文档：[docs/superpowers/specs/2026-12-26-codex-android-design.md](docs/superpowers/specs/2026-12-26-codex-android-design.md)（中文）。
+- 仓库：<https://github.com/kkkzheli/Codex-Android>（完善前保持 Private）。
 
 > 再次声明：本项目为非官方个人项目，与 OpenAI 无关联；OpenAI、Codex 名称与图标归 OpenAI 所有。OpenAI 品牌规范。

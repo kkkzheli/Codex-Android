@@ -1,3 +1,4 @@
+// © 2026 kkkzheli — Codex for Android (kkkzheli)
 package com.kkkzheli.codexandroid.ui
 
 import org.junit.Assert.assertEquals
@@ -104,6 +105,90 @@ class MarkdownParserTest {
                 MdBlock.ListItem("•", "内层", 1),
             ),
             parseMarkdown("- 外层\n  - 内层"),
+        )
+    }
+
+    @Test
+    fun chatgpt_async_image_widget_is_removed() {
+        assertEquals(
+            listOf(MdBlock.Paragraph("前"), MdBlock.Paragraph("后")),
+            parseMarkdown("前\n<AsyncImage query=\"physics\" aspectRatio=\"16:9\" width=\"100%\" />\n后"),
+        )
+    }
+
+    @Test
+    fun chatgpt_box_tags_are_stripped_but_content_is_kept() {
+        assertEquals(
+            listOf(
+                MdBlock.Paragraph("前面"),
+                MdBlock.Paragraph("**重点**\n内容"),
+                MdBlock.Paragraph("后面"),
+            ),
+            parseMarkdown("前面\n<box border radius=\"lg\" padding={3} gap={2}>\n**重点**\n内容\n</box>\n后面"),
+        )
+    }
+
+    @Test
+    fun code_blocks_keep_widget_like_tags_verbatim() {
+        val code = "<AsyncImage query=\"x\" />\n<box>y</box>"
+        assertEquals(
+            listOf(MdBlock.CodeBlock("xml", code)),
+            parseMarkdown("```xml\n$code\n```"),
+        )
+    }
+
+    @Test
+    fun display_and_inline_latex_parse_into_math_nodes() {
+        val blocks = parseMarkdown("所以：\n\\[\na_n=\\frac{v^2}{L}=0 \\times \\pi\n\\]\n其中 \\(x^2 \\leq 1\\) \\(37^\\circ\\)")
+        assertEquals(
+            listOf(
+                MdBlock.Paragraph("所以："),
+                MdBlock.MathBlock("a_n=\\frac{v^2}{L}=0 \\times \\pi"),
+                MdBlock.Paragraph("其中 \\(x^2 \\leq 1\\) \\(37^\\circ\\)"),
+            ),
+            blocks,
+        )
+        assertEquals(
+            listOf(
+                InlinePart.Text("其中 "),
+                InlinePart.Math("x^2 \\leq 1"),
+                InlinePart.Text(" "),
+                InlinePart.Math("37^\\circ"),
+            ),
+            parseInline("其中 \\(x^2 \\leq 1\\) \\(37^\\circ\\)"),
+        )
+    }
+
+    @Test
+    fun dollar_math_supports_display_blocks_and_inline_formulas() {
+        assertEquals(
+            listOf(MdBlock.MathBlock("E = mc^2")),
+            parseMarkdown("$$\nE = mc^2\n$$"),
+        )
+        assertEquals(
+            listOf(MdBlock.Paragraph("面积是 "), MdBlock.MathBlock("S=\\pi r^2"), MdBlock.Paragraph(" 完结")),
+            parseMarkdown("面积是 \n\$\$S=\\pi r^2\$\$\n 完结"),
+        )
+        assertEquals(
+            listOf(InlinePart.Text("设 "), InlinePart.Math("a+b"), InlinePart.Text(" 为和")),
+            parseInline("设 \$a+b\$ 为和"),
+        )
+        // Currency amounts are not formulas.
+        assertEquals(listOf(InlinePart.Text("价格是 \$5 和 \$10")), parseInline("价格是 \$5 和 \$10"))
+    }
+
+    @Test
+    fun latex_to_plain_remains_available_for_streaming_fallback() {
+        assertEquals("a_n=(v²)/(L)=0 × π", latexToPlain("a_n=\\frac{v^2}{L}=0 \\times \\pi"))
+        assertEquals("x² ≤ 1 37°", latexToPlain("x^2 \\leq 1 37^\\circ"))
+    }
+
+    @Test
+    fun paragraph_segments_json_marks_math_bold_and_code() {
+        val json = paragraphSegmentsJson(parseInline("A \\(x_1\\) **B** `c`"))
+        assertEquals(
+            """[{"t":"t","v":"A "},{"t":"m","v":"x_1"},{"t":"t","v":" "},{"t":"b","v":"B"},{"t":"t","v":" "},{"t":"c","v":"c"}]""",
+            json,
         )
     }
 }

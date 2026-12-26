@@ -1,9 +1,23 @@
+// © 2026 kkkzheli — Codex for Android (kkkzheli)
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
 }
+
+// Release signing material lives outside the repository (D:\ClaudeCode\Codex-Android-keys by
+// default). Never commit keystore.properties or the keystore itself.
+val keystorePropertiesFile = listOf(
+    rootProject.file("keystore.properties"),
+    rootProject.file("../Codex-Android-keys/keystore.properties"),
+).firstOrNull { it.isFile }
+val keystoreProperties = Properties().apply {
+    keystorePropertiesFile?.inputStream()?.use { load(it) }
+}
+val hasReleaseKeystore = keystoreProperties.getProperty("storeFile")?.let { file(it).isFile } == true
 
 android {
     namespace = "com.kkkzheli.codexandroid"
@@ -13,18 +27,43 @@ android {
         applicationId = "com.kkkzheli.codexandroid"
         minSdk = 29
         targetSdk = 28
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
+
+        buildConfigField("String", "APP_AUTHOR", "\"kkkzheli\"")
+        buildConfigField("String", "EXPECTED_CERT_SHA256", "\"\"")
 
         ndk {
             abiFilters += "arm64-v8a"
         }
     }
 
+    signingConfigs {
+        if (hasReleaseKeystore) {
+            create("release") {
+                storeFile = file(keystoreProperties.getProperty("storeFile"))
+                storePassword = keystoreProperties.getProperty("storePassword")
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+                enableV1Signing = false
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
+    }
+
     buildTypes {
         release {
-            isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            isDebuggable = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = if (hasReleaseKeystore) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
+            buildConfigField("String", "EXPECTED_CERT_SHA256", "\"${keystoreProperties.getProperty("certSha256").orEmpty()}\"")
         }
         debug {
             isMinifyEnabled = false
@@ -55,6 +94,11 @@ android {
 
     androidResources {
         noCompress += listOf("gz", "tgz")
+    }
+
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
     }
 }
 

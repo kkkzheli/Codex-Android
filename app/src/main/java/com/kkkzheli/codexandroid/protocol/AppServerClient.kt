@@ -1,3 +1,4 @@
+// © 2026 kkkzheli — Codex for Android (kkkzheli)
 package com.kkkzheli.codexandroid.protocol
 
 import kotlinx.serialization.json.JsonArray
@@ -6,6 +7,9 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
+import com.kkkzheli.codexandroid.usage.TokenUsageSummary
+import com.kkkzheli.codexandroid.usage.UsageParsing
+import com.kkkzheli.codexandroid.usage.UsageSnapshot
 
 class AppServerClient(private val rpc: JsonRpcClient) {
 
@@ -237,6 +241,52 @@ class AppServerClient(private val rpc: JsonRpcClient) {
     suspend fun logout() {
         rpc.request("account/logout", buildJsonObject { })
     }
+
+    suspend fun readRateLimits(): UsageSnapshot? {
+        val result = rpc.request("account/rateLimits/read")
+        return UsageParsing.parseRateLimits(result.toString())
+    }
+
+    suspend fun readTokenUsage(threadId: String? = null): TokenUsageSummary? {
+        val params = if (threadId != null) buildJsonObject { put("threadId", threadId) } else null
+        val result = rpc.request("account/usage/read", params)
+        return UsageParsing.parseTokenUsage(result.toString())
+    }
+
+    suspend fun startReview(threadId: String, target: JsonObject): JsonObject {
+        val params = buildJsonObject {
+            put("threadId", threadId)
+            put("target", target)
+        }
+        return rpc.request("review/start", params)
+    }
+
+    suspend fun listPlugins(): JsonObject {
+        val params = buildJsonObject {
+            put("cwds", buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive("/root/workspace")) })
+        }
+        return rpc.request("plugin/list", params)
+    }
+
+    suspend fun readThreadTokenUsage(threadId: String): com.kkkzheli.codexandroid.usage.ThreadTokenUsage? {
+        val result = rpc.request("account/usage/read", buildJsonObject { put("threadId", threadId) })
+        return UsageParsing.parseThreadUsage(result.toString())
+    }
+
+    suspend fun compactThread(threadId: String) {
+        rpc.request("thread/compact/start", buildJsonObject { put("threadId", threadId) })
+    }
+
+    suspend fun setThreadGoal(threadId: String, objective: String): JsonObject =
+        rpc.request(
+            "thread/goal/set",
+            buildJsonObject {
+                put("threadId", threadId)
+                put("objective", objective)
+            },
+        )
+
+    suspend fun listMcpServers(): JsonObject = rpc.request("mcpServerStatus/list", buildJsonObject { })
 
     private fun textInput(text: String): JsonArray = buildJsonArray {
         add(
