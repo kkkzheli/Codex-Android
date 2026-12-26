@@ -1,10 +1,13 @@
 package com.kkkzheli.codexandroid.runtime
 
 import com.kkkzheli.codexandroid.protocol.AppServerClient
+import com.kkkzheli.codexandroid.protocol.ApprovalRequest
+import com.kkkzheli.codexandroid.protocol.ApprovalRouter
 import com.kkkzheli.codexandroid.protocol.BrowserLogin
 import com.kkkzheli.codexandroid.protocol.DeviceCodeLogin
 import com.kkkzheli.codexandroid.protocol.JsonRpcClient
 import com.kkkzheli.codexandroid.protocol.ModelInfo
+import com.kkkzheli.codexandroid.protocol.ThreadPage
 import com.kkkzheli.codexandroid.protocol.TurnProgress
 import com.kkkzheli.codexandroid.protocol.TurnReducer
 import com.kkkzheli.codexandroid.protocol.string
@@ -32,6 +35,7 @@ import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
 class StartGeneration {
@@ -50,6 +54,11 @@ class StartGeneration {
  * Owns the single on-device `codex app-server` child process and exposes the operations
  * Phase 0 needs: initialization, account/login, models and one smoke-test turn.
  */
+data class PendingApproval(
+    val raw: JsonObject,
+    val request: ApprovalRequest,
+)
+
 class CodexEngine(
     private val paths: RuntimePaths,
     private val parentScope: CoroutineScope,
@@ -74,6 +83,9 @@ class CodexEngine(
     private val _serverRequests = MutableSharedFlow<JsonObject>(extraBufferCapacity = 64)
     val serverRequests: SharedFlow<JsonObject> = _serverRequests.asSharedFlow()
 
+    private val _approvals = MutableStateFlow<List<PendingApproval>>(emptyList())
+    val approvals: StateFlow<List<PendingApproval>> = _approvals.asStateFlow()
+
     private val stopping = AtomicBoolean(false)
     private val startGeneration = StartGeneration()
     private var runScope: CoroutineScope? = null
@@ -89,6 +101,7 @@ class CodexEngine(
         }
 
         stop()
+        _approvals.value = emptyList()
         stopping.set(false)
         val generation = startGeneration.next()
         _state.value = State.Starting
@@ -117,6 +130,7 @@ class CodexEngine(
                     runRpc?.failPending(-32000, "Codex engine exited (code=$code)")
                     exitSignal.complete(code)
                     if (!startGeneration.isCurrent(generation)) return@onExit
+                    _approvals.value = emptyList()
                     addLog("引擎进程退出：code=$code")
                     if (!stopping.get()) {
                         _state.value = State.Failed("Codex engine exited (code=$code)")
@@ -140,11 +154,22 @@ class CodexEngine(
                 newRpc.serverRequests.collect { request ->
                     _serverRequests.emit(request)
                     val method = request.string("method") ?: "unknown"
-                    addLog("服务端请求（Phase 0 不支持交互，已拒绝）：$method")
-                    val id = request["id"]
-                    if (id != null) {
-                        runCatching {
-                            newRpc.respondError(id, -32000, "approval UI not implemented in Phase 0")
+                    val parsed = try {
+                        ApprovalRouter.parse(request)
+                    } catch (t: IllegalArgumentException) {
+                        addLog("审批请求无效：$method（${t.message}）")
+                        null
+                    }
+                    if (parsed != null) {
+                        _approvals.update { it + PendingApproval(request, parsed) }
+                        addLog("等待用户审批：$method")
+                    } else {
+                        addLog("服务端请求（本版本不支持，已拒绝）：$method")
+                        val id = request["id"]
+                        if (id != null) {
+                            runCatching {
+                                newRpc.respondError(id, -32000, "unsupported server request in this build")
+                            }
                         }
                     }
                 }
@@ -186,6 +211,70 @@ class CodexEngine(
     suspend fun beginDeviceLogin(): DeviceCodeLogin = requireClient().startDeviceCodeLogin()
 
     suspend fun listModels(): List<ModelInfo> = requireClient().listModels()
+
+    suspend fun listThreads(
+        limit: Int = 30,
+        cursor: String? = null,
+        archived: Boolean = false,
+        searchTerm: String? = null,
+    ): ThreadPage = requireClient().listThreads(limit, cursor, archived, searchTerm)
+
+    suspend fun readThread(threadId: String, includeTurns: Boolean = true): JsonObject =
+        requireClient().readThread(threadId, includeTurns)
+
+    suspend fun resumeThread(threadId: String, model: String?, effort: String?): JsonObject =
+        requireClient().resumeThread(threadId, model, effort)
+
+    suspend fun renameThread(threadId: String, name: String) = requireClient().renameThread(threadId, name)
+
+    suspend fun archiveThread(threadId: String) = requireClient().archiveThread(threadId)
+
+    suspend fun unarchiveThread(threadId: String) = requireClient().unarchiveThread(threadId)
+
+    suspend fun deleteThread(threadId: String) = requireClient().deleteThread(threadId)
+
+    suspend fun startNewThread(model: String?, effort: String?): String =
+        requireClient().startThread(model, WORKSPACE_CWD, effort)
+
+    suspend fun sendMessage(
+        threadId: String,
+        text: String,
+        model: String? = null,
+        effort: String? = null,
+    ): String = requireClient().startTurn(threadId, text, model, effort)
+
+    suspend fun steer(threadId: String, expectedTurnId: String, text: String): String =
+        requireClient().steerTurn(threadId, expectedTurnId, text)
+
+    suspend fun interrupt(threadId: String, turnId: String) = requireClient().interruptTurn(threadId, turnId)
+
+    suspend fun logout() = requireClient().logout()
+
+    suspend fun respondApproval(requestId: JsonElement, result: JsonObject): Result<Unit> {
+        val activeRpc = rpc ?: return Result.failure(IllegalStateException("Codex engine is not ready"))
+        return try {
+            activeRpc.respond(requestId, result)
+            _approvals.update { list -> list.filterNot { it.raw["id"] == requestId } }
+            Result.success(Unit)
+        } catch (t: Throwable) {
+            if (t is CancellationException) throw t
+            addLog("审批响应发送失败：${t.message ?: t}")
+            Result.failure(t)
+        }
+    }
+
+    suspend fun rejectApproval(requestId: JsonElement, reason: String = "User denied") {
+        val activeRpc = rpc
+        if (activeRpc != null) {
+            try {
+                activeRpc.respondError(requestId, -32000, reason)
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                addLog("审批拒绝发送失败：${t.message ?: t}")
+            }
+        }
+        _approvals.update { list -> list.filterNot { it.raw["id"] == requestId } }
+    }
 
     /**
      * Runs a real turn on a fresh thread and returns the final assistant text.
@@ -290,6 +379,7 @@ class CodexEngine(
         runCatching { runExit?.completeExceptionally(IllegalStateException("Codex engine stopped")) }
         runCatching { activeProcess?.destroy() }
         runCatching { runScope?.cancel() }
+        _approvals.value = emptyList()
         activeProcess = null
         rpc = null
         client = null
@@ -321,6 +411,7 @@ class CodexEngine(
 
     companion object {
         private const val MAX_LOG_LINES = 400
+        private const val WORKSPACE_CWD = "/root/workspace"
 
         private val SECRET_PATTERNS = listOf(
             Regex("(?i)(Bearer\\s+)[A-Za-z0-9._~+/=-]+"),
