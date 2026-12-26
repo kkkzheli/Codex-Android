@@ -77,6 +77,26 @@ object AppLog {
             .orEmpty()
     }
 
+    /** (errors, warnings) recorded in the app log file for [date]. */
+    fun countLevels(date: String): Pair<Int, Int> {
+        val directory = synchronized(lock) { dir } ?: return 0 to 0
+        val file = File(directory, "app-$date.log")
+        if (!file.isFile) return 0 to 0
+        var errors = 0
+        var warnings = 0
+        runCatching {
+            file.forEachLine { line ->
+                val parts = line.split('\t', limit = 4)
+                if (parts.size < 2) return@forEachLine
+                when (normalizeLevel(parts[1])) {
+                    "ERROR" -> errors++
+                    "WARN" -> warnings++
+                }
+            }
+        }
+        return errors to warnings
+    }
+
     fun read(date: String): List<LogRecord> {
         val directory = synchronized(lock) { dir } ?: return emptyList()
         val file = File(directory, "app-$date.log")

@@ -3,6 +3,7 @@ package com.kkkzheli.codexandroid.logs
 
 import java.io.File
 import java.nio.file.Files
+import java.util.Calendar
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -53,6 +54,66 @@ class LogsTest {
         } finally {
             dir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun all_dates_are_listed_with_error_and_warning_counts() {
+        val dir = Files.createTempDirectory("kkkzheli-applog-dates-test").toFile()
+        try {
+            val logs = File(dir, "applogs").apply { mkdirs() }
+            AppLog.install(dir)
+            File(logs, "app-2024-01-01.log").writeText(
+                "1704067200000\tERROR\tengine\tfirst\n" +
+                    "1704067201000\tWARN\tengine\tsecond\n" +
+                    "1704067202000\tINFO\tengine\tthird\n",
+                Charsets.UTF_8,
+            )
+            File(logs, "app-2024-01-02.log").writeText(
+                "1704153600000\tERROR\tengine\tboom\n" +
+                    "1704153601000\twarning\tengine\tcareful\n",
+                Charsets.UTF_8,
+            )
+            val days = LogRepository.availableDays(dir, dir)
+            assertEquals(listOf("2024-01-02", "2024-01-01"), days.map { it.date })
+            assertEquals(LogRepository.LogDaySummary("2024-01-02", errors = 1, warnings = 1), days[0])
+            assertEquals(LogRepository.LogDaySummary("2024-01-01", errors = 1, warnings = 1), days[1])
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun severity_and_time_slot_filters_apply() {
+        fun at(hour: Int, minute: Int = 0): Long = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 26, hour, minute, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val entries = listOf(
+            LogRecord(at(1), "INFO", "App", "t", "night info"),
+            LogRecord(at(7), "WARN", "App", "t", "morning warn"),
+            LogRecord(at(9), "ERROR", "App", "t", "morning error"),
+            LogRecord(at(19), "ERROR", "App", "t", "evening error"),
+        )
+        assertEquals(
+            listOf("morning error", "evening error"),
+            filterLogRecords(entries, LogSeverityFilter.ERRORS, LogTimeSlot.ALL).map { it.message },
+        )
+        assertEquals(
+            listOf("morning warn", "morning error", "evening error"),
+            filterLogRecords(entries, LogSeverityFilter.WARNINGS_AND_ERRORS, LogTimeSlot.ALL).map { it.message },
+        )
+        assertEquals(
+            listOf("morning warn", "morning error"),
+            filterLogRecords(entries, LogSeverityFilter.ALL, LogTimeSlot.MORNING).map { it.message },
+        )
+        assertEquals(
+            listOf("evening error"),
+            filterLogRecords(entries, LogSeverityFilter.ALL, LogTimeSlot.EVENING).map { it.message },
+        )
+        assertEquals(
+            listOf("night info"),
+            filterLogRecords(entries, LogSeverityFilter.ALL, LogTimeSlot.NIGHT).map { it.message },
+        )
     }
 
     @Test

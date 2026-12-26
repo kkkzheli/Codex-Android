@@ -10,14 +10,32 @@ import java.util.Locale
 
 /** Loads persisted app logs and Codex app-server logs, grouped by local calendar day. */
 object LogRepository {
-    private const val MAX_ROWS_PER_DAY = 3000
 
-    fun availableDates(filesDir: File, cacheDir: File): List<String> {
-        val dates = sortedSetOf<String>()
-        dates += AppLog.dates()
-        dates += codexDates(filesDir, cacheDir)
-        return dates.sortedDescending()
+    data class LogDaySummary(
+        val date: String,
+        val errors: Int,
+        val warnings: Int,
+    )
+
+    fun availableDays(filesDir: File, cacheDir: File): List<LogDaySummary> {
+        val appCounts = AppLog.dates().associateWith { AppLog.countLevels(it) }
+        val codexCounts = codexDayCounts(filesDir, cacheDir)
+        return (appCounts.keys + codexCounts.keys)
+            .toSortedSet()
+            .sortedDescending()
+            .map { date ->
+                val app = appCounts[date]
+                val codex = codexCounts[date]
+                LogDaySummary(
+                    date = date,
+                    errors = (app?.first ?: 0) + (codex?.first ?: 0),
+                    warnings = (app?.second ?: 0) + (codex?.second ?: 0),
+                )
+            }
     }
+
+    fun availableDates(filesDir: File, cacheDir: File): List<String> =
+        availableDays(filesDir, cacheDir).map { it.date }
 
     fun readDay(filesDir: File, cacheDir: File, date: String): List<LogRecord> {
         val entries = ArrayList<LogRecord>()
@@ -38,22 +56,26 @@ object LogRepository {
             ?.second
     }
 
-    private fun codexDates(filesDir: File, cacheDir: File): List<String> {
-        val file = codexLogFile(filesDir) ?: return emptyList()
-        val db = openCodexDb(file, filesDir, cacheDir) ?: return emptyList()
+    private fun codexDayCounts(filesDir: File, cacheDir: File): Map<String, Pair<Int, Int>> {
+        val file = codexLogFile(filesDir) ?: return emptyMap()
+        val db = openCodexDb(file, filesDir, cacheDir) ?: return emptyMap()
         return runCatching {
             db.rawQuery(
-                "SELECT DISTINCT date(ts, 'unixepoch', 'localtime') AS d FROM logs ORDER BY d DESC LIMIT 90",
+                "SELECT date(ts, 'unixepoch', 'localtime') AS d, " +
+                    "SUM(CASE WHEN UPPER(level) IN ('ERROR','FATAL','SEVERE','ERR') THEN 1 ELSE 0 END), " +
+                    "SUM(CASE WHEN UPPER(level) IN ('WARN','WARNING') THEN 1 ELSE 0 END) " +
+                    "FROM logs GROUP BY d ORDER BY d DESC",
                 null,
             ).use { cursor ->
-                val dates = ArrayList<String>()
+                val counts = LinkedHashMap<String, Pair<Int, Int>>()
                 while (cursor.moveToNext()) {
-                    val d = cursor.getString(0)
-                    if (!d.isNullOrBlank()) dates += d
+                    val date = cursor.getString(0)
+                    if (date.isNullOrBlank()) continue
+                    counts[date] = cursor.getInt(1) to cursor.getInt(2)
                 }
-                dates
+                counts
             }
-        }.getOrDefault(emptyList()).also { runCatching { db.close() } }
+        }.getOrDefault(emptyMap()).also { runCatching { db.close() } }
     }
 
     private fun readCodexDay(filesDir: File, cacheDir: File, date: String): List<LogRecord> {
@@ -63,7 +85,7 @@ object LogRepository {
         return runCatching {
             db.rawQuery(
                 "SELECT ts, level, target, feedback_log_body FROM logs " +
-                    "WHERE ts >= ? AND ts < ? ORDER BY ts DESC, id DESC LIMIT $MAX_ROWS_PER_DAY",
+                    "WHERE ts >= ? AND ts < ? ORDER BY ts DESC, id DESC",
                 arrayOf((startMs / 1000).toString(), (endMs / 1000).toString()),
             ).use { cursor ->
                 val out = ArrayList<LogRecord>(cursor.count)

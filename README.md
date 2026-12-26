@@ -6,7 +6,7 @@
 
 一个原生 Android 应用（Kotlin + Jetpack Compose + Material 3）：在手机本地通过 PRoot 运行**官方 OpenAI Codex 引擎**（Codex CLI 0.180.0 `app-server`），同时内置一套桌面风格 **ChatGPT / Codex 桌面端**的界面，直接连接 OpenAI 云端获取实时模型目录、账户资料、额度与用量。
 
-当前版本 **v0.2.2**：修复启动闪退（`plugin/list` 巨型响应 OOM）与启动时登录按钮闪现；新增官方 Fast 提速档位（`/fast` 与模型菜单速度选择）、自定义模型厂商路由（设置 → 模型路由，支持 DeepSeek 等 Responses API 兼容厂商）、按日期分色高亮日志页、设置页 GitHub 仓库 / 个人主页链接与**桌面端 Codex 风格默认展开思考链**（简约星芒 SVG 图标 + 流式动效，摘要与详细推理同时呈现）；延续手机操控 MCP、语音转文字与桌面端界面桌面风格。
+当前版本 **v0.2.3**：日志页新增完整日期筛选（日历弹窗 + 全部历史日期）、时段筛选（全天 / 凌晨 / 上午 / 下午 / 晚上）、日期错误计数徽标、顶部红色错误标注条与「仅错误」筛选，并移除 90 天与单日 3000 条限制，读取全部历史日期与全部日志；延续 v0.2.2 的启动闪退 / 登录按钮闪现修复、官方 Fast 提速档位（`/fast` 与模型菜单速度选择）、自定义模型厂商路由（设置 → 模型路由，支持 DeepSeek 等 Responses API 兼容厂商）、设置页 GitHub 仓库 / 个人主页链接与**桌面端 Codex 风格默认展开思考链**（简约星芒 SVG 图标 + 流式动效，摘要与详细推理同时呈现）；保留手机操控 MCP、语音转文字与桌面端界面桌面风格。
 
 ## 功能一览
 
@@ -27,7 +27,7 @@
 | 上下文与用量 | 输入框上方「● 上下文 N%」胶囊 → 上下文占用弹窗（窗口、已用、比例、输入/输出/推理/缓存 Token、压缩上下文）；剩余用量弹窗（额度窗口、剩余比例、重置时间、进度条、积分、升级链接）；Token 统计（今日 / 累计 / 单日峰值 / 连续天数 / 最长回合时长） |
 | 斜杠命令 | `/model` `/fast` `/plan` `/goal` `/review` `/compact` `/status` `/usage` `/mcp` `/new` `/clear` `/settings` `/help`（输入 `/` 弹出面板，发送时同样生效；新会话可直接 `/goal`、`/review`；`/compact` 完成后显示“上下文已压缩”卡片；`/fast` 切换官方 Fast 提速档位；`/mcp` 显示工具数、认证与运行时状态并可重新认证） |
 | 模型路由 | 设置 → 模型路由：通用接入兼容 OpenAI **Responses API** 的模型厂商（DeepSeek、网关、自建服务等）；填写名称、ID、Base URL、API Key 与模型 ID；写入受管的 `[model_providers.<id>]` 配置，API Key 仅经进程环境变量传入、不落配置文件/日志；保存后自动重启引擎生效 |
-| 日志 | 设置 → 运行日志：按本地日期查看 Codex app-server 日志（`logs_*.sqlite`）与应用日志（`files/applogs/app-YYYY-MM-DD.log`）；ERROR 红色、WARN 橙色并带浅色背景与左侧色条高亮，INFO 蓝色、DEBUG/TRACE 灰色；自动清除 ANSI 颜色控制符；支持「仅警告与错误」筛选与长消息展开 |
+| 日志 | 设置 → 运行日志：读取所有历史日期的 Codex app-server 日志（`logs_*.sqlite`，全部条目）与应用日志（`files/applogs/app-YYYY-MM-DD.log`）；「选择日期…」日历弹窗 + 全部有日志日期芯片（显示当日错误数，如「错 75」）；时段筛选（全天 / 凌晨 0–6 / 上午 6–12 / 下午 12–18 / 晚上 18–24）；级别筛选（全部 / 警告与错误 / 仅错误）；顶部红色错误标注条「本时段标注错误 N 条」，点击只看错误；ERROR 红色、WARN 橙色带浅色背景与左侧色条，中文级别徽标（错误 / 警告 / 信息 / 调试 / 追踪），自动清除 ANSI 控制符，长消息可展开全文 |
 | 设置 | 账户、退出登录、模型路由、运行日志、关于、**GitHub 仓库**（<https://github.com/kkkzheli/Codex-Android>）、**个人主页**（<https://github.com/kkkzheli>）、诊断与引擎自检 |
 | 侧边栏 | ChatGPT / Codex 模式切换；新聊天、资料库（搜索全部对话与任务）、代码审查（未提交 / 基础分支 / 提交 / 自定义）、插件、财务（剩余用量）、更多（帮助文档 / 检查更新 / 关于 / 退出登录）；项目分组线程、最近列表、账户头像与菜单 |
 | 更新 | 启动自动检查 + 手动检查：GitHub Releases 最新 APK 版本、npm `@openai/codex` 最新引擎版本；发现更新弹窗展示说明与下载入口；模型目录与额度始终实时来自 OpenAI 云端 |
@@ -52,10 +52,10 @@
 需要 Android 10（API 29）及以上、arm64 设备。
 
 ```powershell
-adb install -r Codex-Android-0.2.2-release.apk
+adb install -r Codex-Android-0.2.3-release.apk
 ```
 
-- Debug 包：`Codex-Android-0.2.2-debug.apk`（与 release 包签名不同，二者互相覆盖安装前需先卸载）。
+- Debug 包：`Codex-Android-0.2.3-debug.apk`（与 release 包签名不同，二者互相覆盖安装前需先卸载）。
 - 首次打开会自动解压运行环境（需要约 700 MB 可用空间与数十秒），之后启动很快。
 - 若网络需要代理才能访问 OpenAI：在手机 **Wi-Fi 设置中配置 HTTP 代理**即可，应用会自动读取系统代理并传给引擎。
 - 在登录页选择「登录 ChatGPT」完成登录后即可使用；侧边栏「更多 → 检查更新」可随时检查新版本。
