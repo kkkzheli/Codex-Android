@@ -19,6 +19,14 @@
 - 输入区用 `AnimatedContent`（淡入淡出）在「文字框 ↔ 波形」间切换，发送键用 `AnimatedVisibility` 过渡。
 - 新增 `androidx.compose.animation:animation` 依赖。
 
+### Added — kzlphoneuse 无障碍手机操控 MCP（phone use）
+
+- 新增 `CodexAccessibilityService`（无障碍服务）：`tap` / `long_press` / `swipe`（手势）、`type_text`（写入聚焦输入框）、`back` / `recents`（全局导航）、`read_screen`（把当前屏幕 UI 层级转成文本：文本/类名/坐标/可点可滚标记，供模型决定点哪里）。需用户在「设置 → 无障碍」开启一次。
+- `android_phone` MCP 升级并更名为 `kzlphoneuse`：`PhoneBridgeServer` 桥接新增上述工具；Python stdio MCP 脚本同步暴露 `tap/long_press/swipe/type_text/back/recents/read_screen/accessibility_status`，并保留原 open_url / open_app / clipboard / share / settings 等工具。
+- 新增 `accessibility_status` 工具：无障碍未开启时返回 `enabled:false` 并提示用户开启，模型据此引导而非直接失败。
+- Manifest 声明无障碍服务 + `codex_accessibility_config.xml`（可手势 / 可读窗口 / 上报 view id）；三语新增无障碍服务描述文案。
+- 更新 `AndroidPhoneMcpTest`：断言新脚本含 tap / read_screen / type_text，并覆盖 kzlphoneuse 更名。
+
 ## 0.2.4 — 2026-12-26
 
 **修复屏幕上的模型元数据警告、bubblewrap 报错、模型目录刷新超时与桥接思考事件顺序错误；新增 11 个主流厂商一键模板与 Anthropic Messages / OpenAI 兼容 Chat 本机桥接；各厂商推理强度档位与默认值按官方文档逐一匹配并移除「关闭」档；模型 ID 支持一键联网查询并自动填入；模型菜单彻底区分「模型类型」与「模型来源」，自定义模型支持推理强度；修复自定义厂商线程不显示在历史列表的问题。** `versionCode 6`，`versionName 0.2.4`。

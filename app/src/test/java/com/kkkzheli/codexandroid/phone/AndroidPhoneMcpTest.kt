@@ -23,14 +23,14 @@ class AndroidPhoneMcpTest {
         assertFalse(second.contains("\"aaa\""))
         assertTrue(second.contains("\"http://127.0.0.1:2222\""))
         assertTrue(second.contains("model = \"gpt-5\""))
-        assertTrue(second.contains("[mcp_servers.android_phone]"))
+        assertTrue(second.contains("[mcp_servers.kzlphoneuse]"))
     }
 
     @Test
     fun merge_agents_replaces_previous_guidance_block() {
         val first = AndroidPhoneMcp.mergeAgents("# My custom agents notes\n")
         assertTrue(first.contains("# My custom agents notes"))
-        assertTrue(first.contains("android_phone"))
+        assertTrue(first.contains("kzlphoneuse"))
         val second = AndroidPhoneMcp.mergeAgents(first)
         assertEquals(first, second)
         assertEquals(1, Regex("kkkzheli-android-phone begin").findAll(second).count())
@@ -49,12 +49,15 @@ class AndroidPhoneMcpTest {
             assertTrue(scriptText.contains("\"open_url\""))
             assertTrue(scriptText.contains("\"tools/list\""))
             assertTrue(scriptText.contains("ANDROID_PHONE_BRIDGE"))
+            assertTrue(scriptText.contains("\"tap\""))
+            assertTrue(scriptText.contains("\"read_screen\""))
+            assertTrue(scriptText.contains("\"type_text\""))
             val config = File(codexDir, "config.toml").readText()
             assertTrue(config.contains("command = \"/usr/bin/python3\""))
-            assertTrue(config.contains("args = [\"/root/.codex/android_phone_mcp.py\"]"))
+            assertTrue(config.contains("args = [\"/root/.codex/kzlphoneuse_mcp.py\"]"))
             assertTrue(config.contains("ANDROID_PHONE_TOKEN = \"0123abcd\""))
             val agents = File(codexDir, "AGENTS.md").readText()
-            assertTrue(agents.contains("android_phone.open_url") || agents.contains("android_phone`"))
+            assertTrue(agents.contains("kzlphoneuse.open_url") || agents.contains("kzlphoneuse`"))
         } finally {
             root.deleteRecursively()
         }

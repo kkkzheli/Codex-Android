@@ -4,14 +4,14 @@ package com.kkkzheli.codexandroid.phone
 import java.io.File
 
 /**
- * Installs the `android_phone` MCP server into the rootfs Codex home:
- *  - /root/.codex/android_phone_mcp.py  (stdlib-only stdio MCP server that forwards to PhoneBridgeServer)
- *  - /root/.codex/config.toml           (managed [mcp_servers.android_phone] section, other user config preserved)
- *  - /root/.codex/AGENTS.md             (global guidance telling the model to use the phone tools)
+ * Installs the `kzlphoneuse` MCP server into the rootfs Codex home:
+ *  - /root/.codex/kzlphoneuse_mcp.py  (stdlib-only stdio MCP server that forwards to PhoneBridgeServer)
+ *  - /root/.codex/config.toml         (managed [mcp_servers.kzlphoneuse] section, other user config preserved)
+ *  - /root/.codex/AGENTS.md           (global guidance telling the model to use the phone tools)
  */
 object AndroidPhoneMcp {
-    const val SERVER_NAME = "android_phone"
-    const val SCRIPT_NAME = "android_phone_mcp.py"
+    const val SERVER_NAME = "kzlphoneuse"
+    const val SCRIPT_NAME = "kzlphoneuse_mcp.py"
     private const val CONFIG_BEGIN = "# kkkzheli-android-phone begin"
     private const val CONFIG_END = "# kkkzheli-android-phone end"
     private const val AGENTS_BEGIN = "<!-- kkkzheli-android-phone begin -->"
@@ -74,24 +74,37 @@ object AndroidPhoneMcp {
     }
 
     val AGENTS_GUIDANCE: String = """
-## Android phone control (android_phone MCP server)
+## Phone use (kzlphoneuse MCP server)
 
-You are running inside an Android app on the user's own phone. The `android_phone` MCP server
-(`mcp__android_phone__*` tools) directly controls THIS phone. Always use it when the user asks to
-control the phone, open a browser or website on the phone, open an app, check the clipboard, share
-text, or open Android settings:
+You are running inside an Android app on the user's own phone. The `kzlphoneuse` MCP server
+(`mcp__kzlphoneuse__*` tools) directly controls THIS phone. Always use it when the user asks to
+control the phone, open a browser or website, open an app, operate an app (tap / type / scroll),
+check the clipboard, share text, or open Android settings.
 
+Launch and navigation:
 - `open_url` - open a URL in the phone's default browser. Use it for requests like "打开浏览器访问 baidu.com", "open example.com in the browser", "在手机上打开某个网页".
 - `search_web` - run a web search in the phone's browser.
 - `open_app` - launch an installed app by name (Chinese or English label) or package name. Call `list_apps` first if unsure of the exact name.
 - `go_home` - return to the home screen.
-- `get_clipboard` / `set_clipboard` - read or write the phone clipboard.
-- `share_text` - open the Android share sheet with the given text.
+- `back` - press the Android back button.
+- `recents` - open the recent-apps overview.
 - `open_settings` - open Android settings (wifi, bluetooth, apps, display, sound, battery, location, accessibility).
 
+Operating the screen (requires the accessibility service; use `accessibility_status` to check):
+- `read_screen` - dump the current screen's UI hierarchy as text (labels, classes, bounds, clickable/scrollable flags) to find what to act on.
+- `tap` - tap a pixel coordinate. Read `read_screen` first, then tap the center of the target element.
+- `long_press` - long-press a pixel coordinate.
+- `swipe` - swipe from (x1,y1) to (x2,y2) to scroll or drag.
+- `type_text` - type text into the currently focused field.
+- `accessibility_status` - returns `enabled: true/false`. If false, tell the user to enable Codex in Settings → Accessibility.
+
+Clipboard / share:
+- `get_clipboard` / `set_clipboard` - read or write the phone clipboard.
+- `share_text` - open the Android share sheet with the given text.
+
 Important:
-- When the user wants something opened or done on their phone, call the `android_phone` tool directly; do not just describe steps and do not claim you cannot control the phone.
-- The cloud `browser_use` plugin (`mcp__codex_apps__browser_use_*`) drives a remote cloud browser, NOT the phone. Prefer `android_phone.open_url` / `search_web` for anything on the user's phone. If the user explicitly asks for Browser Use and the tool returns an authorization error, tell them to open `/mcp` in the app and tap the re-auth button next to `codex_apps`.
+- When the user wants something opened or done on their phone, call the `kzlphoneuse` tool directly; do not just describe steps and do not claim you cannot control the phone.
+- The cloud `browser_use` plugin (`mcp__codex_apps__browser_use_*`) drives a remote cloud browser, NOT the phone. Prefer `kzlphoneuse.open_url` / `search_web` for anything on the user's phone. If the user explicitly asks for Browser Use and the tool returns an authorization error, tell them to open `/mcp` in the app and tap the re-auth button next to `codex_apps`.
 - To read web page contents from the phone's network, use `curl` or `python3` in the shell.
 """.trimIndent()
 
@@ -105,7 +118,7 @@ import sys
 import urllib.parse
 
 PROTOCOL_VERSION = "2025-06-18"
-SERVER_INFO = {"name": "android_phone", "version": "1.0.0"}
+SERVER_INFO = {"name": "kzlphoneuse", "version": "1.1.0"}
 
 TOOLS = [
     {
@@ -175,6 +188,65 @@ TOOLS = [
             "type": "object",
             "properties": {"section": {"type": "string", "description": "settings section, e.g. wifi"}},
         },
+    },
+    {
+        "name": "tap",
+        "description": "Tap the screen at a pixel coordinate. Use read_screen first to find the element's bounds, then tap its center.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"x": {"type": "number", "description": "x pixel coordinate"}, "y": {"type": "number", "description": "y pixel coordinate"}},
+            "required": ["x", "y"],
+        },
+    },
+    {
+        "name": "long_press",
+        "description": "Long-press the screen at a pixel coordinate.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"x": {"type": "number"}, "y": {"type": "number"}},
+            "required": ["x", "y"],
+        },
+    },
+    {
+        "name": "swipe",
+        "description": "Swipe from (x1,y1) to (x2,y2) to scroll or drag, with an optional duration in milliseconds.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"x1": {"type": "number"}, "y1": {"type": "number"}, "x2": {"type": "number"}, "y2": {"type": "number"}, "duration_ms": {"type": "number"}},
+            "required": ["x1", "y1", "x2", "y2"],
+        },
+    },
+    {
+        "name": "type_text",
+        "description": "Type text into the currently focused text field.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"text": {"type": "string", "description": "text to type"}},
+            "required": ["text"],
+        },
+    },
+    {
+        "name": "back",
+        "description": "Press the Android back button.",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "recents",
+        "description": "Open the Android recent-apps overview.",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "read_screen",
+        "description": "Dump the on-screen UI hierarchy as text (element labels, classes, bounds, clickable/scrollable flags) so you can decide where to tap.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"max_nodes": {"type": "number", "description": "max nodes to return, default 160"}},
+        },
+    },
+    {
+        "name": "accessibility_status",
+        "description": "Check whether the accessibility service is enabled (required for tap / type_text / swipe / read_screen).",
+        "inputSchema": {"type": "object", "properties": {}},
     },
 ]
 

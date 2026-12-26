@@ -343,4 +343,5 @@
     <string name="chatgpt_generating_image">正在建立圖片…</string>
     <string name="context_chip_tokens">本對話 %1$s Token</string>
     <string name="slash_goal_hint">用法：/goal 目標描述</string>
+    <string name="accessibility_service_description">允許 Codex 代表你在手機上點擊、滑動與輸入，進而幫你操作應用程式。</string>
 </resources>

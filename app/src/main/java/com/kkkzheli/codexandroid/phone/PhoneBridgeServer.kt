@@ -155,6 +155,20 @@ class PhoneBridgeServer(private val context: Context) {
                 "set_clipboard" -> setClipboard(args.optString("text"))
                 "share_text" -> shareText(args.optString("text"))
                 "open_settings" -> openSettings(args.optString("section"))
+                "tap" -> tap(args.optDouble("x", -1.0).toFloat(), args.optDouble("y", -1.0).toFloat())
+                "long_press" -> longPress(args.optDouble("x", -1.0).toFloat(), args.optDouble("y", -1.0).toFloat())
+                "swipe" -> swipe(
+                    args.optDouble("x1", -1.0).toFloat(),
+                    args.optDouble("y1", -1.0).toFloat(),
+                    args.optDouble("x2", -1.0).toFloat(),
+                    args.optDouble("y2", -1.0).toFloat(),
+                    args.optLong("duration_ms", 300L),
+                )
+                "type_text" -> typeText(args.optString("text"))
+                "back" -> back()
+                "recents" -> recents()
+                "read_screen" -> readScreen(args.optInt("max_nodes", 160))
+                "accessibility_status" -> accessibilityStatus()
                 else -> JSONObject().put("ok", false).put("error", "unknown tool: $tool")
             }
         } catch (t: Throwable) {
@@ -296,6 +310,43 @@ class PhoneBridgeServer(private val context: Context) {
 
     private fun startActivity(intent: Intent): Boolean =
         runCatching { appContext.startActivity(intent) }.isSuccess
+
+    // ---- accessibility / kzlphoneuse ----
+
+    private fun accessibilityStatus(): JSONObject =
+        JSONObject().put("ok", true).put("enabled", CodexAccessibilityService.instance != null)
+
+    private fun tap(x: Float, y: Float): JSONObject = gesture("tap") { it.tap(x, y) }
+
+    private fun longPress(x: Float, y: Float): JSONObject = gesture("long_press") { it.longPress(x, y) }
+
+    private fun swipe(x1: Float, y1: Float, x2: Float, y2: Float, durationMs: Long): JSONObject =
+        gesture("swipe") { it.swipe(x1, y1, x2, y2, durationMs) }
+
+    private fun typeText(text: String): JSONObject {
+        if (text.isEmpty()) return JSONObject().put("ok", false).put("error", "text is empty")
+        return gesture("type_text") { it.typeText(text) }
+    }
+
+    private fun back(): JSONObject = gesture("back") { it.back() }
+
+    private fun recents(): JSONObject = gesture("recents") { it.recents() }
+
+    private fun gesture(name: String, block: (CodexAccessibilityService) -> Boolean): JSONObject = onMain {
+        val service = CodexAccessibilityService.instance
+            ?: return@onMain JSONObject().put("ok", false)
+                .put("error", "accessibility service not enabled; open Settings → Accessibility and enable Codex")
+        val ok = runCatching { block(service) }.getOrDefault(false)
+        JSONObject().put("ok", ok).put("action", name)
+    }
+
+    private fun readScreen(maxNodes: Int): JSONObject = onMain {
+        val service = CodexAccessibilityService.instance
+            ?: return@onMain JSONObject().put("ok", false)
+                .put("error", "accessibility service not enabled; open Settings → Accessibility and enable Codex")
+        val text = runCatching { service.readScreen(maxNodes) }.getOrDefault("")
+        JSONObject().put("ok", text.isNotEmpty()).put("screen", text)
+    }
 
     private fun onMain(block: () -> JSONObject): JSONObject {
         if (Looper.myLooper() == Looper.getMainLooper()) return block()
