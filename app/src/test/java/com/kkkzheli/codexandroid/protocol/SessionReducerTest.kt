@@ -1,0 +1,337 @@
+package com.kkkzheli.codexandroid.protocol
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SessionReducerTest {
+
+    private fun msg(json: String): JsonObject = Json.parseToJsonElement(json).jsonObject
+
+    private fun started(threadId: String = "t1", turnId: String = "u1"): ThreadView =
+        ThreadEventReducer.apply(
+            ThreadView(threadId),
+            msg("""{"method":"turn/started","params":{"threadId":"$threadId","turn":{"id":"$turnId","status":"inProgress","items":[]}}}"""),
+        )
+
+    private fun itemCompleted(turnId: String, itemJson: String): JsonObject =
+        msg("""{"method":"item/completed","params":{"threadId":"t1","turnId":"$turnId","item":$itemJson,"completedAtMs":5}}""")
+
+    @Test
+    fun agent_message_delta_appends_and_item_completed_replaces() {
+        val v1 = started()
+        assertEquals("u1", v1.activeTurnId)
+        assertEquals("inProgress", v1.turns.single().status)
+
+        val v2 = ThreadEventReducer.apply(
+            v1,
+            msg("""{"method":"item/agentMessage/delta","params":{"threadId":"t1","turnId":"u1","itemId":"m1","delta":"Hel"}}"""),
+        )
+        val v3 = ThreadEventReducer.apply(
+            v2,
+            msg("""{"method":"item/agentMessage/delta","params":{"threadId":"t1","turnId":"u1","itemId":"m1","delta":"lo"}}"""),
+        )
+        val streaming = v3.turns.single().items.single() as ChatItem.AgentMessage
+        assertEquals("Hello", streaming.text)
+        assertTrue(streaming.streaming)
+
+        val v4 = ThreadEventReducer.apply(
+            v3,
+            itemCompleted("u1", """{"id":"m1","type":"agentMessage","text":"Hello world"}"""),
+        )
+        val done = v4.turns.single().items.single() as ChatItem.AgentMessage
+        assertEquals("Hello world", done.text)
+        assertFalse(done.streaming)
+    }
+
+    @Test
+    fun reasoning_summary_parts_and_deltas_accumulate() {
+        var v = started()
+        v = ThreadEventReducer.apply(
+            v,
+            msg("""{"method":"item/started","params":{"threadId":"t1","turnId":"u1","item":{"id":"r1","type":"reasoning","summary":[],"content":[]},"startedAtMs":1}}"""),
+        )
+        v = ThreadEventReducer.apply(
+            v,
+            msg("""{"method":"item/reasoning/summaryPartAdded","params":{"threadId":"t1","turnId":"u1","itemId":"r1","summaryIndex":0}}"""),
+        )
+        v = ThreadEventReducer.apply(
+            v,
+            msg("""{"method":"item/reasoning/summaryTextDelta","params":{"threadId":"t1","turnId":"u1","itemId":"r1","summaryIndex":0,"delta":"Thinking"}}"""),
+        )
+        v = ThreadEventReducer.apply(
+            v,
+            msg("""{"method":"item/reasoning/summaryPartAdded","params":{"threadId":"t1","turnId":"u1","itemId":"r1","summaryIndex":1}}"""),
+        )
+        v = ThreadEventReducer.apply(
+            v,
+            msg("""{"method":"item/reasoning/summaryTextDelta","params":{"threadId":"t1","turnId":"u1","itemId":"r1","summaryIndex":1,"delta":"More"}}"""),
+        )
+        v = ThreadEventReducer.apply(
+            v,
+            msg("""{"method":"item/reasoning/textDelta","params":{"threadId":"t1","turnId":"u1","itemId":"r1","contentIndex":0,"delta":"raw"}}"""),
+        )
+        val reasoning = v.turns.single().items.single() as ChatItem.Reasoning
+        assertEquals(listOf("Thinking", "More"), reasoning.summary)
+        assertEquals(listOf("raw"), reasoning.content)
+        assertTrue(reasoning.streaming)
+
+        val completed = ThreadEventReducer.apply(
+            v,
+            itemCompleted(
+                "u1",
+                """{"id":"r1","type":"reasoning","summary":[{"type":"summary_text","text":"Final thought"}],"content":[{"type":"reasoning_text","text":"full"}]}""",
+            ),
+        )
+        val final = completed.turns.single().items.single() as ChatItem.Reasoning
+        assertEquals(listOf("Final thought"), final.summary)
+        assertEquals(listOf("full"), final.content)
+        assertFalse(final.streaming)
+    }
+
+    @Test
+    fun command_execution_output_and_status_update() {
+        var v = started()
+        v = ThreadEventReducer.apply(
+            v,
+            msg(
+                """{"method":"item/started","params":{"threadId":"t1","turnId":"u1","startedAtMs":1,"item":{"id":"c1","type":"commandExecution","command":"ls -la","cwd":"/root/workspace","status":"inProgress","commandActions":[],"aggregatedOutput":null,"exitCode":null,"durationMs":null}}}""",
+            ),
+        )
+        val running = v.turns.single().items.single() as ChatItem.CommandExecution
+        assertEquals("ls -la", running.command)
+        assertEquals("/root/workspace", running.cwd)
+        assertEquals("inProgress", running.status)
+        assertEquals("", running.output)
+
+        v = ThreadEventReducer.apply(
+            v,
+            msg("""{"method":"item/commandExecution/outputDelta","params":{"threadId":"t1","turnId":"u1","itemId":"c1","delta":"total 0\n"}}"""),
+        )
+        assertEquals("total 0\n", (v.turns.single().items.single() as ChatItem.CommandExecution).output)
+
+        v = ThreadEventReducer.apply(
+            v,
+            itemCompleted(
+                "u1",
+                """{"id":"c1","type":"commandExecution","command":"ls -la","cwd":"/root/workspace","status":"completed","commandActions":[],"aggregatedOutput":"total 0\nfile\n","exitCode":0,"durationMs":12}""",
+            ),
+        )
+        val done = v.turns.single().items.single() as ChatItem.CommandExecution
+        assertEquals("completed", done.status)
+        assertEquals(0, done.exitCode)
+        assertEquals("total 0\nfile\n", done.output)
+        assertEquals(12L, done.durationMs)
+    }
+
+    @Test
+    fun file_change_changes_parse() {
+        var v = started()
+        v = ThreadEventReducer.apply(
+            v,
+            msg(
+                """{"method":"item/started","params":{"threadId":"t1","turnId":"u1","startedAtMs":1,"item":{"id":"f1","type":"fileChange","status":"inProgress","changes":[]}}}""",
+            ),
+        )
+        val running = v.turns.single().items.single() as ChatItem.FileChange
+        assertEquals("inProgress", running.status)
+        assertTrue(running.changes.isEmpty())
+
+        v = ThreadEventReducer.apply(
+            v,
+            msg("""{"method":"item/fileChange/outputDelta","params":{"threadId":"t1","turnId":"u1","itemId":"f1","delta":"applying"}}"""),
+        )
+        assertEquals("applying", (v.turns.single().items.single() as ChatItem.FileChange).output)
+
+        v = ThreadEventReducer.apply(
+            v,
+            itemCompleted(
+                "u1",
+                """{"id":"f1","type":"fileChange","status":"completed","changes":[{"path":"notes.txt","kind":{"type":"add"},"diff":"@@ -0,0 +1 @@\n+hello"},{"path":"a.txt","kind":{"type":"update","move_path":null},"diff":"-a\n+b"}]}""",
+            ),
+        )
+        val done = v.turns.single().items.single() as ChatItem.FileChange
+        assertEquals("completed", done.status)
+        assertEquals(
+            listOf(
+                FileChangeEntry("notes.txt", "add", "@@ -0,0 +1 @@\n+hello"),
+                FileChangeEntry("a.txt", "update", "-a\n+b"),
+            ),
+            done.changes,
+        )
+    }
+
+    @Test
+    fun plan_deltas_and_plan_updated_replace_steps() {
+        var v = started()
+        v = ThreadEventReducer.apply(
+            v,
+            msg("""{"method":"item/started","params":{"threadId":"t1","turnId":"u1","startedAtMs":1,"item":{"id":"p1","type":"plan","text":""}}}"""),
+        )
+        v = ThreadEventReducer.apply(
+            v,
+            msg("""{"method":"item/plan/delta","params":{"threadId":"t1","turnId":"u1","itemId":"p1","delta":"1. 检查"}}"""),
+        )
+        assertEquals("1. 检查", (v.turns.single().items.single() as ChatItem.Plan).text)
+
+        v = ThreadEventReducer.apply(
+            v,
+            itemCompleted("u1", """{"id":"p1","type":"plan","text":"1. 检查\n2. 修改"}"""),
+        )
+        assertEquals("1. 检查\n2. 修改", (v.turns.single().items.single() as ChatItem.Plan).text)
+
+        v = ThreadEventReducer.apply(
+            v,
+            msg(
+                """{"method":"turn/plan/updated","params":{"threadId":"t1","turnId":"u1","explanation":"计划","plan":[{"step":"检查","status":"completed"},{"step":"修改","status":"inProgress"}]}}""",
+            ),
+        )
+        assertEquals(
+            listOf(PlanStep("检查", "completed"), PlanStep("修改", "inProgress")),
+            v.turns.single().plan,
+        )
+    }
+
+    @Test
+    fun turn_completed_updates_status_error_duration_and_clears_active() {
+        var v = ThreadEventReducer.apply(started(turnId = "u1"), itemCompleted("u1", """{"id":"m1","type":"agentMessage","text":"done"}"""))
+        v = ThreadEventReducer.apply(
+            v,
+            msg(
+                """{"method":"turn/completed","params":{"threadId":"t1","turn":{"id":"u1","status":"completed","items":[{"id":"m1","type":"agentMessage","text":"done"}],"error":null,"durationMs":1234}}}""",
+            ),
+        )
+        assertNull(v.activeTurnId)
+        val turn = v.turns.single()
+        assertEquals("completed", turn.status)
+        assertEquals(1234L, turn.durationMs)
+        assertNull(turn.error)
+        assertEquals(ChatItem.AgentMessage("m1", "done"), turn.items.single())
+
+        v = ThreadEventReducer.apply(
+            v,
+            msg("""{"method":"turn/started","params":{"threadId":"t1","turn":{"id":"u2","status":"inProgress","items":[]}}}"""),
+        )
+        assertEquals("u2", v.activeTurnId)
+        v = ThreadEventReducer.apply(
+            v,
+            msg(
+                """{"method":"turn/completed","params":{"threadId":"t1","turn":{"id":"u2","status":"failed","items":[],"error":{"message":"boom"},"durationMs":5}}}""",
+            ),
+        )
+        assertNull(v.activeTurnId)
+        val failed = v.turns[1]
+        assertEquals("failed", failed.status)
+        assertEquals("boom", failed.error)
+        assertEquals(5L, failed.durationMs)
+    }
+
+    @Test
+    fun retryable_error_and_warning_append_warnings_nonretryable_sets_last_error() {
+        val v0 = ThreadView("t1")
+        val v1 = ThreadEventReducer.apply(
+            v0,
+            msg("""{"method":"error","params":{"threadId":"t1","turnId":"u1","willRetry":true,"error":{"message":"reconnecting"}}}"""),
+        )
+        assertEquals(listOf("reconnecting"), v1.warnings)
+        assertNull(v1.lastError)
+
+        val v2 = ThreadEventReducer.apply(v1, msg("""{"method":"warning","params":{"message":"slow"}}"""))
+        assertEquals(listOf("reconnecting", "slow"), v2.warnings)
+
+        val v3 = ThreadEventReducer.apply(
+            v2,
+            msg("""{"method":"error","params":{"threadId":"t1","turnId":"u1","willRetry":false,"error":{"message":"quota"}}}"""),
+        )
+        assertEquals("quota", v3.lastError)
+        assertEquals(listOf("reconnecting", "slow"), v3.warnings)
+
+        val ignored = ThreadEventReducer.apply(v2, msg("""{"method":"warning","params":{"message":"other","threadId":"t2"}}"""))
+        assertEquals(listOf("reconnecting", "slow"), ignored.warnings)
+    }
+
+    @Test
+    fun token_usage_updated_sets_totals() {
+        val v = ThreadEventReducer.apply(
+            ThreadView("t1"),
+            msg(
+                """{"method":"thread/tokenUsage/updated","params":{"threadId":"t1","turnId":"u1","tokenUsage":{"total":{"inputTokens":10,"outputTokens":20,"totalTokens":30,"cachedInputTokens":0,"reasoningOutputTokens":0},"last":{"inputTokens":1,"outputTokens":2,"totalTokens":3,"cachedInputTokens":0,"reasoningOutputTokens":0}}}}""",
+            ),
+        )
+        assertEquals(TokenUsage(10, 20, 30), v.tokenUsage)
+    }
+
+    @Test
+    fun other_thread_notifications_are_ignored() {
+        val v = started(threadId = "t1")
+        val ignored = listOf(
+            """{"method":"turn/started","params":{"threadId":"t2","turn":{"id":"x","status":"inProgress","items":[]}}}""",
+            """{"method":"item/agentMessage/delta","params":{"threadId":"t2","turnId":"u1","itemId":"m1","delta":"x"}}""",
+            """{"method":"item/completed","params":{"threadId":"t2","turnId":"u1","item":{"id":"m1","type":"agentMessage","text":"x"},"completedAtMs":5}}""",
+            """{"method":"turn/completed","params":{"threadId":"t2","turn":{"id":"u1","status":"completed","items":[]}}}""",
+            """{"method":"error","params":{"threadId":"t2","turnId":"u1","willRetry":false,"error":{"message":"x"}}}""",
+            """{"method":"thread/tokenUsage/updated","params":{"threadId":"t2","turnId":"u1","tokenUsage":{"total":{"inputTokens":1,"outputTokens":1,"totalTokens":2},"last":{"inputTokens":1,"outputTokens":1,"totalTokens":2}}}}""",
+            """{"method":"item/mcpToolCall/progress","params":{"threadId":"t1","turnId":"u1","itemId":"x","message":"y"}}""",
+            """{"method":"turn/diff/updated","params":{"threadId":"t1","turnId":"u1","diff":"x"}}""",
+        )
+        for (json in ignored) {
+            assertSame(json, v, ThreadEventReducer.apply(v, msg(json)))
+        }
+        assertSame(v, ThreadEventReducer.apply(v, msg("""{"result":{}}""")))
+    }
+
+    @Test
+    fun unknown_item_type_becomes_unknown_item() {
+        var v = started()
+        v = ThreadEventReducer.apply(
+            v,
+            itemCompleted("u1", """{"id":"x1","type":"webSearch","query":"kotlin","action":null}"""),
+        )
+        assertEquals(ChatItem.Unknown("x1", "webSearch"), v.turns.single().items.single())
+    }
+
+    @Test
+    fun item_started_does_not_clobber_existing_item() {
+        var v = started()
+        v = ThreadEventReducer.apply(
+            v,
+            msg("""{"method":"item/agentMessage/delta","params":{"threadId":"t1","turnId":"u1","itemId":"m1","delta":"abc"}}"""),
+        )
+        v = ThreadEventReducer.apply(
+            v,
+            msg(
+                """{"method":"item/started","params":{"threadId":"t1","turnId":"u1","startedAtMs":1,"item":{"id":"m1","type":"agentMessage","text":""}}}""",
+            ),
+        )
+        assertEquals("abc", (v.turns.single().items.single() as ChatItem.AgentMessage).text)
+    }
+
+    @Test
+    fun seed_from_thread_history_builds_turns_items() {
+        val thread = msg(
+            """{"id":"t1","turns":[{"id":"u1","status":"completed","items":[{"id":"m0","type":"userMessage","content":[{"type":"text","text":"hi"}]},{"id":"m1","type":"agentMessage","text":"hello"},{"id":"c1","type":"commandExecution","command":"ls","cwd":"/root/workspace","status":"completed","commandActions":[],"aggregatedOutput":"out","exitCode":0,"durationMs":3}],"error":null,"durationMs":100}],"preview":""}""",
+        )
+
+        val v = ThreadEventReducer.seedFromThread(thread)
+
+        assertEquals("t1", v.threadId)
+        assertNull(v.activeTurnId)
+        val turn = v.turns.single()
+        assertEquals("u1", turn.id)
+        assertEquals("completed", turn.status)
+        assertEquals(100L, turn.durationMs)
+        assertNull(turn.error)
+        assertEquals(3, turn.items.size)
+        assertEquals(ChatItem.UserMessage("m0", "hi"), turn.items[0])
+        assertEquals(ChatItem.AgentMessage("m1", "hello"), turn.items[1])
+        val command = turn.items[2] as ChatItem.CommandExecution
+        assertEquals("out", command.output)
+        assertEquals(0, command.exitCode)
+    }
+}
