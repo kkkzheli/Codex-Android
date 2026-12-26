@@ -542,7 +542,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             }
             return
         }
-        openThread(null)
+        navigateToHome()
     }
 
     fun openThread(threadId: String?) {
