@@ -76,64 +76,6 @@ import com.kkkzheli.codexandroid.ui.components.WarningBanner
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
-private sealed interface ChatEntry {
-    val key: String
-
-    data class Item(
-        override val key: String,
-        val item: ChatItem,
-    ) : ChatEntry
-
-    data class Plan(
-        override val key: String,
-        val steps: List<PlanStep>,
-    ) : ChatEntry
-
-    data class Footer(
-        override val key: String,
-        val status: String,
-        val error: String?,
-        val durationMs: Long?,
-    ) : ChatEntry
-
-    data class Warning(
-        override val key: String,
-        val message: String,
-    ) : ChatEntry
-
-    data class Error(
-        override val key: String,
-        val message: String,
-    ) : ChatEntry
-}
-
-private fun buildChatEntries(view: ThreadView): List<ChatEntry> {
-    val entries = mutableListOf<ChatEntry>()
-    view.turns.forEach { turn ->
-        turn.items.forEach { item ->
-            entries += ChatEntry.Item(key = "i:${turn.id}:${item.id}", item = item)
-        }
-        if (turn.plan.isNotEmpty()) {
-            entries += ChatEntry.Plan(key = "p:${turn.id}", steps = turn.plan)
-        }
-        if (turn.status != "inProgress") {
-            entries += ChatEntry.Footer(
-                key = "f:${turn.id}",
-                status = turn.status,
-                error = turn.error,
-                durationMs = turn.durationMs,
-            )
-        }
-    }
-    view.warnings.forEachIndexed { index, message ->
-        entries += ChatEntry.Warning(key = "w:$index:$message", message = message)
-    }
-    view.lastError?.let { message ->
-        entries += ChatEntry.Error(key = "e:$message", message = message)
-    }
-    return entries
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SessionScreen(
@@ -489,7 +431,7 @@ private fun SessionChatList(view: ThreadView, scrollTick: Int, modifier: Modifie
             when (entry) {
                 is ChatEntry.Item -> ChatItemView(entry.item)
                 is ChatEntry.Plan -> PlanStepsCard(entry.steps)
-                is ChatEntry.Footer -> TurnFooter(entry)
+                is ChatEntry.TurnStatus -> TurnFooter(entry)
                 is ChatEntry.Warning -> WarningBanner(entry.message)
                 is ChatEntry.Error -> ErrorBanner(entry.message)
             }
@@ -543,7 +485,7 @@ private fun ChatItemView(item: ChatItem) {
 }
 
 @Composable
-private fun TurnFooter(entry: ChatEntry.Footer) {
+private fun TurnFooter(entry: ChatEntry.TurnStatus) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             HorizontalDivider(
