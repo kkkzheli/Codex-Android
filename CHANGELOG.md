@@ -2,6 +2,24 @@
 
 本项目所有值得记录的变更都写在这里。格式参考 Keep a Changelog，版本号遵循设计文档 §5.10（`0.x.y`，`versionCode` 单调递增）。
 
+## 未发布（Unreleased）
+
+Phase 0 全分支代码审查后的修复（不改变已发布的 0.1.0 APK 内容；尚未推送/发版）。
+
+### Fixed
+
+- **引擎启动中停止/重启的竞态**：在 `initialize`/`account/read` 期间按“停止引擎”会挂起最长 60 秒，且旧启动协程超时后可能销毁刚重启的新引擎并误报失败。`CodexEngine.stop()` 现在会立即失败所有挂起请求，退出/错误回调按每次启动的 generation 与本轮局部变量隔离，旧启动不再触碰新引擎状态或进程；新增 `EngineLauncher`/`EngineProcess` 接缝用于 JVM 测试。
+- **`error` / `warning` 通知被丢弃**：可重试的 `error` 与 `warning` 通知现在记入回合警告并写入引擎日志（界面可见）；不可重试的 `error` 会作为失败原因保留到回合结束。
+- **回合进行中引擎退出要等 180 秒**：引擎进程退出会立刻以 `Codex engine exited (code=…)` 结束等待，不再等满超时；用户停止引擎时同样立即结束进行中的回合。
+- **切换网络后 DNS 不刷新**：已引导的快速路径与每次启动引擎都会按当前网络重写 rootfs 内 `/etc/resolv.conf`（`getprop net.dns1/2/3`，无效时回退 8.8.8.8 / 1.1.1.1）。
+- **升级运行时版本会清掉登录与工作区**：重解压 rootfs 前把 `/root/.codex` 与 `/root/workspace` 移到暂存目录，解压后恢复到新 rootfs，避免升级后掉登录或丢工作区文件（`RootfsPreserve`）。
+- 引擎启动时重置运行环境步骤，避免重复步骤文案。
+
+### 验证
+
+- 单元测试 41 个全部通过（新增 `TurnReducerTest` 3、`CodexEngineLifecycleTest` 2、`ResolvConfTest` 3、`RootfsPreserveTest` 2）。
+- 真机复验（Android 测试机）：冷启动 `am start -W` TotalTime 1052 ms，引擎就绪 2211 ms，账号显示 `ChatGPT · free`，流式测试回合返回 `CODEX_ANDROID_OK`（16 字符，`turn.status=completed`）。
+
 ## 0.1.0 — 2026-12-26
 
 **Phase 0：手机独立运行官方 Codex 引擎可行性验证（首个可安装版本，Pre-release）。**

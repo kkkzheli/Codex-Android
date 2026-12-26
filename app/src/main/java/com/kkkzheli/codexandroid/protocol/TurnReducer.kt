@@ -1,6 +1,7 @@
 package com.kkkzheli.codexandroid.protocol
 
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 data class TurnProgress(
     val items: Map<String, String> = emptyMap(),
@@ -8,6 +9,7 @@ data class TurnProgress(
     val completed: Boolean = false,
     val status: String? = null,
     val error: String? = null,
+    val warnings: List<String> = emptyList(),
 )
 
 object TurnReducer {
@@ -28,11 +30,28 @@ object TurnReducer {
                 state.copy(items = state.items + (id to text))
             }
 
+            "error" -> {
+                val message = (params["error"] as? JsonObject)?.string("message")
+                    ?: params.string("message")
+                    ?: return state
+                val willRetry = (params["willRetry"] as? JsonPrimitive)?.content == "true"
+                if (willRetry) {
+                    state.copy(warnings = state.warnings + message)
+                } else {
+                    state.copy(error = message)
+                }
+            }
+
+            "warning" -> {
+                val message = params.string("message") ?: return state
+                state.copy(warnings = state.warnings + message)
+            }
+
             "turn/completed" -> {
                 val turn = params["turn"] as? JsonObject ?: return state
                 val status = turn.string("status")
                 val error = (turn["error"] as? JsonObject)?.string("message")
-                state.copy(completed = true, status = status, error = error)
+                state.copy(completed = true, status = status, error = error ?: state.error)
             }
 
             else -> state

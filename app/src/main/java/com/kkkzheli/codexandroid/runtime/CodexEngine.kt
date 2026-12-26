@@ -14,6 +14,7 @@ import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -52,6 +53,7 @@ class StartGeneration {
 class CodexEngine(
     private val paths: RuntimePaths,
     private val parentScope: CoroutineScope,
+    private val launcher: EngineLauncher = ProcessEngineLauncher,
 ) {
     sealed interface State {
         data object Stopped : State
@@ -75,10 +77,10 @@ class CodexEngine(
     private val stopping = AtomicBoolean(false)
     private val startGeneration = StartGeneration()
     private var runScope: CoroutineScope? = null
-    private var process: Process? = null
-    private var transport: ProcessCodexTransport? = null
+    private var activeProcess: EngineProcess? = null
     private var rpc: JsonRpcClient? = null
     private var client: AppServerClient? = null
+    private var runExit: CompletableDeferred<Int>? = null
 
     suspend fun start(proxyUrl: String? = null): Result<Unit> {
         if (_state.value is State.Ready) return Result.success(Unit)
@@ -95,35 +97,35 @@ class CodexEngine(
 
         val engineScope = CoroutineScope(parentScope.coroutineContext + SupervisorJob(parentScope.coroutineContext[Job]))
         runScope = engineScope
+        val exitSignal = CompletableDeferred<Int>()
+        runExit = exitSignal
 
+        var running: EngineProcess? = null
+        var runRpc: JsonRpcClient? = null
         return try {
             val spec = ProotCommand.appServer(paths.toProotPaths(), effectiveProxy)
-            val started = ProcessBuilder(spec.argv).apply {
-                environment().clear()
-                environment().putAll(spec.env)
-            }.redirectErrorStream(false).start()
-            process = started
-
-            var runRpc: JsonRpcClient? = null
-            val newTransport = ProcessCodexTransport(
-                process = started,
+            val launched = launcher.launch(
+                spec = spec,
                 scope = engineScope,
                 onStderr = onStderr@{ line ->
                     if (!startGeneration.isCurrent(generation)) return@onStderr
                     addLog("stderr: $line")
                 },
                 onExit = onExit@{ code ->
-                    // A late exit callback from a previous run must not fail the new engine.
+                    // runRpc/exitSignal belong to this run only, so waking waiters is safe
+                    // even for a stale run; only the current run may change shared state.
+                    runRpc?.failPending(-32000, "Codex engine exited (code=$code)")
+                    exitSignal.complete(code)
                     if (!startGeneration.isCurrent(generation)) return@onExit
                     addLog("引擎进程退出：code=$code")
-                    runRpc?.failPending(-32000, "Codex engine exited (code=$code)")
                     if (!stopping.get()) {
                         _state.value = State.Failed("Codex engine exited (code=$code)")
                     }
                 },
             )
-            transport = newTransport
-            val newRpc = JsonRpcClient(newTransport, engineScope)
+            running = launched
+            activeProcess = launched
+            val newRpc = JsonRpcClient(launched.transport, engineScope)
             runRpc = newRpc
             rpc = newRpc
             newRpc.start()
@@ -149,21 +151,30 @@ class CodexEngine(
             }
 
             val newClient = AppServerClient(newRpc)
-            client = newClient
             val init = newClient.initialize()
+            if (!startGeneration.isCurrent(generation)) {
+                return Result.failure(IllegalStateException("Engine stopped during startup"))
+            }
             addLog("initialize 成功：userAgent=${init.string("userAgent") ?: "n/a"}")
             val account = newClient.readAccount()
+            if (!startGeneration.isCurrent(generation)) {
+                return Result.failure(IllegalStateException("Engine stopped during startup"))
+            }
             addLog(if (account == null) "当前未登录" else "当前已登录：${account.string("type") ?: "unknown"}")
+            client = newClient
             _state.value = State.Ready
             Result.success(Unit)
         } catch (t: Throwable) {
-            val message = t.message ?: t.toString()
-            if (!stopping.get()) {
+            runCatching { engineScope.cancel() }
+            runCatching { running?.destroy() }
+            if (startGeneration.isCurrent(generation)) {
+                val message = t.message ?: t.toString()
                 _state.value = State.Failed(message)
                 addLog("启动失败：$message")
+                if (activeProcess === running) activeProcess = null
+                if (rpc === runRpc) rpc = null
+                client = null
             }
-            runCatching { transport?.close() }
-            runCatching { process?.destroy() }
             Result.failure(t)
         }
     }
@@ -185,6 +196,7 @@ class CodexEngine(
         val activeScope = runScope ?: return Result.failure(IllegalStateException("Codex engine is not running"))
 
         var collector: Job? = null
+        var exitWatcher: Job? = null
         return try {
             val models = server.listModels()
             val model = models.firstOrNull { it.isDefault && !it.hidden }
@@ -197,6 +209,20 @@ class CodexEngine(
             val finished = CompletableDeferred<TurnProgress>()
             val progressRef = AtomicReference(TurnProgress())
             var activeTurnId: String? = null
+            val exitSignal = runExit
+            exitWatcher = if (exitSignal != null) {
+                activeScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    try {
+                        val code = exitSignal.await()
+                        finished.completeExceptionally(IllegalStateException("Codex engine exited (code=$code)"))
+                    } catch (t: Throwable) {
+                        if (t is CancellationException) throw t
+                        finished.completeExceptionally(t)
+                    }
+                }
+            } else {
+                null
+            }
             collector = activeScope.launch(start = CoroutineStart.UNDISPATCHED) {
                 try {
                     notifications.collect { message ->
@@ -213,6 +239,12 @@ class CodexEngine(
                         val after = TurnReducer.reduce(before, message)
                         if (after === before) return@collect
                         progressRef.set(after)
+                        if (after.warnings.size > before.warnings.size) {
+                            after.warnings.drop(before.warnings.size).forEach { addLog("警告：$it") }
+                        }
+                        if (after.error != null && after.error != before.error) {
+                            addLog("错误：${after.error}")
+                        }
                         if (method == "item/agentMessage/delta") {
                             onDelta(after.deltaText)
                         }
@@ -247,20 +279,22 @@ class CodexEngine(
             Result.failure(t)
         } finally {
             collector?.cancel()
+            exitWatcher?.cancel()
         }
     }
 
     fun stop() {
         stopping.set(true)
         startGeneration.invalidate()
-        runCatching { transport?.close() }
-        runCatching { process?.destroy() }
+        runCatching { rpc?.failPending(-32000, "Codex engine stopped") }
+        runCatching { runExit?.completeExceptionally(IllegalStateException("Codex engine stopped")) }
+        runCatching { activeProcess?.destroy() }
         runCatching { runScope?.cancel() }
-        transport = null
-        process = null
+        activeProcess = null
         rpc = null
         client = null
         runScope = null
+        runExit = null
         if (_state.value !is State.Stopped) {
             _state.value = State.Stopped
         }

@@ -17,17 +17,25 @@ class RuntimeBootstrap(
         try {
             onStep("检查运行环境")
             if (BootstrapMarker.isReady(paths.marker, paths.rootfs)) {
+                // The active network may have changed since first launch; refresh DNS.
+                writeResolvConf()
                 ensureCaCertificates(onStep)
                 onStep("运行环境已就绪")
                 return@withContext Result.success(Unit)
             }
 
+            val preserveDir = File(paths.runtimeDir, "rootfs-preserve")
+            if (!RootfsPreserve.hasSnapshot(preserveDir)) {
+                RootfsPreserve.snapshot(paths.rootfs, preserveDir)
+            }
             prepareDirectories()
             copyProotLibraries()
             extractRootfs(onStep)
             extractCodex(onStep)
             prepareRuntimeConfig(onStep)
             ensureCaCertificates(onStep)
+            RootfsPreserve.restore(preserveDir, paths.rootfs)
+            RootfsPreserve.clear(preserveDir)
             writeMarker()
             Result.success(Unit)
         } catch (t: Throwable) {
@@ -138,18 +146,11 @@ class RuntimeBootstrap(
     }
 
     private suspend fun writeResolvConf() {
-        val dnsServers = mutableListOf<String>()
+        val raw = mutableListOf<String>()
         for (property in listOf("net.dns1", "net.dns2", "net.dns3")) {
-            val value = runner.run(listOf("/system/bin/getprop", property), timeoutMs = 5_000).stdout.trim()
-            if (IPV4.matches(value) && value !in dnsServers) {
-                dnsServers += value
-            }
+            raw += runner.run(listOf("/system/bin/getprop", property), timeoutMs = 5_000).stdout
         }
-        if (dnsServers.isEmpty()) {
-            dnsServers += listOf("8.8.8.8", "1.1.1.1")
-        }
-        val content = dnsServers.joinToString(separator = "\n", postfix = "\n") { "nameserver $it" }
-        File(paths.rootfs, "etc/resolv.conf").writeText(content)
+        File(paths.rootfs, "etc/resolv.conf").writeText(ResolvConf.render(ResolvConf.servers(raw)))
     }
 
     private fun writeMarker() {
@@ -214,7 +215,6 @@ class RuntimeBootstrap(
     }
 
     companion object {
-        private val IPV4 = Regex("^\\d{1,3}(\\.\\d{1,3}){3}$")
         private val CHOWN_WARNING = Regex("^tar: chown .*: (Operation not permitted|Permission denied)$")
     }
 }

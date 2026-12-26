@@ -6,7 +6,6 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.kkkzheli.codexandroid.protocol.string
-import com.kkkzheli.codexandroid.runtime.BootstrapMarker
 import com.kkkzheli.codexandroid.runtime.CodexEngine
 import com.kkkzheli.codexandroid.runtime.ProcessRunner
 import com.kkkzheli.codexandroid.runtime.ProotCommand
@@ -197,19 +196,20 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         val paths = RuntimePaths.from(app)
         viewModelScope.launch {
             _state.update { it.copy(engineBusy = true, loginHint = null, turnError = null) }
-            if (!BootstrapMarker.isReady(paths.marker, paths.rootfs)) {
-                val prepared = RuntimeBootstrap(app, paths).prepare { step ->
-                    _state.update { it.copy(steps = it.steps + step) }
+            // Always run prepare: when already bootstrapped its fast path refreshes
+            // resolv.conf for the current network and ensures the CA bundle.
+            _state.update { it.copy(steps = emptyList()) }
+            val prepared = RuntimeBootstrap(app, paths).prepare { step ->
+                _state.update { it.copy(steps = it.steps + step) }
+            }
+            if (prepared.isFailure) {
+                _state.update {
+                    it.copy(
+                        engineBusy = false,
+                        error = "环境准备失败：${prepared.exceptionOrNull()?.message ?: "未知错误"}",
+                    )
                 }
-                if (prepared.isFailure) {
-                    _state.update {
-                        it.copy(
-                            engineBusy = false,
-                            error = "环境准备失败：${prepared.exceptionOrNull()?.message ?: "未知错误"}",
-                        )
-                    }
-                    return@launch
-                }
+                return@launch
             }
             val proxyUrl = SystemProxy.detect(app)
             _state.update { it.copy(systemProxyEnabled = proxyUrl != null) }
