@@ -333,6 +333,10 @@ fun SessionScreen(
                             )
                         }
                     }
+                    KzlDiveActiveBar(
+                        onStop = { com.kkkzheli.codexandroid.dive.KzlDiveService.stop(context) },
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
                     CodexComposer(
                         input = state.input,
                         sending = state.sending,

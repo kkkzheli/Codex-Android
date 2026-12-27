@@ -6,14 +6,21 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.util.Base64
+import com.kkkzheli.codexandroid.dive.KzlDiveService
+import com.kkkzheli.codexandroid.dive.KzlDiveState
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
+import kotlinx.coroutines.runBlocking
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
@@ -176,6 +183,11 @@ class PhoneBridgeServer(
                 "open_accessibility_settings" -> openAccessibilitySettings()
                 "image_capability" -> imageCapability().toJson()
                 "generate_image" -> generateImage(args)
+                "kzldive_request_start" -> kzldiveRequestStart(args)
+                "kzldive_stop" -> kzldiveStop()
+                "kzldive_status" -> kzldiveStatus()
+                "kzldive_next_event" -> kzldiveNextEvent(args)
+                "kzldive_get_frame" -> kzldiveGetFrame()
                 else -> JSONObject().put("ok", false).put("error", "unknown tool: $tool")
             }
         } catch (t: Throwable) {
@@ -347,6 +359,119 @@ class PhoneBridgeServer(
             background = args.optString("background").ifBlank { null },
         )
     }
+
+    // ---- kzldive realtime listening ----
+
+    private fun kzldiveStatus(): JSONObject {
+        val frameAt = KzlDiveState.latestFrameAt
+        val age = if (frameAt > 0L) System.currentTimeMillis() - frameAt else -1L
+        return JSONObject()
+            .put("ok", true)
+            .put("active", KzlDiveState.active.value)
+            .put("latest_frame_at", if (frameAt > 0L) frameAt else JSONObject.NULL)
+            .put("latest_frame_age_ms", if (age >= 0L) age else JSONObject.NULL)
+            .put("frame_path", KzlDiveState.latestFramePath ?: JSONObject.NULL)
+            .put("event_count", KzlDiveState.eventCount())
+            .put("last_error", KzlDiveState.lastError.value ?: JSONObject.NULL)
+            .put("audio_active", KzlDiveState.audioActive)
+            .put("accessibility_enabled", AccessibilityStatus.isEnabled(appContext))
+    }
+
+    private fun kzldiveRequestStart(args: JSONObject): JSONObject {
+        if (KzlDiveState.active.value) return kzldiveStatus().put("started", true).put("already_active", true)
+        KzlDiveState.clearError()
+        val requested = KzlDiveState.requestConsent()
+        if (!requested) {
+            return JSONObject()
+                .put("ok", false)
+                .put("active", false)
+                .put("needs_consent", true)
+                .put("error", "无法显示屏幕录制授权弹窗，请先把 Codex 切到前台后再调用 kzldive.start_session")
+        }
+        val timeoutMs = args.optLong("timeout_ms", 25_000L).coerceIn(3_000L, 30_000L)
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (KzlDiveState.active.value) return kzldiveStatus().put("started", true)
+            val error = KzlDiveState.lastError.value
+            if (!error.isNullOrBlank()) {
+                return JSONObject().put("ok", false).put("active", false).put("error", error)
+            }
+            runCatching { Thread.sleep(150) }
+        }
+        return JSONObject()
+            .put("ok", true)
+            .put("active", false)
+            .put("needs_consent", true)
+            .put("message", "已弹出屏幕录制授权，请在手机上点击允许/立即开始，然后调用 kzldive.status 或再次 start_session")
+    }
+
+    private fun kzldiveStop(): JSONObject {
+        KzlDiveService.stop(appContext)
+        return JSONObject().put("ok", true).put("stopping", true)
+    }
+
+    private fun kzldiveNextEvent(args: JSONObject): JSONObject {
+        val afterId = args.optLong("after_id", 0L)
+        val timeoutMs = args.optLong("timeout_ms", 20_000L).coerceIn(0L, 30_000L)
+        val event = runBlocking { KzlDiveState.waitForEvent(afterId, timeoutMs) }
+        val eventJson = event?.let {
+            JSONObject()
+                .put("id", it.id)
+                .put("type", it.type)
+                .put("text", it.text)
+                .put("timestamp_ms", it.timestampMs)
+                .put("frame_path", it.framePath ?: JSONObject.NULL)
+        } ?: JSONObject.NULL
+        return JSONObject()
+            .put("ok", true)
+            .put("active", KzlDiveState.active.value)
+            .put("event", eventJson)
+            .put("last_error", KzlDiveState.lastError.value ?: JSONObject.NULL)
+    }
+
+    private fun kzldiveGetFrame(): JSONObject {
+        val path = KzlDiveState.latestFramePath
+            ?: return JSONObject().put("ok", false).put("error", "还没有屏幕帧，请先调用 kzldive.start_session 并允许屏幕录制")
+        val file = File(path)
+        if (!file.isFile) return JSONObject().put("ok", false).put("error", "屏幕帧文件不存在：$path")
+        val takenAt = KzlDiveState.latestFrameAt
+        val result = JSONObject()
+            .put("ok", true)
+            .put("path", path)
+            .put("taken_at", if (takenAt > 0L) takenAt else JSONObject.NULL)
+            .put("age_ms", if (takenAt > 0L) System.currentTimeMillis() - takenAt else JSONObject.NULL)
+            .put("mime_type", "image/jpeg")
+        // Keep the MCP JSON line under Codex's 64 KiB stdio limit.
+        val small = encodeSmallFrame(file, 480, 45) ?: encodeSmallFrame(file, 360, 38) ?: encodeSmallFrame(file, 260, 30)
+        if (small != null && small.size <= 38_000) {
+            result.put("image_base64", Base64.encodeToString(small, Base64.NO_WRAP))
+            result.put("image_bytes", small.size)
+        } else {
+            result.put("note", "屏幕帧过大，未内嵌图片；可使用 kzlphoneuse.read_screen 或读取 path")
+        }
+        return result
+    }
+
+    private fun encodeSmallFrame(file: File, maxDim: Int, quality: Int): ByteArray? = runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        var sample = 1
+        while (bounds.outWidth / sample > maxDim * 2 || bounds.outHeight / sample > maxDim * 2) sample *= 2
+        val decoded = BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
+            ?: return@runCatching null
+        val scale = minOf(1f, maxDim.toFloat() / maxOf(decoded.width, decoded.height))
+        val scaled = if (scale < 1f) Bitmap.createScaledBitmap(
+            decoded,
+            (decoded.width * scale).toInt().coerceAtLeast(1),
+            (decoded.height * scale).toInt().coerceAtLeast(1),
+            true,
+        ) else decoded
+        val out = ByteArrayOutputStream()
+        scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
+        if (scaled !== decoded) scaled.recycle()
+        decoded.recycle()
+        out.toByteArray()
+    }.getOrNull()
 
     private fun tap(x: Float, y: Float): JSONObject = gesture("tap") { it.tap(x, y) }
 

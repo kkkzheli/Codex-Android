@@ -1,0 +1,57 @@
+// © 2026 kkkzheli — Codex for Android (kkkzheli)
+package com.kkkzheli.codexandroid.dive
+
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class KzlDiveStateTest {
+
+    @After
+    fun cleanup() {
+        KzlDiveState.resetSession()
+        KzlDiveState.onConsentNeeded = null
+        KzlDiveState.setActive(false)
+    }
+
+    @Test
+    fun eventsGetMonotonicIdsAndCanBeReadAfterId() {
+        KzlDiveState.resetSession()
+        val first = KzlDiveState.addEvent("voice", "打开设置")
+        val second = KzlDiveState.addEvent("voice", "打开 wifi")
+        assertEquals(1L, first.id)
+        assertEquals(2L, second.id)
+        assertEquals(listOf(second), KzlDiveState.eventsAfter(1L))
+        assertEquals(listOf(first, second), KzlDiveState.eventsAfter(0L))
+    }
+
+    @Test
+    fun waitForEventReturnsExistingOrNullOnTimeout() = runBlocking {
+        KzlDiveState.resetSession()
+        assertNull(KzlDiveState.waitForEvent(0L, 150L))
+        val event = KzlDiveState.addEvent("voice", "返回桌面")
+        assertEquals(event, KzlDiveState.waitForEvent(0L, 150L))
+        assertNull(KzlDiveState.waitForEvent(event.id, 150L))
+    }
+
+    @Test
+    fun frameMetadataTracksLatestFrame() {
+        KzlDiveState.resetSession()
+        KzlDiveState.updateFrame("/tmp/a.jpg", 111L)
+        KzlDiveState.updateFrame("/tmp/b.jpg", 222L)
+        assertEquals("/tmp/b.jpg", KzlDiveState.latestFramePath)
+        assertEquals(222L, KzlDiveState.latestFrameAt)
+        assertEquals(2L, KzlDiveState.latestFrameSeq)
+    }
+
+    @Test
+    fun requestConsentInvokesRegisteredCallback() {
+        var calls = 0
+        KzlDiveState.onConsentNeeded = { calls++ }
+        assertTrue(KzlDiveState.requestConsent())
+        assertEquals(1, calls)
+    }
+}

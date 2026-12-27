@@ -44,6 +44,16 @@
   - 对话窗口内联显示生成图：MCP 工具结果只返回图片路径（此前 base64 会被 Codex app-server 当文本截断），App 在 `kzlphoneuse · generate_image` 工具卡片里直接读取本地文件并渲染大图（兼容旧版转义 JSON 结果），无需点开折叠详情。
   - 新增 `ImageGenerationClientTest`、`ImageCapabilityTest`、`ChatGptImageParsingTest`、`GeneratedImageNameTest` 覆盖模型别名、能力判定、资产指针解析、路径安全与旧结果兼容。
 
+### Added — kzldive v2 实时监听 + 屏幕流 + 实时操控（）
+
+- 新增前台服务 `KzlDiveService`：通过 MediaProjection 持续捕获屏幕（约 2.5 fps、最长边 720px JPEG，原子写入 `/root/workspace/kzldive/latest.jpg`）并持续监听麦克风（16kHz PCM、能量 VAD 自适应噪声底、0.7 秒静音断句、最长 15 秒），每段语音经 ChatGPT `/backend-api/transcribe` 转写后写入实时事件流。
+- 新增 `KzlDiveState` 事件/帧状态机：语音转写 `voice` 事件、转写失败 `voice_error` 事件、最新帧序号/时间、错误与语音活跃状态；支持按事件 id 长轮询（`waitForEvent`）。
+- 新增内置 `kzldive` MCP（`KzlDiveMcp` + `kzldive_mcp.py`）：`start_session`（自动弹出系统屏幕录制授权框并等待用户允许）、`status`、`next_event`（长轮询语音指令）、`get_frame`（最新帧 JSON + 压缩到 64KB 限额内的 JPEG 图片）、`stop_session`；`AGENTS.md` 指导模型在会话激活期间持续「听指令 → 读屏/看图 → 用 kzlphoneuse 操作 → 继续监听」的实时循环。
+- 新增 `KzlDiveConsentHost`（运行时麦克风权限 + MediaProjection 授权回调）与会话输入框上方的实时监听状态条（脉冲红点 +「kzldive 实时监听中」+ 停止按钮）；前台通知含停止操作。
+- Manifest 增加前台服务/媒体投影/麦克风/通知权限与 `KzlDiveService` 声明。
+- 真机验证（旧设备 Android 10）：授权后 `active=true`、`audio_active=true`、屏幕帧持续刷新（13KB JPEG，`get_frame` 回传 17.5KB base64）；播放测试语音「Open settings please」后成功产生 `voice` 事件 `"Open settings please."`；`stop_session` 后服务与音频线程正常停止。
+- 新增 `KzlDiveStateTest`、`KzlDiveMcpTest` 覆盖事件环、长轮询、帧元数据与 MCP 配置合并。
+
 ## 0.2.4 — 2026-12-26
 
 **修复屏幕上的模型元数据警告、bubblewrap 报错、模型目录刷新超时与桥接思考事件顺序错误；新增 11 个主流厂商一键模板与 Anthropic Messages / OpenAI 兼容 Chat 本机桥接；各厂商推理强度档位与默认值按官方文档逐一匹配并移除「关闭」档；模型 ID 支持一键联网查询并自动填入；模型菜单彻底区分「模型类型」与「模型来源」，自定义模型支持推理强度；修复自定义厂商线程不显示在历史列表的问题。** `versionCode 6`，`versionName 0.2.4`。

@@ -15,6 +15,7 @@ import com.kkkzheli.codexandroid.app.CodexAppViewModel
 import com.kkkzheli.codexandroid.app.KkkzheliIntegrity
 import com.kkkzheli.codexandroid.ui.AppRoot
 import com.kkkzheli.codexandroid.ui.KkkzheliTamperedScreen
+import com.kkkzheli.codexandroid.ui.KzlDiveConsentHost
 import com.kkkzheli.codexandroid.ui.theme.CodexTheme
 
 class MainActivity : ComponentActivity() {
@@ -33,6 +34,7 @@ class MainActivity : ComponentActivity() {
             @Suppress("DEPRECATION")
             CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
                 CodexTheme {
+                    KzlDiveConsentHost()
                     AppRoot(state = state, viewModel = viewModel)
                 }
             }
