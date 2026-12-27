@@ -99,9 +99,11 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
     private var chatGptDetailJob: Job? = null
     private var compactPendingThreadId: String? = null
     private val phoneUseTurnIds = mutableSetOf<String>()
+    private val emergencyStoppedTurnIds = mutableSetOf<String>()
     private var pendingPhoneUsePrompt = false
     private var bypassNaturalTriggers = false
     private var overlayReminderTurnId: String? = null
+    private val emergencyStopCallback: () -> Unit = { emergencyStop() }
     private val chatGptStreamGen = AtomicInteger(0)
     private var usageJob: Job? = null
     private var librarySearchJob: Job? = null
@@ -110,6 +112,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
     init {
         AppLog.install(application.filesDir)
         KzlOverlayCoordinator.start(application)
+        KzlDiveState.onEmergencyStop = emergencyStopCallback
         val hasSavedLogin = chatGptAuth.read() != null
         if (hasSavedLogin) {
             navigator.reset(Screen.Session(null))
@@ -221,6 +224,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                         )
                     }
                     persistTurnMetrics(_state.value.threadView)
+                    syncOverlayTokens()
                 }
             }
 
@@ -885,6 +889,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
     private fun loadThread(threadId: String) {
         viewModelScope.launch {
             _state.update { it.copy(threadLoading = true, threadError = null, threadView = null, threadTokenUsage = null) }
+            KzlDiveState.setWorkTokens(null)
             val result = runCatching {
                 val model = _state.value.selectedModel
                 val effort = _state.value.selectedEffort
@@ -909,6 +914,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                             current
                         }
                     }
+                    syncOverlayTokens()
                     if (currentSessionThreadId() == threadId) {
                         viewModelScope.launch {
                             val usage = runCatching { engine.readThreadTokenUsage(threadId) }.getOrNull() ?: return@launch
@@ -928,6 +934,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                                     }
                                     current.copy(threadTokenUsage = usage, threadView = seeded)
                                 }
+                                syncOverlayTokens()
                             }
                         }
                     }
@@ -953,16 +960,26 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun back(): Boolean {
+        val previous = navigator.current
         val popped = navigator.pop()
         if (!popped) return false
         syncNavigation()
         when (val current = navigator.current) {
             is Screen.Session -> {
                 val targetId = current.threadId
-                if (targetId == null) {
-                    _state.update { it.copy(threadView = null, threadError = null, threadLoading = false) }
-                } else if (_state.value.threadView?.threadId != targetId) {
-                    loadThread(targetId)
+                when {
+                    targetId == null -> {
+                        // Returning from Settings/another screen to the home composer must keep a
+                        // conversation that was started there (its screen threadId is still null);
+                        // only popping back out of an opened thread clears it.
+                        if (previous is Screen.Session) {
+                            _state.update { it.copy(threadView = null, threadError = null, threadLoading = false) }
+                        } else {
+                            _state.update { it.copy(threadError = null) }
+                        }
+                    }
+
+                    _state.value.threadView?.threadId != targetId -> loadThread(targetId)
                 }
             }
 
@@ -983,6 +1000,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                 threadTokenUsage = null,
             )
         }
+        KzlDiveState.setWorkTokens(null)
         syncNavigation()
         refreshThreads()
     }
@@ -1515,8 +1533,14 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun updateOverlayWorkStatus(view: ThreadView?) {
+        syncOverlayTokens()
         val activeTurn = view?.activeTurnId?.let { id -> view.turns.firstOrNull { it.id == id } }
         if (activeTurn != null) {
+            if (activeTurn.id in emergencyStoppedTurnIds) {
+                KzlDiveState.setOverlayRequested(true)
+                KzlDiveState.setWork(emergencyStoppedText(), false)
+                return
+            }
             overlayReminderTurnId = null
             val phoneUseTurn = activeTurn.id in phoneUseTurnIds ||
                 activeTurn.items.any { it is ChatItem.McpToolCall && it.server == "kzlphoneuse" }
@@ -1537,16 +1561,63 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         val lastTurn = view?.turns?.lastOrNull() ?: return
         if (overlayReminderTurnId == lastTurn.id) return
         overlayReminderTurnId = lastTurn.id
+        val stopped = lastTurn.id in emergencyStoppedTurnIds
         val problem = turnProblem(lastTurn)
-        val text = problem ?: L10n.t("✓ 当前任务已完成", "✓ 目前任務已完成", "✓ Current task completed")
+        val text = when {
+            stopped -> emergencyStoppedText()
+            problem != null -> problem
+            else -> L10n.t("✓ 当前任务已完成", "✓ 目前任務已完成", "✓ Current task completed")
+        }
         KzlDiveState.setOverlayRequested(true)
         val seq = KzlDiveState.setWork(text, false)
         val turnId = lastTurn.id
         viewModelScope.launch {
-            delay(if (problem != null) 6_000L else 4_500L)
+            delay(if (problem != null && !stopped) 6_000L else 4_500L)
             KzlDiveState.clearWorkIfSeq(seq)
             phoneUseTurnIds.remove(turnId)
+            if (stopped) emergencyStoppedTurnIds.remove(turnId)
             if (overlayReminderTurnId == turnId) overlayReminderTurnId = null
+        }
+    }
+
+    private fun emergencyStoppedText(): String =
+        L10n.t("⏹ 已紧急停止", "⏹ 已緊急停止", "⏹ Emergency stopped")
+
+    /** Interrupts the active turn and stops kzldive, triggered by the overlay's stop button. */
+    fun emergencyStop() {
+        AppLog.log("WARN", "overlay", "Emergency stop requested")
+        pendingPhoneUsePrompt = false
+        val diveActive = KzlDiveState.active.value
+        if (diveActive) {
+            KzlDiveState.markEmergencyStopping()
+            KzlDiveService.stop(getApplication())
+        }
+        val view = _state.value.threadView
+        val turnId = view?.activeTurnId
+        if (view != null && turnId != null) {
+            emergencyStoppedTurnIds.add(turnId)
+            viewModelScope.launch {
+                runCatching { engine.interrupt(view.threadId, turnId) }
+                    .onFailure { failure ->
+                        _state.update {
+                            it.copy(
+                                threadError = L10n.t(
+                                    "停止失败：${failure.message ?: failure}",
+                                    "停止失敗：${failure.message ?: failure}",
+                                    "Stop failed: ${failure.message ?: failure}",
+                                ),
+                            )
+                        }
+                    }
+            }
+        }
+        syncOverlayTokens()
+        KzlDiveState.setOverlayRequested(true)
+        val seq = KzlDiveState.setWork(emergencyStoppedText(), false)
+        viewModelScope.launch {
+            delay(3500L)
+            KzlDiveState.clearWorkIfSeq(seq)
+            if (diveActive) KzlDiveState.clearEmergencyStopping()
         }
     }
 
@@ -1624,6 +1695,13 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         return L10n.t("正在处理任务…", "正在處理任務…", "Working on the task…")
     }
 
+    private fun syncOverlayTokens() {
+        val view = _state.value.threadView
+        val total = view?.cumulativeTokens?.totalTokens?.takeIf { it > 0L }
+            ?: _state.value.threadTokenUsage?.totalTokens?.takeIf { it > 0L }
+        KzlDiveState.setWorkTokens(total)
+    }
+
     private fun loadTurnMetrics(): Map<String, TurnMetrics> =
         TurnMetricsStore.decode(prefs.getString(KEY_TURN_METRICS, null))
 
@@ -1670,6 +1748,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             }
             if (_state.value.threadView?.threadId == threadId) {
                 _state.update { it.copy(threadTokenUsage = merged) }
+                syncOverlayTokens()
             }
         }
     }
@@ -2500,6 +2579,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
     }
 
     override fun onCleared() {
+        if (KzlDiveState.onEmergencyStop === emergencyStopCallback) KzlDiveState.onEmergencyStop = null
         engine.stop()
         phoneBridge.stop()
         providerBridge.stop()

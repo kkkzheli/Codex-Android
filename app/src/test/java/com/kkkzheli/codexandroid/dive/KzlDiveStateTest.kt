@@ -13,7 +13,10 @@ class KzlDiveStateTest {
     @After
     fun cleanup() {
         KzlDiveState.resetSession()
+        KzlDiveState.setWorkTokens(null)
         KzlDiveState.onConsentNeeded = null
+        KzlDiveState.onEmergencyStop = null
+        KzlDiveState.clearEmergencyStopping()
         KzlDiveState.setActive(false)
     }
 
@@ -53,6 +56,33 @@ class KzlDiveStateTest {
         KzlDiveState.onConsentNeeded = { calls++ }
         assertTrue(KzlDiveState.requestConsent())
         assertEquals(1, calls)
+    }
+
+    @Test
+    fun workTokensOnlyKeepsPositiveValues() {
+        KzlDiveState.setWorkTokens(123456L)
+        assertEquals(123456L, KzlDiveState.workTokens.value)
+        KzlDiveState.setWorkTokens(0L)
+        assertNull(KzlDiveState.workTokens.value)
+        KzlDiveState.setWorkTokens(null)
+        assertNull(KzlDiveState.workTokens.value)
+    }
+
+    @Test
+    fun emergencyStopInvokesRegisteredCallbackAndTracksFlag() {
+        var calls = 0
+        KzlDiveState.onEmergencyStop = { calls++ }
+        assertTrue(KzlDiveState.requestEmergencyStop())
+        assertEquals(1, calls)
+        KzlDiveState.onEmergencyStop = null
+
+        assertTrue(!KzlDiveState.consumeEmergencyStopping())
+        KzlDiveState.markEmergencyStopping()
+        assertTrue(KzlDiveState.consumeEmergencyStopping())
+        assertTrue(!KzlDiveState.consumeEmergencyStopping())
+        KzlDiveState.markEmergencyStopping()
+        KzlDiveState.clearEmergencyStopping()
+        assertTrue(!KzlDiveState.consumeEmergencyStopping())
     }
 
     @Test

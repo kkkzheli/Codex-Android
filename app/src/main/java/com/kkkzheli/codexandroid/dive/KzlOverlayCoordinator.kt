@@ -12,9 +12,10 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 /**
- * Process-wide owner of the system floating work bubble shared by kzldive and kzlphoneuse.
- * The bubble is a TYPE_APPLICATION_OVERLAY window, so it stays on top while the agent switches
- * to other apps. It reacts to [KzlDiveState] and keeps its elapsed timer across updates.
+ * Process-wide owner of the draggable system floating work bubble shared by kzldive and
+ * kzlphoneuse. The bubble is a TYPE_APPLICATION_OVERLAY window, so it stays on top while the
+ * agent switches to other apps. It reacts to [KzlDiveState] and keeps its elapsed timer across
+ * updates; only kzldive mode shows the microphone-listening waveform.
  */
 object KzlOverlayCoordinator {
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -44,7 +45,10 @@ object KzlOverlayCoordinator {
                 KzlDiveState.overlayRequested,
                 KzlDiveState.workSummary,
                 KzlDiveState.workActive,
-            ) { active, requested, summary, working -> Snapshot(active, requested, summary, working) }
+                KzlDiveState.workTokens,
+            ) { active, requested, summary, working, tokens ->
+                Snapshot(active, requested, summary, working, tokens)
+            }
                 .collect { snap ->
                     lastVisible = snap.active || snap.requested
                     lastText = when {
@@ -55,7 +59,14 @@ object KzlOverlayCoordinator {
                     val listening = snap.active && snap.summary.isBlank()
                     lastAnimating = snap.working || listening
                     if (transientToken == 0) {
-                        render(lastVisible, lastText, lastAnimating, timerRunning = snap.working || listening)
+                        render(
+                            visible = lastVisible,
+                            text = lastText,
+                            animating = lastAnimating,
+                            timerRunning = snap.working || listening,
+                            mode = if (snap.active) KzlOverlayMode.KZLDIVE else KzlOverlayMode.PHONE_USE,
+                            tokens = snap.tokens,
+                        )
                     }
                 }
         }
@@ -75,12 +86,24 @@ object KzlOverlayCoordinator {
                 else -> ""
             }
             val listening = activeState && summary.isBlank()
-            render(active, text, KzlDiveState.workActive.value || listening, timerRunning = KzlDiveState.workActive.value || listening)
+            render(
+                visible = active,
+                text = text,
+                animating = KzlDiveState.workActive.value || listening,
+                timerRunning = KzlDiveState.workActive.value || listening,
+                mode = if (activeState) KzlOverlayMode.KZLDIVE else KzlOverlayMode.PHONE_USE,
+                tokens = KzlDiveState.workTokens.value,
+            )
         }
     }
 
     /** Shows a one-off message (e.g. "✓ 当前任务已完成" when kzldive stops) for [durationMs]. */
-    fun showTransientCompletion(context: Context, text: String, durationMs: Long = 4000L) {
+    fun showTransientCompletion(
+        context: Context,
+        text: String,
+        durationMs: Long = 4000L,
+        mode: KzlOverlayMode = KzlOverlayMode.KZLDIVE,
+    ) {
         start(context)
         mainHandler.post {
             transientToken += 1
@@ -91,7 +114,14 @@ object KzlOverlayCoordinator {
                 return@post
             }
             bubble.show()
-            bubble.update(text, false, timerRunning = false, initialElapsedMs = lastSessionElapsedMs)
+            bubble.update(
+                text = text,
+                animating = false,
+                timerRunning = false,
+                initialElapsedMs = lastSessionElapsedMs,
+                mode = mode,
+                tokens = KzlDiveState.workTokens.value,
+            )
             mainHandler.postDelayed({
                 if (token != transientToken) return@postDelayed
                 transientToken = 0
@@ -101,19 +131,35 @@ object KzlOverlayCoordinator {
                 if (active) {
                     val listening = activeState && summary.isBlank()
                     render(
-                        true,
-                        summary.ifBlank { kzlDiveListeningText() },
-                        KzlDiveState.workActive.value || listening,
+                        visible = true,
+                        text = summary.ifBlank { kzlDiveListeningText() },
+                        animating = KzlDiveState.workActive.value || listening,
                         timerRunning = KzlDiveState.workActive.value || listening,
+                        mode = if (activeState) KzlOverlayMode.KZLDIVE else KzlOverlayMode.PHONE_USE,
+                        tokens = KzlDiveState.workTokens.value,
                     )
                 } else {
-                    render(false, "", false, timerRunning = false)
+                    render(
+                        visible = false,
+                        text = "",
+                        animating = false,
+                        timerRunning = false,
+                        mode = mode,
+                        tokens = KzlDiveState.workTokens.value,
+                    )
                 }
             }, durationMs.coerceAtLeast(500L))
         }
     }
 
-    private fun render(visible: Boolean, text: String, animating: Boolean, timerRunning: Boolean) {
+    private fun render(
+        visible: Boolean,
+        text: String,
+        animating: Boolean,
+        timerRunning: Boolean,
+        mode: KzlOverlayMode,
+        tokens: Long?,
+    ) {
         val bubble = overlay ?: return
         if (!visible) {
             if (lastVisible) lastSessionElapsedMs = bubble.currentElapsedMs()
@@ -121,7 +167,7 @@ object KzlOverlayCoordinator {
             return
         }
         bubble.show()
-        bubble.update(text, animating, timerRunning = timerRunning)
+        bubble.update(text, animating, timerRunning = timerRunning, mode = mode, tokens = tokens)
     }
 
     private data class Snapshot(
@@ -129,5 +175,6 @@ object KzlOverlayCoordinator {
         val requested: Boolean,
         val summary: String,
         val working: Boolean,
+        val tokens: Long?,
     )
 }

@@ -43,7 +43,43 @@ object KzlDiveState {
     private val _overlayRequested = MutableStateFlow(false)
     val overlayRequested: StateFlow<Boolean> = _overlayRequested.asStateFlow()
 
+    /** Cumulative tokens consumed by the current conversation, shown in the work bubble. */
+    private val _workTokens = MutableStateFlow<Long?>(null)
+    val workTokens: StateFlow<Long?> = _workTokens.asStateFlow()
+
+    @Volatile
+    private var emergencyStopping = false
+
+    /** Set by the ViewModel so the overlay's emergency-stop button can interrupt the active turn. */
+    @Volatile
+    var onEmergencyStop: (() -> Unit)? = null
+
     private var workSeq: Long = 0L
+
+    fun setWorkTokens(tokens: Long?) {
+        _workTokens.value = tokens?.takeIf { it > 0L }
+    }
+
+    fun markEmergencyStopping() {
+        emergencyStopping = true
+    }
+
+    fun consumeEmergencyStopping(): Boolean {
+        val value = emergencyStopping
+        emergencyStopping = false
+        return value
+    }
+
+    fun clearEmergencyStopping() {
+        emergencyStopping = false
+    }
+
+    /** Called by the overlay stop button; returns false when no host is attached. */
+    fun requestEmergencyStop(): Boolean {
+        val callback = onEmergencyStop ?: return false
+        callback()
+        return true
+    }
 
     fun setWork(summary: String, active: Boolean): Long = synchronized(lock) {
         workSeq += 1

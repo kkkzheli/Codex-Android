@@ -16,36 +16,46 @@ import android.provider.Settings
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.kkkzheli.codexandroid.app.L10n
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.sin
 
+enum class KzlOverlayMode { KZLDIVE, PHONE_USE }
+
 /**
- * Floating progress bubble for kzldive and kzlphoneuse (requires the "Display over other apps"
- * permission). It is a real system overlay window (TYPE_APPLICATION_OVERLAY) so it stays on top
- * while the agent switches to other apps. Shows a concise task summary, animated wave bars and
- * a live elapsed timer; never shows reasoning content.
+ * Draggable system floating bubble (TYPE_APPLICATION_OVERLAY, requires the "Display over other
+ * apps" permission) shared by kzldive and kzlphoneuse. kzldive shows the microphone-listening wave
+ * bars; kzlphoneuse shows no leading icon. The bubble has a fixed size so summary refreshes never
+ * make it jump; updates cross-fade the text in place. Also shows the elapsed timer, current
+ * conversation token count and an emergency stop button that interrupts the active task.
  */
 class KzlDiveOverlay(private val context: Context) {
     private val windowManager = context.getSystemService(WindowManager::class.java)
     private val handler = Handler(Looper.getMainLooper())
     private var root: LinearLayout? = null
+    private var windowParams: WindowManager.LayoutParams? = null
     private var wave: WaveBarsView? = null
     private var label: TextView? = null
-    private var timer: TextView? = null
+    private var meta: TextView? = null
     private var visibleSinceElapsed = 0L
     private var lastElapsedMs = 0L
     private var timerRunning = false
+    private var tokens: Long? = null
+    private var savedX = Int.MIN_VALUE
+    private var savedY = Int.MIN_VALUE
 
     private val ticker = object : Runnable {
         override fun run() {
             if (root == null || !timerRunning) return
             lastElapsedMs = (SystemClock.elapsedRealtime() - visibleSinceElapsed).coerceAtLeast(0L)
-            renderTimer()
+            renderMeta()
             handler.postDelayed(this, 500L)
         }
     }
@@ -56,17 +66,23 @@ class KzlDiveOverlay(private val context: Context) {
         val manager = windowManager ?: return
         val density = context.resources.displayMetrics.density
         fun dp(value: Int): Int = (value * density).toInt()
+        val (screenWidth, screenHeight) = realScreenSize()
 
         val container = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(11), dp(8), dp(13), dp(8))
+            setPadding(dp(11), dp(8), dp(10), dp(8))
             background = GradientDrawable().apply {
                 cornerRadius = dp(22).toFloat()
                 setColor(Color.argb(238, 28, 28, 30))
                 setStroke(dp(1).coerceAtLeast(1), Color.argb(70, 255, 255, 255))
             }
             elevation = dp(8).toFloat()
+        }
+        val dragArea = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            isClickable = true
         }
         val bars = WaveBarsView(context).apply {
             layoutParams = LinearLayout.LayoutParams(dp(24), dp(16)).apply { rightMargin = dp(8) }
@@ -75,32 +91,72 @@ class KzlDiveOverlay(private val context: Context) {
             orientation = LinearLayout.VERTICAL
         }
         val text = TextView(context).apply {
+            setText(" ")
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+            minLines = 2
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
-            maxWidth = dp(220)
             includeFontPadding = false
         }
-        val elapsed = TextView(context).apply {
-            setTextColor(Color.argb(190, 255, 255, 255))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+        val metaText = TextView(context).apply {
+            setText(" ")
+            setTextColor(Color.argb(200, 255, 255, 255))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL)
+            minLines = 1
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
             includeFontPadding = false
-            visibility = View.GONE
         }
-        content.addView(text)
-        content.addView(elapsed)
-        container.addView(bars)
-        container.addView(content)
+        content.addView(
+            text,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT),
+        )
+        content.addView(
+            metaText,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT),
+        )
+        dragArea.addView(bars)
+        dragArea.addView(
+            content,
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
+        )
+        val stopButton = TextView(context).apply {
+            setText("■")
+            contentDescription = L10n.t("紧急停止", "緊急停止", "Emergency stop")
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.rgb(214, 64, 56))
+            }
+            minWidth = dp(30)
+            minHeight = dp(30)
+            setPadding(dp(6), dp(4), dp(6), dp(4))
+            isClickable = true
+            isFocusable = false
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { leftMargin = dp(7) }
+            setOnClickListener { KzlDiveState.requestEmergencyStop() }
+        }
+        container.addView(
+            dragArea,
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
+        )
+        container.addView(stopButton)
 
         val statusBarHeight = runCatching {
             val id = context.resources.getIdentifier("status_bar_height", "dimen", "android")
             if (id > 0) context.resources.getDimensionPixelSize(id) else dp(24)
         }.getOrDefault(dp(24))
         val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            dp(244),
             WindowManager.LayoutParams.WRAP_CONTENT,
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -108,53 +164,174 @@ class KzlDiveOverlay(private val context: Context) {
                 @Suppress("DEPRECATION")
                 WindowManager.LayoutParams.TYPE_PHONE
             },
+            // Touchable so the user can drag the bubble and press the emergency-stop button;
+            // NOT_FOCUSABLE keeps the keyboard and back key on the app underneath.
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT,
         ).apply {
-            gravity = Gravity.TOP or Gravity.END
-            x = dp(10)
-            y = statusBarHeight + dp(10)
+            gravity = Gravity.TOP or Gravity.START
+            x = if (savedX != Int.MIN_VALUE) savedX else screenWidth - dp(10)
+            y = if (savedY != Int.MIN_VALUE) savedY else statusBarHeight + dp(10)
         }
+
+        val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+        dragArea.setOnTouchListener(object : View.OnTouchListener {
+            private var downRawX = 0f
+            private var downRawY = 0f
+            private var startX = 0
+            private var startY = 0
+            private var dragging = false
+
+            override fun onTouch(v: View?, event: MotionEvent): Boolean {
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downRawX = event.rawX
+                        downRawY = event.rawY
+                        startX = params.x
+                        startY = params.y
+                        dragging = false
+                        return true
+                    }
+
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = (event.rawX - downRawX).toInt()
+                        val dy = (event.rawY - downRawY).toInt()
+                        if (!dragging && (abs(dx) > touchSlop || abs(dy) > touchSlop)) dragging = true
+                        if (dragging) {
+                            val (screenW, screenH) = realScreenSize()
+                            val maxX = (screenW - container.width).coerceAtLeast(0)
+                            val maxY = (screenH - container.height).coerceAtLeast(0)
+                            val nextX = (startX + dx).coerceIn(0, maxX)
+                            val nextY = (startY + dy).coerceIn(0, maxY)
+                            if (nextX != params.x || nextY != params.y) {
+                                params.x = nextX
+                                params.y = nextY
+                                savedX = nextX
+                                savedY = nextY
+                                runCatching { manager.updateViewLayout(container, params) }
+                            }
+                        }
+                        return true
+                    }
+
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        dragging = false
+                        return true
+                    }
+                }
+                return false
+            }
+        })
+
         runCatching {
             manager.addView(container, params)
             root = container
+            windowParams = params
             wave = bars
             label = text
-            timer = elapsed
+            meta = metaText
             visibleSinceElapsed = SystemClock.elapsedRealtime()
             lastElapsedMs = 0L
             timerRunning = false
+            container.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+                if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop) {
+                    clampToScreen()
+                }
+            }
+            container.post { clampToScreen() }
         }.onFailure {
             root = null
+            windowParams = null
             wave = null
             label = null
-            timer = null
+            meta = null
+        }
+    }
+
+    private fun realScreenSize(): Pair<Int, Int> {
+        val manager = windowManager
+        if (manager != null) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val bounds = manager.maximumWindowMetrics.bounds
+                if (bounds.width() > 0 && bounds.height() > 0) return bounds.width() to bounds.height()
+            } else {
+                val metrics = android.util.DisplayMetrics()
+                @Suppress("DEPRECATION")
+                manager.defaultDisplay.getRealMetrics(metrics)
+                if (metrics.widthPixels > 0 && metrics.heightPixels > 0) {
+                    return metrics.widthPixels to metrics.heightPixels
+                }
+            }
+        }
+        val metrics = context.resources.displayMetrics
+        return metrics.widthPixels to metrics.heightPixels
+    }
+
+    /** Keeps the bubble fully visible after its text width changes or the user drags it. */
+    private fun clampToScreen() {
+        val view = root ?: return
+        val params = windowParams ?: return
+        val manager = windowManager ?: return
+        if (view.width <= 0) return
+        val metrics = context.resources.displayMetrics
+        val margin = (10 * metrics.density).toInt()
+        val (screenWidth, screenHeight) = realScreenSize()
+        val maxX = (screenWidth - view.width - margin).coerceAtLeast(0)
+        val maxY = (screenHeight - view.height - margin).coerceAtLeast(0)
+        val nextX = params.x.coerceIn(0, maxX)
+        val nextY = params.y.coerceIn(0, maxY)
+        if (nextX != params.x || nextY != params.y) {
+            params.x = nextX
+            params.y = nextY
+            savedX = nextX
+            savedY = nextY
+            runCatching { manager.updateViewLayout(view, params) }
         }
     }
 
     /**
-     * Updates the bubble visual state. [timerRunning] keeps the elapsed clock ticking;
-     * [initialElapsedMs] seeds the clock (used for a completion bubble after the task ended).
+     * Updates the bubble visual state. [mode] selects the kzldive microphone-wave icon or the
+     * neutral kzlphoneuse dot; [timerRunning] keeps the elapsed clock ticking; [tokens] is the
+     * current conversation's cumulative token consumption.
      */
-    fun update(text: String, animating: Boolean, timerRunning: Boolean = false, initialElapsedMs: Long? = null) {
+    fun update(
+        text: String,
+        animating: Boolean,
+        timerRunning: Boolean = false,
+        initialElapsedMs: Long? = null,
+        mode: KzlOverlayMode = KzlOverlayMode.KZLDIVE,
+        tokens: Long? = null,
+    ) {
         if (root == null) show()
         if (root == null) return
         if (initialElapsedMs != null) {
             lastElapsedMs = initialElapsedMs.coerceAtLeast(0L)
             visibleSinceElapsed = SystemClock.elapsedRealtime() - lastElapsedMs
         }
-        label?.text = text
-        wave?.setAnimating(animating)
+        label?.let { target ->
+            if (target.text.toString() != text) {
+                target.animate().cancel()
+                target.text = text
+                target.alpha = 0.55f
+                target.animate().alpha(1f).setDuration(160L).start()
+            }
+        }
+        this.tokens = tokens
+        val kzldiveMode = mode == KzlOverlayMode.KZLDIVE
+        wave?.let {
+            it.visibility = if (kzldiveMode) View.VISIBLE else View.GONE
+            it.setAnimating(animating)
+        }
         this.timerRunning = timerRunning
         handler.removeCallbacks(ticker)
         if (timerRunning) {
             ticker.run()
         } else {
             lastElapsedMs = (SystemClock.elapsedRealtime() - visibleSinceElapsed).coerceAtLeast(0L)
-            renderTimer()
+            renderMeta()
         }
+        root?.post { clampToScreen() }
     }
 
     /** Elapsed millis currently shown (live while the timer is running). */
@@ -165,11 +342,15 @@ class KzlDiveOverlay(private val context: Context) {
             lastElapsedMs
         }
 
-    private fun renderTimer() {
-        val view = timer ?: return
+    private fun renderMeta() {
+        val view = meta ?: return
         val showTimer = timerRunning || lastElapsedMs > 0L
-        view.visibility = if (showTimer) View.VISIBLE else View.GONE
-        if (showTimer) view.text = formatOverlayElapsed(lastElapsedMs)
+        val parts = ArrayList<String>(2)
+        if (showTimer) parts += formatOverlayElapsed(lastElapsedMs)
+        tokens?.takeIf { it > 0L }?.let { count ->
+            parts += "${formatOverlayTokens(count)} tokens"
+        }
+        view.text = parts.joinToString(" · ").ifEmpty { " " }
     }
 
     fun hide() {
@@ -178,9 +359,10 @@ class KzlDiveOverlay(private val context: Context) {
         val view = root ?: return
         runCatching { windowManager?.removeView(view) }
         root = null
+        windowParams = null
         wave = null
         label = null
-        timer = null
+        meta = null
     }
 }
 
@@ -190,13 +372,23 @@ private fun formatOverlayElapsed(millis: Long): String {
     val minutes = (totalSeconds % 3600L) / 60L
     val seconds = totalSeconds % 60L
     return if (hours > 0L) {
-        String.format(java.util.Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
+        String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
     } else {
-        String.format(java.util.Locale.US, "%02d:%02d", minutes, seconds)
+        String.format(Locale.US, "%02d:%02d", minutes, seconds)
     }
 }
 
-/** Animated wave bars shown while the agent is working. */
+private fun formatOverlayTokens(tokens: Long): String {
+    val digits = tokens.coerceAtLeast(0L).toString()
+    val out = StringBuilder()
+    digits.forEachIndexed { index, ch ->
+        if (index > 0 && (digits.length - index) % 3 == 0) out.append(',')
+        out.append(ch)
+    }
+    return out.toString()
+}
+
+/** Microphone-listening wave bars, shown only in kzldive mode. */
 private class WaveBarsView(context: Context) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(235, 255, 255, 255)

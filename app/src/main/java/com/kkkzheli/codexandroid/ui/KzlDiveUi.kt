@@ -119,10 +119,14 @@ fun KzlDiveConsentHost() {
             }
         }
     }
-    // kzlphoneuse turns also use the floating work bubble: request overlay permission once when
-    // the first phone-use bubble is needed and kzldive isn't already handling the consent chain.
+    // kzlphoneuse turns also use the system floating bubble: request overlay permission whenever
+    // a new phone-use bubble is needed and kzldive isn't already handling the consent chain.
     LaunchedEffect(overlayRequested) {
-        if (overlayRequested && !KzlDiveState.active.value && !Settings.canDrawOverlays(context) && !overlayPermissionAsked) {
+        if (!overlayRequested) {
+            overlayPermissionAsked = false
+            return@LaunchedEffect
+        }
+        if (!KzlDiveState.active.value && !Settings.canDrawOverlays(context) && !overlayPermissionAsked) {
             overlayPermissionAsked = true
             overlayRequestThenProjection = false
             runCatching {

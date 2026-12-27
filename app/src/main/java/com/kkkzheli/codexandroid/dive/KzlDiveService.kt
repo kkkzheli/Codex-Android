@@ -405,9 +405,14 @@ class KzlDiveService : Service() {
         KzlDiveState.audioActive = false
         KzlDiveState.setActive(false)
         KzlDiveState.resetWork()
+        val stoppedByUser = KzlDiveState.consumeEmergencyStopping()
         KzlOverlayCoordinator.showTransientCompletion(
             applicationContext,
-            L10n.t("✓ 当前任务已完成", "✓ 目前任務已完成", "✓ Current task completed"),
+            if (stoppedByUser) {
+                L10n.t("⏹ 已紧急停止", "⏹ 已緊急停止", "⏹ Emergency stopped")
+            } else {
+                L10n.t("✓ 当前任务已完成", "✓ 目前任務已完成", "✓ Current task completed")
+            },
             4000L,
         )
         runCatching { scope.cancel() }
