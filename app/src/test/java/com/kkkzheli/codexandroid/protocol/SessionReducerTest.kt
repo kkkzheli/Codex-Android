@@ -364,6 +364,54 @@ class SessionReducerTest {
     }
 
     @Test
+    fun per_turn_token_delta_keeps_cache_and_reasoning_breakdowns() {
+        var v = ThreadEventReducer.apply(
+            ThreadView("t1"),
+            msg("""{"method":"turn/started","params":{"threadId":"t1","turn":{"id":"u1","status":"inProgress","items":[]}}}"""),
+            nowMs = 1_000L,
+        )
+        v = ThreadEventReducer.apply(
+            v,
+            msg("""{"method":"thread/tokenUsage/updated","params":{"threadId":"t1","turnId":"u1","tokenUsage":{"total":{"inputTokens":1000,"cachedInputTokens":900,"cacheWriteInputTokens":20,"outputTokens":80,"reasoningOutputTokens":30,"totalTokens":1080},"last":{"inputTokens":1000,"cachedInputTokens":900,"cacheWriteInputTokens":20,"outputTokens":80,"reasoningOutputTokens":30,"totalTokens":1080}}}}"""),
+        )
+        assertEquals(
+            TokenUsage(1000, 80, 1080, cachedInputTokens = 900, cacheWriteInputTokens = 20, reasoningOutputTokens = 30),
+            v.turns.single().tokenUsage,
+        )
+        v = ThreadEventReducer.apply(
+            v,
+            msg("""{"method":"thread/tokenUsage/updated","params":{"threadId":"t1","turnId":"u1","tokenUsage":{"total":{"inputTokens":1500,"cachedInputTokens":1400,"cacheWriteInputTokens":20,"outputTokens":150,"reasoningOutputTokens":60,"totalTokens":1650},"last":{"inputTokens":500,"cachedInputTokens":500,"cacheWriteInputTokens":0,"outputTokens":70,"reasoningOutputTokens":30,"totalTokens":570}}}}"""),
+        )
+        assertEquals(
+            TokenUsage(1500, 150, 1650, cachedInputTokens = 1400, cacheWriteInputTokens = 20, reasoningOutputTokens = 60),
+            v.turns.single().tokenUsage,
+        )
+    }
+
+    @Test
+    fun first_event_of_non_first_turn_derives_baseline_when_thread_was_not_seeded() {
+        var v = ThreadEventReducer.apply(
+            ThreadView("t1", turns = listOf(TurnView("u0", "completed"), TurnView("u1", "inProgress")), activeTurnId = "u1"),
+            msg("""{"method":"thread/tokenUsage/updated","params":{"threadId":"t1","turnId":"u1","tokenUsage":{"total":{"inputTokens":1300,"cachedInputTokens":1000,"outputTokens":250,"reasoningOutputTokens":50,"totalTokens":1550},"last":{"inputTokens":300,"cachedInputTokens":250,"outputTokens":50,"reasoningOutputTokens":20,"totalTokens":350}}}}"""),
+        )
+        val turn = v.turns.first { it.id == "u1" }
+        assertEquals(TokenUsage(300, 50, 350, cachedInputTokens = 250, reasoningOutputTokens = 20), turn.tokenUsage)
+        assertEquals(
+            TokenUsage(1000, 200, 1200, cachedInputTokens = 750, reasoningOutputTokens = 30),
+            v.turnTokenBaselines["u1"],
+        )
+
+        v = ThreadEventReducer.apply(
+            v,
+            msg("""{"method":"thread/tokenUsage/updated","params":{"threadId":"t1","turnId":"u1","tokenUsage":{"total":{"inputTokens":1600,"cachedInputTokens":1250,"outputTokens":320,"reasoningOutputTokens":70,"totalTokens":1920},"last":{"inputTokens":300,"cachedInputTokens":250,"outputTokens":70,"reasoningOutputTokens":20,"totalTokens":370}}}}"""),
+        )
+        assertEquals(
+            TokenUsage(600, 120, 720, cachedInputTokens = 500, reasoningOutputTokens = 40),
+            v.turns.first { it.id == "u1" }.tokenUsage,
+            )
+    }
+
+    @Test
     fun per_turn_tokens_use_seeded_cumulative_baseline_for_loaded_threads() {
         var v = ThreadEventReducer.apply(
             ThreadView("t1", cumulativeTokens = TokenUsage(1000, 200, 1200)),

@@ -69,6 +69,16 @@ class ProotCommandTest {
     }
 
     @Test
+    fun app_server_extra_args_precede_subcommand() {
+        val spec = ProotCommand.appServer(paths, extraArgs = listOf("-c", "features.apps=false"))
+
+        assertEquals(
+            listOf(ProotCommand.CODEX_BIN, "-c", "features.apps=false", "app-server", "--listen", "stdio://"),
+            spec.argv.takeLast(6),
+        )
+    }
+
+    @Test
     fun env_points_proot_at_loader_tmp_and_libs() {
         val spec = ProotCommand.build(paths, listOf("/bin/true"))
 

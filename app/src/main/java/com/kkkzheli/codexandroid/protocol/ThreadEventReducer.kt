@@ -369,30 +369,23 @@ object ThreadEventReducer {
             "thread/tokenUsage/updated" -> {
                 val tokenUsage = params["tokenUsage"] as? JsonObject ?: return view
                 val last = (tokenUsage["last"] as? JsonObject) ?: (tokenUsage["total"] as? JsonObject) ?: return view
-                val lastUsage = TokenUsage(
-                    inputTokens = last.long("inputTokens") ?: 0L,
-                    outputTokens = last.long("outputTokens") ?: 0L,
-                    totalTokens = last.long("totalTokens") ?: 0L,
-                )
+                val lastUsage = parseTokenUsage(last)
                 val totalObj = tokenUsage["total"] as? JsonObject ?: return view.copy(tokenUsage = lastUsage)
-                val cumulative = TokenUsage(
-                    inputTokens = totalObj.long("inputTokens") ?: 0L,
-                    outputTokens = totalObj.long("outputTokens") ?: 0L,
-                    totalTokens = totalObj.long("totalTokens") ?: 0L,
-                )
+                val cumulative = parseTokenUsage(totalObj)
                 var updated = view.copy(tokenUsage = lastUsage, cumulativeTokens = cumulative)
                 val turnId = params.string("turnId") ?: return updated
                 // The app-server reports a thread-wide cumulative total; each turn's consumption
                 // is the delta from the cumulative total recorded before that turn's first request.
+                // When the thread was loaded without a seeded baseline, derive it from the first
+                // event by subtracting that request's own usage (works for non-first turns too).
                 val baseline = view.turnTokenBaselines[turnId]
                     ?: view.cumulativeTokens
-                    ?: if (view.turns.firstOrNull()?.id == turnId) TokenUsage(0L, 0L, 0L) else null
-                    ?: return updated
-                val delta = TokenUsage(
-                    inputTokens = (cumulative.inputTokens - baseline.inputTokens).coerceAtLeast(0L),
-                    outputTokens = (cumulative.outputTokens - baseline.outputTokens).coerceAtLeast(0L),
-                    totalTokens = (cumulative.totalTokens - baseline.totalTokens).coerceAtLeast(0L),
-                )
+                    ?: if (view.turns.firstOrNull()?.id == turnId) {
+                        TokenUsage(0L, 0L, 0L)
+                    } else {
+                        cumulative - lastUsage
+                    }
+                val delta = cumulative - baseline
                 if (!view.turnTokenBaselines.containsKey(turnId)) {
                     updated = updated.copy(turnTokenBaselines = view.turnTokenBaselines + (turnId to baseline))
                 }
@@ -425,6 +418,28 @@ object ThreadEventReducer {
         }
         return if (changed) view.copy(turns = turns) else view
     }
+
+    private fun parseTokenUsage(obj: JsonObject): TokenUsage = TokenUsage(
+        inputTokens = obj.longAny("inputTokens", "input_tokens") ?: 0L,
+        outputTokens = obj.longAny("outputTokens", "output_tokens") ?: 0L,
+        totalTokens = obj.longAny("totalTokens", "total_tokens") ?: 0L,
+        cachedInputTokens = obj.longAny("cachedInputTokens", "cached_input_tokens") ?: 0L,
+        cacheWriteInputTokens = obj.longAny(
+            "cacheWriteInputTokens",
+            "cacheCreationInputTokens",
+            "cache_write_input_tokens",
+        ) ?: 0L,
+        reasoningOutputTokens = obj.longAny("reasoningOutputTokens", "reasoning_output_tokens") ?: 0L,
+    )
+
+    private operator fun TokenUsage.minus(other: TokenUsage): TokenUsage = TokenUsage(
+        inputTokens = (inputTokens - other.inputTokens).coerceAtLeast(0L),
+        outputTokens = (outputTokens - other.outputTokens).coerceAtLeast(0L),
+        totalTokens = (totalTokens - other.totalTokens).coerceAtLeast(0L),
+        cachedInputTokens = (cachedInputTokens - other.cachedInputTokens).coerceAtLeast(0L),
+        cacheWriteInputTokens = (cacheWriteInputTokens - other.cacheWriteInputTokens).coerceAtLeast(0L),
+        reasoningOutputTokens = (reasoningOutputTokens - other.reasoningOutputTokens).coerceAtLeast(0L),
+    )
 
     private fun updateTurn(view: ThreadView, turnId: String, transform: (TurnView) -> TurnView): ThreadView {
         val index = view.turns.indexOfFirst { it.id == turnId }

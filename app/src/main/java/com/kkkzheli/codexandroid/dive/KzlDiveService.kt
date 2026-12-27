@@ -74,6 +74,7 @@ class KzlDiveService : Service() {
 
     @Volatile
     private var recording = false
+    private var sessionStarted = false
     private var audioThread: Thread? = null
     private var audioRecord: AudioRecord? = null
     private var lastFrameSavedAt = 0L
@@ -167,6 +168,7 @@ class KzlDiveService : Service() {
             handler,
         )
         recording = true
+        sessionStarted = true
         KzlDiveState.setActive(true)
         startAudioLoop()
         KzlOverlayCoordinator.start(applicationContext)
@@ -403,18 +405,22 @@ class KzlDiveService : Service() {
     override fun onDestroy() {
         recording = false
         KzlDiveState.audioActive = false
-        KzlDiveState.setActive(false)
-        KzlDiveState.resetWork()
-        val stoppedByUser = KzlDiveState.consumeEmergencyStopping()
-        KzlOverlayCoordinator.showTransientCompletion(
-            applicationContext,
-            if (stoppedByUser) {
-                L10n.t("⏹ 已紧急停止", "⏹ 已緊急停止", "⏹ Emergency stopped")
-            } else {
-                L10n.t("✓ 当前任务已完成", "✓ 目前任務已完成", "✓ Current task completed")
-            },
-            4000L,
-        )
+        val wasStarted = sessionStarted
+        sessionStarted = false
+        if (wasStarted) {
+            KzlDiveState.setActive(false)
+            KzlDiveState.resetWork()
+            val stoppedByUser = KzlDiveState.consumeEmergencyStopping()
+            KzlOverlayCoordinator.showTransientCompletion(
+                applicationContext,
+                if (stoppedByUser) {
+                    L10n.t("⏹ 已紧急停止", "⏹ 已緊急停止", "⏹ Emergency stopped")
+                } else {
+                    L10n.t("✓ 当前任务已完成", "✓ 目前任務已完成", "✓ Current task completed")
+                },
+                4000L,
+            )
+        }
         runCatching { scope.cancel() }
         runCatching { audioRecord?.stop() }
         runCatching { audioThread?.join(600) }

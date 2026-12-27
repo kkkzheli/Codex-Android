@@ -15,6 +15,9 @@ data class TurnMetrics(
     val inputTokens: Long = 0L,
     val outputTokens: Long = 0L,
     val totalTokens: Long = 0L,
+    val cachedInputTokens: Long = 0L,
+    val cacheWriteInputTokens: Long = 0L,
+    val reasoningOutputTokens: Long = 0L,
 )
 
 /** Persists per-turn time and token metrics locally so reopened threads keep showing them. */
@@ -32,6 +35,9 @@ object TurnMetricsStore {
                         put("inputTokens", JsonPrimitive(m.inputTokens))
                         put("outputTokens", JsonPrimitive(m.outputTokens))
                         put("totalTokens", JsonPrimitive(m.totalTokens))
+                        if (m.cachedInputTokens != 0L) put("cachedInputTokens", JsonPrimitive(m.cachedInputTokens))
+                        if (m.cacheWriteInputTokens != 0L) put("cacheWriteInputTokens", JsonPrimitive(m.cacheWriteInputTokens))
+                        if (m.reasoningOutputTokens != 0L) put("reasoningOutputTokens", JsonPrimitive(m.reasoningOutputTokens))
                     },
                 )
             },
@@ -51,6 +57,9 @@ object TurnMetricsStore {
                 inputTokens = obj.long("inputTokens") ?: 0L,
                 outputTokens = obj.long("outputTokens") ?: 0L,
                 totalTokens = obj.long("totalTokens") ?: 0L,
+                cachedInputTokens = obj.long("cachedInputTokens") ?: 0L,
+                cacheWriteInputTokens = obj.long("cacheWriteInputTokens") ?: 0L,
+                reasoningOutputTokens = obj.long("reasoningOutputTokens") ?: 0L,
             )
         }
         return result
@@ -67,6 +76,9 @@ object TurnMetricsStore {
                 inputTokens = usage?.inputTokens ?: 0L,
                 outputTokens = usage?.outputTokens ?: 0L,
                 totalTokens = usage?.totalTokens ?: 0L,
+                cachedInputTokens = usage?.cachedInputTokens ?: 0L,
+                cacheWriteInputTokens = usage?.cacheWriteInputTokens ?: 0L,
+                reasoningOutputTokens = usage?.reasoningOutputTokens ?: 0L,
             )
         }
         return result
@@ -78,7 +90,14 @@ object TurnMetricsStore {
         val turns = view.turns.map { turn ->
             val stored = saved[turn.id] ?: return@map turn
             val usage = turn.tokenUsage ?: if (stored.totalTokens > 0L) {
-                TokenUsage(stored.inputTokens, stored.outputTokens, stored.totalTokens)
+                TokenUsage(
+                    inputTokens = stored.inputTokens,
+                    outputTokens = stored.outputTokens,
+                    totalTokens = stored.totalTokens,
+                    cachedInputTokens = stored.cachedInputTokens,
+                    cacheWriteInputTokens = stored.cacheWriteInputTokens,
+                    reasoningOutputTokens = stored.reasoningOutputTokens,
+                )
             } else {
                 null
             }

@@ -51,6 +51,39 @@ class TurnMetricsStoreTest {
     }
 
     @Test
+    fun cache_and_reasoning_fields_round_trip_and_merge() {
+        val metrics = mapOf(
+            "turn1" to TurnMetrics(
+                startedAtMs = 1000L,
+                durationMs = 5000L,
+                inputTokens = 1000L,
+                outputTokens = 80L,
+                totalTokens = 1080L,
+                cachedInputTokens = 900L,
+                cacheWriteInputTokens = 50L,
+                reasoningOutputTokens = 30L,
+            ),
+        )
+        assertEquals(metrics, TurnMetricsStore.decode(TurnMetricsStore.encode(metrics)))
+
+        val live = ThreadView(
+            threadId = "t1",
+            turns = listOf(
+                TurnView(
+                    id = "turn1",
+                    status = "completed",
+                    tokenUsage = TokenUsage(1000, 80, 1080, cachedInputTokens = 900, cacheWriteInputTokens = 50, reasoningOutputTokens = 30),
+                ),
+            ),
+        )
+        val merged = TurnMetricsStore.mergeInto(
+            ThreadView("t1", turns = listOf(TurnView("turn1", "completed"))),
+            TurnMetricsStore.extract(live),
+        )
+        assertEquals(live.turns.single().tokenUsage, merged.turns.single().tokenUsage)
+    }
+
+    @Test
     fun merge_keeps_live_values_over_saved_ones() {
         val view = ThreadView(
             threadId = "t1",

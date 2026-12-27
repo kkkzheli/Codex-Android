@@ -345,4 +345,18 @@
     <string name="context_chip_tokens">本對話 %1$s Token</string>
     <string name="slash_goal_hint">用法：/goal 目標描述</string>
     <string name="accessibility_service_description">允許 Codex 代表你在手機上點擊、滑動與輸入，進而幫你操作應用程式。</string>
+    <string name="context_model_window">模型上下文視窗</string>
+    <string name="context_engine_window">引擎有效上限</string>
+    <string name="context_engine_window_hint">Codex 引擎會預留約 5% 視窗給回覆輸出，並在上限前自動壓縮上下文（例如 1,000,000 中有效 950,000），屬於正常現象。</string>
+    <string name="context_breakdown_title">最近一次請求明細</string>
+    <string name="context_breakdown_hint">首次請求還包含系統提示詞與工具定義。快取命中部分按很低的價格計費，新增輸入才是你發送的內容加上本輪新增的上下文。</string>
+    <string name="context_conversation_title">本對話累計</string>
+    <string name="usage_fresh_input">新增輸入</string>
+    <string name="usage_cache_read">快取命中</string>
+    <string name="usage_cache_write">快取寫入</string>
+    <string name="usage_cache_hit_rate">快取命中率</string>
+    <string name="usage_reasoning">推理（含在輸出內）</string>
+    <string name="usage_output_detail">輸出（含推理）</string>
+    <string name="usage_consumed">合計 Token</string>
+    <string name="session_turn_tokens_cache">%1$s Token · 快取 %2$d%%</string>
 </resources>

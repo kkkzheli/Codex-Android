@@ -16,6 +16,8 @@ class NaturalLanguageTriggersTest {
         assertEquals(NaturalTrigger.KzldiveStop, NaturalLanguageTriggers.parse("停止实时监听"))
         assertEquals(NaturalTrigger.KzldiveStop, NaturalLanguageTriggers.parse("关闭 kzldive"))
         assertEquals(NaturalTrigger.KzldiveStop, NaturalLanguageTriggers.parse("stop live listening"))
+        assertEquals(NaturalTrigger.KzldiveStop, NaturalLanguageTriggers.parse("kzldive 停止"))
+        assertEquals(NaturalTrigger.KzldiveStop, NaturalLanguageTriggers.parse("kzldive stop"))
     }
 
     @Test

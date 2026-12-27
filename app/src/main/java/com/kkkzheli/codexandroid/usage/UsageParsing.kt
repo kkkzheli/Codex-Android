@@ -20,6 +20,9 @@ object UsageParsing {
     private fun JsonObject.num(key: String): Long? =
         (this[key] as? JsonPrimitive)?.content?.toLongOrNull()
 
+    private fun JsonObject.numAny(vararg keys: String): Long? =
+        keys.firstNotNullOfOrNull { num(it) }
+
     private fun JsonObject.bool(key: String): Boolean? =
         (this[key] as? JsonPrimitive)?.content?.toBooleanStrictOrNull()
 
@@ -121,17 +124,27 @@ object UsageParsing {
         val total = usage.obj("total") ?: return null
         val last = usage.obj("last")
         return ThreadTokenUsage(
-            inputTokens = total.num("inputTokens") ?: 0L,
-            cachedInputTokens = total.num("cachedInputTokens") ?: 0L,
-            outputTokens = total.num("outputTokens") ?: 0L,
-            reasoningOutputTokens = total.num("reasoningOutputTokens") ?: 0L,
-            totalTokens = total.num("totalTokens") ?: 0L,
-            contextWindow = usage.num("modelContextWindow"),
-            lastTotalTokens = last?.num("totalTokens") ?: 0L,
-            lastInputTokens = last?.num("inputTokens") ?: 0L,
-            lastCachedInputTokens = last?.num("cachedInputTokens") ?: 0L,
-            lastOutputTokens = last?.num("outputTokens") ?: 0L,
-            lastReasoningOutputTokens = last?.num("reasoningOutputTokens") ?: 0L,
+            inputTokens = total.numAny("inputTokens", "input_tokens") ?: 0L,
+            cachedInputTokens = total.numAny("cachedInputTokens", "cached_input_tokens") ?: 0L,
+            cacheWriteInputTokens = total.numAny(
+                "cacheWriteInputTokens",
+                "cacheCreationInputTokens",
+                "cache_write_input_tokens",
+            ) ?: 0L,
+            outputTokens = total.numAny("outputTokens", "output_tokens") ?: 0L,
+            reasoningOutputTokens = total.numAny("reasoningOutputTokens", "reasoning_output_tokens") ?: 0L,
+            totalTokens = total.numAny("totalTokens", "total_tokens") ?: 0L,
+            contextWindow = usage.numAny("modelContextWindow", "model_context_window"),
+            lastTotalTokens = last?.numAny("totalTokens", "total_tokens") ?: 0L,
+            lastInputTokens = last?.numAny("inputTokens", "input_tokens") ?: 0L,
+            lastCachedInputTokens = last?.numAny("cachedInputTokens", "cached_input_tokens") ?: 0L,
+            lastCacheWriteInputTokens = last?.numAny(
+                "cacheWriteInputTokens",
+                "cacheCreationInputTokens",
+                "cache_write_input_tokens",
+            ) ?: 0L,
+            lastOutputTokens = last?.numAny("outputTokens", "output_tokens") ?: 0L,
+            lastReasoningOutputTokens = last?.numAny("reasoningOutputTokens", "reasoning_output_tokens") ?: 0L,
         )
     }
 

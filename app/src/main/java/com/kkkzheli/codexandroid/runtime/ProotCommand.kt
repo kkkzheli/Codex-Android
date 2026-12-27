@@ -77,9 +77,10 @@ object ProotCommand {
         paths: ProotPaths,
         proxyUrl: String? = null,
         guestEnv: Map<String, String> = emptyMap(),
+        extraArgs: List<String> = emptyList(),
     ): ProcessSpec = build(
         paths,
-        listOf(CODEX_BIN, "app-server", "--listen", "stdio://"),
+        listOf(CODEX_BIN) + extraArgs + listOf("app-server", "--listen", "stdio://"),
         proxyEnv(proxyUrl) + guestEnv,
     )
 

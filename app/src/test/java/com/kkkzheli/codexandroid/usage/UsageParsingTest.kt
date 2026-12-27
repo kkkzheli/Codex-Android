@@ -111,6 +111,27 @@ class UsageParsingTest {
     }
 
     @Test
+    fun thread_token_usage_parses_cache_write_and_snake_case_aliases() {
+        val params = Json.parseToJsonElement(
+            """{"tokenUsage":{"last":{"inputTokens":100,"cachedInputTokens":60,"cacheWriteInputTokens":10,"outputTokens":20,"reasoningOutputTokens":5,"totalTokens":120},
+               "total":{"input_tokens":1000,"cached_input_tokens":700,"cache_write_input_tokens":100,"output_tokens":200,"reasoning_output_tokens":50,"total_tokens":1200},
+               "model_context_window":950000}}""",
+        ).jsonObject
+        val usage = UsageParsing.parseThreadTokenUsage(params)!!
+        assertEquals(1000L, usage.inputTokens)
+        assertEquals(700L, usage.cachedInputTokens)
+        assertEquals(100L, usage.cacheWriteInputTokens)
+        assertEquals(200L, usage.outputTokens)
+        assertEquals(50L, usage.reasoningOutputTokens)
+        assertEquals(950000L, usage.contextWindow)
+        assertEquals(10L, usage.lastCacheWriteInputTokens)
+        assertEquals(200L, usage.totalBreakdown.freshInputTokens)
+        assertEquals(30L, usage.lastBreakdown.freshInputTokens)
+        assertEquals(1200L, usage.totalBreakdown.consumedTokens)
+        assertEquals(120L, usage.lastBreakdown.consumedTokens)
+    }
+
+    @Test
     fun compaction_context_uses_last_usage_not_cumulative_total() {
         val before = UsageParsing.parseThreadTokenUsage(
             Json.parseToJsonElement(

@@ -22,6 +22,18 @@ class SlashCommandTest {
     }
 
     @Test
+    fun full_width_space_and_multiline_inputs_are_tokenized_correctly() {
+        assertEquals(SlashCommand.KZLPHONEUSE to "打开设置", SlashCommand.parse("/kzlphoneuse\u3000打开设置"))
+        assertEquals(SlashCommand.GOAL to "ship v1", SlashCommand.parse("/goal\tship v1"))
+        assertNull(SlashCommand.parse("/kzlphoneuse\n打开设置"))
+        assertNull(SlashCommand.parse("/goal\nship v1"))
+        assertEquals(listOf(SlashCommand.KZLPHONEUSE), SlashCommand.matching("/kzlphoneuse\u3000打开设置"))
+        assertEquals("打开设置", SlashCommand.argument("/kzlphoneuse\u3000打开设置"))
+        assertEquals("", SlashCommand.argument("/kz"))
+        assertEquals("", SlashCommand.matching("/kzlphoneuse\n打开设置").joinToString { it.command })
+    }
+
+    @Test
     fun blank_argument_hint_only_applies_to_goal() {
         val (phoneUse, phoneArg) = SlashCommand.parse("/kzlphoneuse")!!
         assertEquals(SlashCommand.KZLPHONEUSE, phoneUse)

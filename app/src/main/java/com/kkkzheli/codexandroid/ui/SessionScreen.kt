@@ -81,7 +81,9 @@ import com.kkkzheli.codexandroid.app.AppUiState
 import com.kkkzheli.codexandroid.app.ChatGptTab
 import com.kkkzheli.codexandroid.app.SlashCommand
 import com.kkkzheli.codexandroid.providers.ModelProviders
+import com.kkkzheli.codexandroid.usage.TokenAccounting
 import com.kkkzheli.codexandroid.usage.UsageFormat
+import com.kkkzheli.codexandroid.usage.toBreakdown
 import com.kkkzheli.codexandroid.protocol.ChatItem
 import com.kkkzheli.codexandroid.protocol.RunMode
 import com.kkkzheli.codexandroid.protocol.ThreadView
@@ -329,8 +331,8 @@ fun SessionScreen(
                         ) {
                             ContextChip(
                                 percent = contextPercent,
-                                tokens = contextInfo.totalTokens,
-                                windowTokens = contextInfo.contextWindow,
+                                tokens = contextInfo.contextTokens,
+                                windowTokens = displayContextWindow(state, contextInfo),
                                 onClick = { onOpenContext?.invoke() },
                             )
                         }
@@ -466,7 +468,7 @@ fun SessionScreen(
                                         composerPopup = ComposerPopup.Model
                                     }
 
-                                    cmd.takesArg -> onInputChange(cmd.command + " ")
+                                    cmd.takesArg -> onInputChange(cmd.command + " " + SlashCommand.argument(latestInput))
 
                                     else -> {
                                         onInputChange("")
@@ -1066,8 +1068,11 @@ private fun TurnStatusRow(entry: ChatEntry.TurnStatus, fallbackUsage: TokenUsage
         entry.durationMs != null -> formatCompactDuration(entry.durationMs)
         else -> null
     }
-    val tokensLabel = usage?.let {
-        stringResource(R.string.session_turn_tokens, UsageFormat.tokenCount(it.totalTokens))
+    val tokensLabel = usage?.let { u ->
+        val breakdown = u.toBreakdown()
+        breakdown.cacheHitRatePercent?.let { rate ->
+            stringResource(R.string.session_turn_tokens_cache, UsageFormat.tokenCount(breakdown.billedTokens), rate)
+        } ?: stringResource(R.string.session_turn_tokens, UsageFormat.tokenCount(breakdown.billedTokens))
     }
     val meta = listOfNotNull(timeLabel, elapsedLabel, tokensLabel).joinToString(" · ")
     Column {
@@ -1121,8 +1126,19 @@ private fun TurnStatusRow(entry: ChatEntry.TurnStatus, fallbackUsage: TokenUsage
                     )
                 }
                 usage?.let { u ->
+                    val b = u.toBreakdown()
                     Text(
-                        text = stringResource(R.string.session_usage_detail, u.inputTokens, u.outputTokens, u.totalTokens),
+                        text = "${stringResource(R.string.usage_fresh_input)} ${UsageFormat.tokenCount(b.freshInputTokens)} · " +
+                            "${stringResource(R.string.usage_cache_read)} ${UsageFormat.tokenCount(b.cacheReadTokens)}" +
+                            (b.cacheHitRatePercent?.let { " ($it%)" } ?: "") +
+                            (if (b.cacheWriteTokens > 0L) " · ${stringResource(R.string.usage_cache_write)} ${UsageFormat.tokenCount(b.cacheWriteTokens)}" else ""),
+                        fontSize = 13.sp,
+                        color = CodexColors.TextSecondary,
+                    )
+                    Text(
+                        text = "${stringResource(R.string.usage_output_detail)} ${UsageFormat.tokenCount(b.outputTokens)} · " +
+                            "${stringResource(R.string.usage_reasoning)} ${UsageFormat.tokenCount(b.reasoningOutputTokens)} · " +
+                            "${stringResource(R.string.usage_consumed)} ${UsageFormat.tokenCount(b.billedTokens)}",
                         fontSize = 13.sp,
                         color = CodexColors.TextSecondary,
                     )

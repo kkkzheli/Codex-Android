@@ -345,4 +345,18 @@
     <string name="context_chip_tokens">%1$s tokens in this chat</string>
     <string name="slash_goal_hint">Usage: /goal &lt;objective></string>
     <string name="accessibility_service_description">Lets Codex tap, scroll and type on this phone on your behalf so it can operate apps for you.</string>
+    <string name="context_model_window">Model context window</string>
+    <string name="context_engine_window">Engine effective limit</string>
+    <string name="context_engine_window_hint">The Codex engine reserves about 5% of the window for replies and auto-compacts before its limit (for example 950,000 of 1,000,000). This is normal.</string>
+    <string name="context_breakdown_title">Latest request breakdown</string>
+    <string name="context_breakdown_hint">The first request also carries the system prompt and tool definitions. Cache-hit input is billed at a much lower rate; new input is your own content plus anything new in this turn.</string>
+    <string name="context_conversation_title">Conversation total</string>
+    <string name="usage_fresh_input">New input</string>
+    <string name="usage_cache_read">Cache hit</string>
+    <string name="usage_cache_write">Cache write</string>
+    <string name="usage_cache_hit_rate">Cache hit rate</string>
+    <string name="usage_reasoning">Reasoning (in output)</string>
+    <string name="usage_output_detail">Output (incl. reasoning)</string>
+    <string name="usage_consumed">Total tokens</string>
+    <string name="session_turn_tokens_cache">%1$s tokens · cache %2$d%%</string>
 </resources>

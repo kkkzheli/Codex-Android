@@ -11,7 +11,9 @@ sealed interface NaturalTrigger {
 object NaturalLanguageTriggers {
     private val kzldiveStop = Regex(
         "(停止|关闭|退出|结束|停用).{0,10}(kzldive|实时监听|实时模式|实时操控|实时语音|语音操控)" +
-            "|(stop|turn\\s+off|disable|end).{0,14}(kzldive|live\\s+listen\\w*|realtime\\s+listen\\w*|live\\s+mode)",
+            "|kzldive.{0,8}(停止|关闭|退出|结束|停用)" +
+            "|(stop|turn\\s+off|disable|end).{0,14}(kzldive|live\\s+listen\\w*|realtime\\s+listen\\w*|live\\s+mode)" +
+            "|kzldive.{0,8}(stop|turn\\s+off|disable|end)",
         RegexOption.IGNORE_CASE,
     )
     private val kzldiveStart = Regex(

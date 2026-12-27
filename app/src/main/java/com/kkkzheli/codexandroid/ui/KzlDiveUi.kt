@@ -43,6 +43,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -83,8 +84,8 @@ fun KzlDiveConsentHost() {
             KzlDiveState.setError("无法打开屏幕录制授权：${error.message ?: error}")
         }
     }
-    var overlayRequestThenProjection by remember { mutableStateOf(false) }
-    var overlayPermissionAsked by remember { mutableStateOf(false) }
+    var overlayRequestThenProjection by rememberSaveable { mutableStateOf(false) }
+    var overlayPermissionAsked by rememberSaveable { mutableStateOf(false) }
     val overlayRequested by KzlDiveState.overlayRequested.collectAsStateWithLifecycle()
     val overlayLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { _ ->
         if (!Settings.canDrawOverlays(context)) {

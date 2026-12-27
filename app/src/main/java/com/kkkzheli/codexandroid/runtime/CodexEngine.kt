@@ -106,6 +106,7 @@ class CodexEngine(
     suspend fun start(
         proxyUrl: String? = null,
         extraEnv: Map<String, String> = emptyMap(),
+        extraArgs: List<String> = emptyList(),
     ): Result<Unit> {
         if (_state.value is State.Ready) return Result.success(Unit)
         if (_state.value is State.Starting) {
@@ -129,7 +130,7 @@ class CodexEngine(
         var runRpc: JsonRpcClient? = null
         return try {
             preparePhoneTools()
-            val spec = ProotCommand.appServer(paths.toProotPaths(), effectiveProxy, extraEnv)
+            val spec = ProotCommand.appServer(paths.toProotPaths(), effectiveProxy, extraEnv, extraArgs)
             val launched = launcher.launch(
                 spec = spec,
                 scope = engineScope,

@@ -135,9 +135,14 @@ data class TurnView(
 )
 
 data class TokenUsage(
+    /** Input tokens; includes cached input (cache read) and cache-write tokens. */
     val inputTokens: Long,
+    /** Output tokens; includes reasoning tokens. */
     val outputTokens: Long,
     val totalTokens: Long,
+    val cachedInputTokens: Long = 0,
+    val cacheWriteInputTokens: Long = 0,
+    val reasoningOutputTokens: Long = 0,
 )
 
 data class ThreadView(

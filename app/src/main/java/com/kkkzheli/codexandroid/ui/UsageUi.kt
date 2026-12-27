@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.sp
 import com.kkkzheli.codexandroid.R
 import com.kkkzheli.codexandroid.app.AppMode
 import com.kkkzheli.codexandroid.app.AppUiState
+import com.kkkzheli.codexandroid.usage.TokenAccounting
 import com.kkkzheli.codexandroid.ui.theme.CodexColors
 import com.kkkzheli.codexandroid.usage.QuotaWindow
 import com.kkkzheli.codexandroid.usage.UsageFormat
@@ -261,17 +262,25 @@ fun TokenStatsSection(state: AppUiState, modifier: Modifier = Modifier) {
                 color = CodexColors.TextSecondary,
                 modifier = Modifier.padding(bottom = 4.dp),
             )
-            StatRow(stringResource(R.string.usage_tokens_total), UsageFormat.tokenCount(thread.totalTokens))
-            StatRow(stringResource(R.string.usage_tokens_input), UsageFormat.tokenCount(thread.inputTokens))
-            StatRow(stringResource(R.string.usage_tokens_output), UsageFormat.tokenCount(thread.outputTokens))
-            StatRow(stringResource(R.string.usage_tokens_reasoning), UsageFormat.tokenCount(thread.reasoningOutputTokens))
-            StatRow(stringResource(R.string.usage_tokens_cached), UsageFormat.tokenCount(thread.cachedInputTokens))
-            val contextWindow = thread.contextWindow
-            if (contextWindow != null && contextWindow > 0) {
-                val percent = (thread.totalTokens * 100 / contextWindow).coerceIn(0, 100)
+            val total = thread.totalBreakdown
+            StatRow(stringResource(R.string.usage_consumed), UsageFormat.tokenCount(total.billedTokens))
+            StatRow(stringResource(R.string.usage_fresh_input), UsageFormat.tokenCount(total.freshInputTokens))
+            StatRow(
+                stringResource(R.string.usage_cache_read),
+                UsageFormat.tokenCount(total.cacheReadTokens) +
+                    (total.cacheHitRatePercent?.let { " ($it%)" } ?: ""),
+            )
+            if (total.cacheWriteTokens > 0L) {
+                StatRow(stringResource(R.string.usage_cache_write), UsageFormat.tokenCount(total.cacheWriteTokens))
+            }
+            StatRow(stringResource(R.string.usage_output_detail), UsageFormat.tokenCount(total.outputTokens))
+            StatRow(stringResource(R.string.usage_reasoning), UsageFormat.tokenCount(total.reasoningOutputTokens))
+            val contextWindow = displayContextWindow(state, thread)
+            if (contextWindow != null) {
+                val percent = TokenAccounting.contextPercent(thread.contextTokens, contextWindow) ?: 0
                 StatRow(
                     stringResource(R.string.usage_tokens_context),
-                    "${UsageFormat.tokenCount(thread.totalTokens)} / ${UsageFormat.tokenCount(contextWindow)}" + L10n.t("（$percent%）", "（$percent%）", " ($percent%)"),
+                    "${UsageFormat.tokenCount(thread.contextTokens)} / ${UsageFormat.tokenCount(contextWindow)}" + L10n.t("（$percent%）", "（$percent%）", " ($percent%)"),
                 )
             }
         }

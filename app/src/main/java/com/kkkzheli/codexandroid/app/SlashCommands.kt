@@ -47,18 +47,27 @@ enum class SlashCommand(
         fun parse(input: String): Pair<SlashCommand, String>? {
             val trimmed = input.trimStart()
             if (!trimmed.startsWith("/")) return null
-            val token = trimmed.substringBefore(' ')
-            val arg = trimmed.substringAfter(' ', "").trim()
+            // Full-width spaces (U+3000) and line breaks from mobile IMEs are token separators too.
+            if (trimmed.contains('\n') || trimmed.contains('\r')) return null
+            val token = trimmed.takeWhile { !it.isWhitespace() }
+            val arg = trimmed.substring(token.length).trim()
             val cmd = entries.firstOrNull { it.command.equals(token, ignoreCase = true) } ?: return null
             return cmd to arg
+        }
+
+        /** Command text after the first whitespace run; used to keep typed args when picking from the palette. */
+        fun argument(input: String): String {
+            val trimmed = input.trimStart()
+            val token = trimmed.takeWhile { !it.isWhitespace() }
+            return trimmed.substring(token.length).trim()
         }
 
         /** Commands to show in the composer palette for the current input. */
         fun matching(input: String): List<SlashCommand> {
             val trimmed = input.trimStart()
             if (!trimmed.startsWith("/") || trimmed.contains('\n')) return emptyList()
-            val token = trimmed.substringBefore(' ').lowercase()
-            if (trimmed.contains(' ')) {
+            val token = trimmed.takeWhile { !it.isWhitespace() }.lowercase()
+            if (token.length < trimmed.length) {
                 return entries.filter { it.command.lowercase() == token && it.takesArg }
             }
             return entries.filter { it.command.lowercase().startsWith(token) }

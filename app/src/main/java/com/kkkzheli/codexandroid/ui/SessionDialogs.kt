@@ -38,15 +38,22 @@ import com.kkkzheli.codexandroid.app.L10n
 import com.kkkzheli.codexandroid.app.McpServerEntry
 import com.kkkzheli.codexandroid.app.SlashCommand
 import com.kkkzheli.codexandroid.ui.theme.CodexColors
+import com.kkkzheli.codexandroid.usage.TokenAccounting
+import com.kkkzheli.codexandroid.usage.TokenBreakdown
 import com.kkkzheli.codexandroid.usage.UsageFormat
 import kotlin.math.roundToInt
 
+/** Raw context window configured on the active custom provider (e.g. 1,000,000 for DeepSeek). */
+fun modelWindowFor(state: AppUiState): Long? =
+    state.providers.firstOrNull { it.id == state.selectedProvider }?.contextWindow?.toLong()?.takeIf { it > 0L }
+
+fun displayContextWindow(state: AppUiState, usage: com.kkkzheli.codexandroid.usage.ThreadTokenUsage): Long? =
+    TokenAccounting.displayWindow(usage.contextWindow, modelWindowFor(state))
+
 fun contextPercentUsed(state: AppUiState): Int? {
     val usage = state.threadTokenUsage ?: return null
-    val window = usage.contextWindow ?: return null
-    if (window <= 0) return null
-    if (usage.contextTokens <= 0) return 0
-    return ((usage.contextTokens * 100.0) / window).roundToInt().coerceIn(1, 100)
+    val window = displayContextWindow(state, usage) ?: return null
+    return TokenAccounting.contextPercent(usage.contextTokens, window)
 }
 
 @Composable
@@ -66,6 +73,23 @@ fun ContextUsageBar(percentUsed: Int, modifier: Modifier = Modifier) {
                 .background(if (percentUsed >= 85) CodexColors.Orange else CodexColors.Accent),
         )
     }
+}
+
+@Composable
+private fun BreakdownSection(title: String, breakdown: TokenBreakdown) {
+    Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = CodexColors.TextPrimary)
+    InfoRow(stringResource(R.string.usage_fresh_input), UsageFormat.tokenCount(breakdown.freshInputTokens))
+    InfoRow(
+        stringResource(R.string.usage_cache_read),
+        UsageFormat.tokenCount(breakdown.cacheReadTokens) +
+            (breakdown.cacheHitRatePercent?.let { " ($it%)" } ?: ""),
+    )
+    if (breakdown.cacheWriteTokens > 0L) {
+        InfoRow(stringResource(R.string.usage_cache_write), UsageFormat.tokenCount(breakdown.cacheWriteTokens))
+    }
+    InfoRow(stringResource(R.string.usage_output_detail), UsageFormat.tokenCount(breakdown.outputTokens))
+    InfoRow(stringResource(R.string.usage_reasoning), UsageFormat.tokenCount(breakdown.reasoningOutputTokens))
+    InfoRow(stringResource(R.string.usage_consumed), UsageFormat.tokenCount(breakdown.billedTokens))
 }
 
 @Composable
@@ -96,26 +120,46 @@ fun ContextDialog(state: AppUiState, onDismiss: () -> Unit, onCompact: () -> Uni
                 if (usage == null) {
                     Text(stringResource(R.string.context_empty), fontSize = 13.sp)
                 } else {
-                    val window = usage.contextWindow
+                    val engineWindow = usage.contextWindow?.takeIf { it > 0L }
+                    val window = displayContextWindow(state, usage)
                     InfoRow(
-                        stringResource(R.string.context_window),
-                        if (window != null && window > 0) UsageFormat.tokenCount(window) else stringResource(R.string.context_window_unknown),
+                        stringResource(R.string.context_model_window),
+                        window?.let { UsageFormat.tokenCount(it) } ?: stringResource(R.string.context_window_unknown),
                     )
+                    val effectivePercent = TokenAccounting.engineEffectivePercent(engineWindow, window)
+                    if (engineWindow != null && window != null && engineWindow != window) {
+                        InfoRow(
+                            stringResource(R.string.context_engine_window),
+                            UsageFormat.tokenCount(engineWindow) + (effectivePercent?.let { " ($it%)" } ?: ""),
+                        )
+                    }
                     InfoRow(stringResource(R.string.context_used), UsageFormat.tokenCount(usage.contextTokens))
                     if (percent != null) {
                         InfoRow(stringResource(R.string.context_percent), "$percent%")
                         Spacer(Modifier.height(4.dp))
                         ContextUsageBar(percentUsed = percent)
                     }
-                    HorizontalDivider(color = CodexColors.Divider, modifier = Modifier.padding(vertical = 8.dp))
-                    val hasLast = usage.lastTotalTokens > 0
-                    InfoRow(stringResource(R.string.usage_tokens_input), UsageFormat.tokenCount(if (hasLast) usage.lastInputTokens else usage.inputTokens))
-                    InfoRow(stringResource(R.string.usage_tokens_output), UsageFormat.tokenCount(if (hasLast) usage.lastOutputTokens else usage.outputTokens))
-                    InfoRow(stringResource(R.string.usage_tokens_reasoning), UsageFormat.tokenCount(if (hasLast) usage.lastReasoningOutputTokens else usage.reasoningOutputTokens))
-                    InfoRow(stringResource(R.string.usage_tokens_cached), UsageFormat.tokenCount(if (hasLast) usage.lastCachedInputTokens else usage.cachedInputTokens))
+                    if (engineWindow != null && window != null && engineWindow != window) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(stringResource(R.string.context_engine_window_hint), fontSize = 12.sp, color = CodexColors.TextMuted)
+                    }
                     if (window == null) {
                         Spacer(Modifier.height(6.dp))
                         Text(stringResource(R.string.context_window_hint), fontSize = 12.sp, color = CodexColors.TextMuted)
+                    }
+                    HorizontalDivider(color = CodexColors.Divider, modifier = Modifier.padding(vertical = 8.dp))
+                    BreakdownSection(
+                        title = stringResource(R.string.context_breakdown_title),
+                        breakdown = usage.contextBreakdown,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(stringResource(R.string.context_breakdown_hint), fontSize = 12.sp, color = CodexColors.TextMuted)
+                    if (usage.totalBreakdown != usage.contextBreakdown) {
+                        HorizontalDivider(color = CodexColors.Divider, modifier = Modifier.padding(vertical = 8.dp))
+                        BreakdownSection(
+                            title = stringResource(R.string.context_conversation_title),
+                            breakdown = usage.totalBreakdown,
+                        )
                     }
                 }
             }

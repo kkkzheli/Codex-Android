@@ -50,7 +50,6 @@ object KzlOverlayCoordinator {
                 Snapshot(active, requested, summary, working, tokens)
             }
                 .collect { snap ->
-                    lastVisible = snap.active || snap.requested
                     lastText = when {
                         snap.summary.isNotBlank() -> snap.summary
                         snap.active -> kzlDiveListeningText()
@@ -58,9 +57,14 @@ object KzlOverlayCoordinator {
                     }
                     val listening = snap.active && snap.summary.isBlank()
                     lastAnimating = snap.working || listening
+                    // A new live session or work turn must take over immediately instead of
+                    // staying hidden behind a stale completion message from the previous run.
+                    if (transientToken != 0 && (snap.active || (snap.requested && snap.working))) {
+                        transientToken += 1
+                    }
                     if (transientToken == 0) {
                         render(
-                            visible = lastVisible,
+                            visible = snap.active || snap.requested,
                             text = lastText,
                             animating = lastAnimating,
                             timerRunning = snap.working || listening,
@@ -122,6 +126,7 @@ object KzlOverlayCoordinator {
                 mode = mode,
                 tokens = KzlDiveState.workTokens.value,
             )
+            lastVisible = true
             mainHandler.postDelayed({
                 if (token != transientToken) return@postDelayed
                 transientToken = 0
@@ -168,6 +173,7 @@ object KzlOverlayCoordinator {
         }
         bubble.show()
         bubble.update(text, animating, timerRunning = timerRunning, mode = mode, tokens = tokens)
+        lastVisible = true
     }
 
     private data class Snapshot(

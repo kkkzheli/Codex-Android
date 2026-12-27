@@ -78,3 +78,6 @@ internal fun JsonObject.long(key: String): Long? {
     if (value is JsonNull) return null
     return value.longOrNull
 }
+
+internal fun JsonObject.longAny(vararg keys: String): Long? =
+    keys.firstNotNullOfOrNull { long(it) }

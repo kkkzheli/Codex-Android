@@ -345,4 +345,18 @@
     <string name="context_chip_tokens">本对话 %1$s Token</string>
     <string name="slash_goal_hint">用法：/goal 目标描述</string>
     <string name="accessibility_service_description">允许 Codex 代表你在手机上点击、滑动和输入，从而帮你操作应用。</string>
+    <string name="context_model_window">模型上下文窗口</string>
+    <string name="context_engine_window">引擎有效上限</string>
+    <string name="context_engine_window_hint">Codex 引擎会预留约 5% 窗口给回复输出，并在上限前自动压缩上下文（例如 1,000,000 中有效 950,000），属于正常现象。</string>
+    <string name="context_breakdown_title">最近一次请求明细</string>
+    <string name="context_breakdown_hint">首次请求还包含系统提示词和工具定义。缓存命中部分按很低的价格计费，新增输入才是你发送的内容加上本轮新增的上下文。</string>
+    <string name="context_conversation_title">本对话累计</string>
+    <string name="usage_fresh_input">新增输入</string>
+    <string name="usage_cache_read">缓存命中</string>
+    <string name="usage_cache_write">缓存写入</string>
+    <string name="usage_cache_hit_rate">缓存命中率</string>
+    <string name="usage_reasoning">推理（含在输出内）</string>
+    <string name="usage_output_detail">输出（含推理）</string>
+    <string name="usage_consumed">合计 Token</string>
+    <string name="session_turn_tokens_cache">%1$s Token · 缓存 %2$d%%</string>
 </resources>

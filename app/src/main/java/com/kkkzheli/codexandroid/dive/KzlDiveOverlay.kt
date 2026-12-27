@@ -8,6 +8,7 @@ import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -50,6 +51,7 @@ class KzlDiveOverlay(private val context: Context) {
     private var tokens: Long? = null
     private var savedX = Int.MIN_VALUE
     private var savedY = Int.MIN_VALUE
+    private var displayListener: DisplayManager.DisplayListener? = null
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -240,13 +242,33 @@ class KzlDiveOverlay(private val context: Context) {
                 }
             }
             container.post { clampToScreen() }
+            val displays = context.getSystemService(DisplayManager::class.java)
+            val listener = object : DisplayManager.DisplayListener {
+                override fun onDisplayAdded(displayId: Int) = Unit
+                override fun onDisplayRemoved(displayId: Int) = Unit
+                override fun onDisplayChanged(displayId: Int) {
+                    // Rotation or density change alters the real screen bounds; re-clamp so the
+                    // fixed-width bubble (and its stop button) never ends up off-screen.
+                    container.post { clampToScreen() }
+                }
+            }
+            if (displays != null && runCatching { displays.registerDisplayListener(listener, handler) }.isSuccess) {
+                displayListener = listener
+            }
         }.onFailure {
             root = null
             windowParams = null
             wave = null
             label = null
             meta = null
+            unregisterDisplayListener()
         }
+    }
+
+    private fun unregisterDisplayListener() {
+        val listener = displayListener ?: return
+        displayListener = null
+        runCatching { context.getSystemService(DisplayManager::class.java)?.unregisterDisplayListener(listener) }
     }
 
     private fun realScreenSize(): Pair<Int, Int> {
@@ -355,6 +377,7 @@ class KzlDiveOverlay(private val context: Context) {
 
     fun hide() {
         handler.removeCallbacks(ticker)
+        unregisterDisplayListener()
         timerRunning = false
         val view = root ?: return
         runCatching { windowManager?.removeView(view) }
