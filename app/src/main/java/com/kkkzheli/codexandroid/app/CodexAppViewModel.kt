@@ -93,6 +93,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
     private var chatGptStreamJob: Job? = null
     private var chatGptListJob: Job? = null
     private var chatGptDetailJob: Job? = null
+    private var compactPendingThreadId: String? = null
     private val chatGptStreamGen = AtomicInteger(0)
     private var usageJob: Job? = null
     private var librarySearchJob: Job? = null
@@ -199,7 +200,9 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                 val params = message["params"] as? JsonObject ?: return
                 val usage = UsageParsing.parseThreadTokenUsage(params) ?: return
                 val threadId = params.string("threadId")
-                if (threadId == null || threadId == currentSessionThreadId()) {
+                AppLog.log("INFO", "usage", "tokenUsage/updated thread=$threadId context=${usage.contextTokens} last=${usage.lastTotalTokens} total=${usage.totalTokens} window=${usage.contextWindow}")
+                val activeThreadId = _state.value.threadView?.threadId ?: currentSessionThreadId()
+                if (threadId == null || threadId == activeThreadId) {
                     _state.update { it.copy(threadTokenUsage = usage) }
                 }
             }
@@ -234,6 +237,12 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             }
 
             "thread/compacted" -> {
+                val params = message["params"] as? JsonObject
+                AppLog.log("INFO", "compact", "thread/compacted keys=${params?.keys?.joinToString(",")}")
+                _state.update {
+                    it.copy(notice = L10n.t("上下文压缩完成", "上下文壓縮完成", "Context compacted"))
+                }
+                compactPendingThreadId = null
                 refreshCurrentThreadUsage()
             }
 
@@ -259,7 +268,23 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                     val updated = ThreadEventReducer.apply(view, message)
                     if (updated === view) current else current.copy(threadView = updated)
                 }
-                if (message.string("method") == "turn/completed") refreshUsage()
+                val method = message.string("method")
+                if (method == "turn/completed") refreshUsage()
+                if (compactPendingThreadId != null && (method == "turn/completed" || method == "item/completed")) {
+                    val pending = compactPendingThreadId
+                    val activeId = _state.value.threadView?.threadId ?: currentSessionThreadId()
+                    if (pending == null || pending == activeId) {
+                        compactPendingThreadId = null
+                        _state.update { current ->
+                            if (current.notice?.contains("压缩上下文") == true || current.notice?.contains("Compacting context") == true) {
+                                current.copy(notice = null)
+                            } else {
+                                current
+                            }
+                        }
+                        refreshCurrentThreadUsage()
+                    }
+                }
             }
         }
     }
@@ -1406,8 +1431,22 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             val usage = runCatching { engine.readThreadTokenUsage(threadId) }.getOrNull() ?: return@launch
             val current = _state.value.threadTokenUsage
-            if (_state.value.threadView?.threadId == threadId && (current == null || current.totalTokens < usage.totalTokens)) {
-                _state.update { it.copy(threadTokenUsage = usage) }
+            // account/usage/read only exposes cumulative tokens; keep the live "last" context
+            // counters from tokenUsage/updated so compaction can shrink the context percentage.
+            val merged = if (usage.lastTotalTokens > 0 || current == null) {
+                usage.copy(contextWindow = usage.contextWindow ?: current?.contextWindow)
+            } else {
+                usage.copy(
+                    contextWindow = usage.contextWindow ?: current.contextWindow,
+                    lastTotalTokens = current.lastTotalTokens,
+                    lastInputTokens = current.lastInputTokens,
+                    lastCachedInputTokens = current.lastCachedInputTokens,
+                    lastOutputTokens = current.lastOutputTokens,
+                    lastReasoningOutputTokens = current.lastReasoningOutputTokens,
+                )
+            }
+            if (_state.value.threadView?.threadId == threadId) {
+                _state.update { it.copy(threadTokenUsage = merged) }
             }
         }
     }
@@ -1540,6 +1579,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         }
         viewModelScope.launch {
             _state.update { it.copy(threadError = null, notice = null) }
+            compactPendingThreadId = threadId
             runCatching { engine.compactThread(threadId) }
                 .onSuccess {
                     _state.update {
@@ -1547,6 +1587,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                     }
                 }
                 .onFailure { failure ->
+                    compactPendingThreadId = null
                     if (failure is CancellationException) throw failure
                     _state.update { it.copy(threadError = L10n.t("压缩上下文失败：${failure.message ?: failure}", "壓縮上下文失敗：${failure.message ?: failure}", "Compact context failed: ${failure.message ?: failure}")) }
                 }

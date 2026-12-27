@@ -42,7 +42,16 @@ data class ThreadTokenUsage(
     val reasoningOutputTokens: Long = 0,
     val totalTokens: Long = 0,
     val contextWindow: Long? = null,
-)
+    /** Tokens used by the most recent request — this is the current context occupancy. */
+    val lastTotalTokens: Long = 0,
+    val lastInputTokens: Long = 0,
+    val lastCachedInputTokens: Long = 0,
+    val lastOutputTokens: Long = 0,
+    val lastReasoningOutputTokens: Long = 0,
+) {
+    /** Current context size: the last request's tokens, falling back to the cumulative total. */
+    val contextTokens: Long get() = if (lastTotalTokens > 0) lastTotalTokens else totalTokens
+}
 
 data class AccountProfile(
     val displayName: String? = null,

@@ -104,6 +104,31 @@ class UsageParsingTest {
         assertEquals(50L, usage.reasoningOutputTokens)
         assertEquals(1500L, usage.totalTokens)
         assertEquals(258400L, usage.contextWindow)
+        assertEquals(2L, usage.lastTotalTokens)
+        assertEquals(1L, usage.lastInputTokens)
+        assertEquals(1L, usage.lastOutputTokens)
+        assertEquals(2L, usage.contextTokens)
+    }
+
+    @Test
+    fun compaction_context_uses_last_usage_not_cumulative_total() {
+        val before = UsageParsing.parseThreadTokenUsage(
+            Json.parseToJsonElement(
+                """{"tokenUsage":{"last":{"inputTokens":90000,"cachedInputTokens":0,"outputTokens":1000,"reasoningOutputTokens":0,"totalTokens":91000},
+                   "total":{"inputTokens":200000,"cachedInputTokens":0,"outputTokens":2000,"reasoningOutputTokens":0,"totalTokens":202000},
+                   "modelContextWindow":258400}}""",
+            ).jsonObject,
+        )!!
+        val after = UsageParsing.parseThreadTokenUsage(
+            Json.parseToJsonElement(
+                """{"tokenUsage":{"last":{"inputTokens":12000,"cachedInputTokens":0,"outputTokens":300,"reasoningOutputTokens":0,"totalTokens":12300},
+                   "total":{"inputTokens":212000,"cachedInputTokens":0,"outputTokens":2300,"reasoningOutputTokens":0,"totalTokens":214300},
+                   "modelContextWindow":258400}}""",
+            ).jsonObject,
+        )!!
+        assertTrue(before.contextTokens > after.contextTokens)
+        assertEquals(35, ((before.contextTokens * 100) / 258400).toInt())
+        assertEquals(4, ((after.contextTokens * 100) / 258400).toInt())
     }
 
     @Test

@@ -119,6 +119,7 @@ object UsageParsing {
     fun parseThreadTokenUsage(params: JsonObject): ThreadTokenUsage? {
         val usage = params.obj("tokenUsage") ?: return null
         val total = usage.obj("total") ?: return null
+        val last = usage.obj("last")
         return ThreadTokenUsage(
             inputTokens = total.num("inputTokens") ?: 0L,
             cachedInputTokens = total.num("cachedInputTokens") ?: 0L,
@@ -126,6 +127,11 @@ object UsageParsing {
             reasoningOutputTokens = total.num("reasoningOutputTokens") ?: 0L,
             totalTokens = total.num("totalTokens") ?: 0L,
             contextWindow = usage.num("modelContextWindow"),
+            lastTotalTokens = last?.num("totalTokens") ?: 0L,
+            lastInputTokens = last?.num("inputTokens") ?: 0L,
+            lastCachedInputTokens = last?.num("cachedInputTokens") ?: 0L,
+            lastOutputTokens = last?.num("outputTokens") ?: 0L,
+            lastReasoningOutputTokens = last?.num("reasoningOutputTokens") ?: 0L,
         )
     }
 

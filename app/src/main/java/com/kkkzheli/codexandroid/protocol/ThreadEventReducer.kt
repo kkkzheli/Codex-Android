@@ -347,12 +347,13 @@ object ThreadEventReducer {
             }
 
             "thread/tokenUsage/updated" -> {
-                val total = ((params["tokenUsage"] as? JsonObject)?.get("total")) as? JsonObject ?: return view
+                val tokenUsage = params["tokenUsage"] as? JsonObject ?: return view
+                val last = (tokenUsage["last"] as? JsonObject) ?: (tokenUsage["total"] as? JsonObject) ?: return view
                 view.copy(
                     tokenUsage = TokenUsage(
-                        inputTokens = total.long("inputTokens") ?: 0L,
-                        outputTokens = total.long("outputTokens") ?: 0L,
-                        totalTokens = total.long("totalTokens") ?: 0L,
+                        inputTokens = last.long("inputTokens") ?: 0L,
+                        outputTokens = last.long("outputTokens") ?: 0L,
+                        totalTokens = last.long("totalTokens") ?: 0L,
                     ),
                 )
             }

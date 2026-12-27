@@ -320,7 +320,8 @@ class SessionReducerTest {
                 """{"method":"thread/tokenUsage/updated","params":{"threadId":"t1","turnId":"u1","tokenUsage":{"total":{"inputTokens":10,"outputTokens":20,"totalTokens":30,"cachedInputTokens":0,"reasoningOutputTokens":0},"last":{"inputTokens":1,"outputTokens":2,"totalTokens":3,"cachedInputTokens":0,"reasoningOutputTokens":0}}}}""",
             ),
         )
-        assertEquals(TokenUsage(10, 20, 30), v.tokenUsage)
+        // The turn footer shows the latest request's usage (last), not the thread-wide total.
+        assertEquals(TokenUsage(1, 2, 3), v.tokenUsage)
     }
 
     @Test

@@ -43,7 +43,7 @@ fun contextPercentUsed(state: AppUiState): Int? {
     val usage = state.threadTokenUsage ?: return null
     val window = usage.contextWindow ?: return null
     if (window <= 0) return null
-    return ((usage.totalTokens * 100) / window).toInt().coerceIn(0, 100)
+    return ((usage.contextTokens * 100) / window).toInt().coerceIn(0, 100)
 }
 
 @Composable
@@ -98,17 +98,18 @@ fun ContextDialog(state: AppUiState, onDismiss: () -> Unit, onCompact: () -> Uni
                         stringResource(R.string.context_window),
                         if (window != null && window > 0) UsageFormat.tokenCount(window) else stringResource(R.string.context_window_unknown),
                     )
-                    InfoRow(stringResource(R.string.context_used), UsageFormat.tokenCount(usage.totalTokens))
+                    InfoRow(stringResource(R.string.context_used), UsageFormat.tokenCount(usage.contextTokens))
                     if (percent != null) {
                         InfoRow(stringResource(R.string.context_percent), "$percent%")
                         Spacer(Modifier.height(4.dp))
                         ContextUsageBar(percentUsed = percent)
                     }
                     HorizontalDivider(color = CodexColors.Divider, modifier = Modifier.padding(vertical = 8.dp))
-                    InfoRow(stringResource(R.string.usage_tokens_input), UsageFormat.tokenCount(usage.inputTokens))
-                    InfoRow(stringResource(R.string.usage_tokens_output), UsageFormat.tokenCount(usage.outputTokens))
-                    InfoRow(stringResource(R.string.usage_tokens_reasoning), UsageFormat.tokenCount(usage.reasoningOutputTokens))
-                    InfoRow(stringResource(R.string.usage_tokens_cached), UsageFormat.tokenCount(usage.cachedInputTokens))
+                    val hasLast = usage.lastTotalTokens > 0
+                    InfoRow(stringResource(R.string.usage_tokens_input), UsageFormat.tokenCount(if (hasLast) usage.lastInputTokens else usage.inputTokens))
+                    InfoRow(stringResource(R.string.usage_tokens_output), UsageFormat.tokenCount(if (hasLast) usage.lastOutputTokens else usage.outputTokens))
+                    InfoRow(stringResource(R.string.usage_tokens_reasoning), UsageFormat.tokenCount(if (hasLast) usage.lastReasoningOutputTokens else usage.reasoningOutputTokens))
+                    InfoRow(stringResource(R.string.usage_tokens_cached), UsageFormat.tokenCount(if (hasLast) usage.lastCachedInputTokens else usage.cachedInputTokens))
                     if (window == null) {
                         Spacer(Modifier.height(6.dp))
                         Text(stringResource(R.string.context_window_hint), fontSize = 12.sp, color = CodexColors.TextMuted)
@@ -160,7 +161,7 @@ fun StatusDialog(
                 InfoRow(stringResource(R.string.status_model), state.selectedModel ?: "—")
                 InfoRow(stringResource(R.string.status_approval), accessModeTitle(state.runMode))
                 InfoRow(stringResource(R.string.context_percent), percent?.let { "$it%" } ?: "—")
-                state.threadTokenUsage?.let { InfoRow(stringResource(R.string.status_thread_tokens), UsageFormat.tokenCount(it.totalTokens)) }
+                state.threadTokenUsage?.let { InfoRow(stringResource(R.string.status_thread_tokens), UsageFormat.tokenCount(it.contextTokens)) }
                 HorizontalDivider(color = CodexColors.Divider, modifier = Modifier.padding(vertical = 8.dp))
                 Text(stringResource(R.string.usage_dialog_title), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = CodexColors.TextPrimary)
                 Spacer(Modifier.height(4.dp))

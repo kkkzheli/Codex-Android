@@ -54,6 +54,15 @@
 - 真机验证（旧设备 Android 10）：授权后 `active=true`、`audio_active=true`、屏幕帧持续刷新（13KB JPEG，`get_frame` 回传 17.5KB base64）；播放测试语音「Open settings please」后成功产生 `voice` 事件 `"Open settings please."`；`stop_session` 后服务与音频线程正常停止。
 - 新增 `KzlDiveStateTest`、`KzlDiveMcpTest` 覆盖事件环、长轮询、帧元数据与 MCP 配置合并。
 
+### Fixed — 上下文压缩后占用比例不下降 / 压缩提示卡住
+
+- 根因：`thread/tokenUsage/updated` 同时带 `total`（整条线程累计 token）与 `last`（最近一次请求的 token），原实现用累计 `total` 计算上下文占用并使 `thread/compacted` 后的刷新带「只增不减」保护，导致压缩成功后比例不会下降。
+- `ThreadTokenUsage` 新增 `lastTotalTokens` 等最近一次请求字段与 `contextTokens`（优先用 `last`，回退 `total`）；上下文菜单、状态对话框与顶栏「上下文 N%」全部改用 `contextTokens`。
+- 修复新会话创建后 `screen.threadId` 仍为 `null` 导致 `thread/tokenUsage/updated` 被过滤、不显示上下文芯片的问题（按 `threadView.threadId` 匹配当前线程）。
+- 压缩完成提示不再卡在「正在压缩上下文…」：`thread/compacted`、`item/completed` 或 `turn/completed` 时清理提示并刷新用量；`turn/completed` 后的单轮用量也改用 `last`（最近请求）而非累计 `total`。
+- 实测：同一旧线程上下文占用由错误的 39%（累计 379k / 950k）修正为真实 20%（最近请求 190k / 950k）；新 GPT 线程压缩前后均正确刷新（13k→15k/258k≈5%），压缩提示正常消失且不再残留。
+- 更新 `UsageParsingTest`、`SessionReducerTest` 覆盖 `last` 用量与压缩后上下文缩小场景。
+
 ## 0.2.4 — 2026-12-26
 
 **修复屏幕上的模型元数据警告、bubblewrap 报错、模型目录刷新超时与桥接思考事件顺序错误；新增 11 个主流厂商一键模板与 Anthropic Messages / OpenAI 兼容 Chat 本机桥接；各厂商推理强度档位与默认值按官方文档逐一匹配并移除「关闭」档；模型 ID 支持一键联网查询并自动填入；模型菜单彻底区分「模型类型」与「模型来源」，自定义模型支持推理强度；修复自定义厂商线程不显示在历史列表的问题。** `versionCode 6`，`versionName 0.2.4`。
