@@ -1,6 +1,8 @@
 <!-- © 2026 kkkzheli — Codex for Android (kkkzheli) -->
 # Codex Android（非官方 · kkkzheli）
 
+[简体中文](README.md) | [English](README.en.md)
+
 > **非官方应用，与 OpenAI 无关联。** OpenAI、Codex 名称与图标归 OpenAI 所有。
 > 本应用由个人（kkkzheli）发起，不是 OpenAI 官方产品，未获 OpenAI 认可或支持。
 
@@ -106,6 +108,6 @@ $env:JAVA_HOME = 'C:\Program Files\Android\Android Studio\jbr'
 - 本项目代码：**GNU GPL v3.0 或更高版本**（见 [LICENSE](LICENSE)）。
 - 第三方组件与商标说明：见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 - 版本变更：见 [CHANGELOG.md](CHANGELOG.md)。
-- 仓库：<https://github.com/kkkzheli/Codex-Android>（完善前保持 Private）。
+- 仓库：<https://github.com/kkkzheli/Codex-Android>（已公开）。
 
-> 再次声明：本项目为非官方个人项目，与 OpenAI 无关联；OpenAI、Codex 名称与图标归 OpenAI 所有。OpenAI 品牌规范。
+> 再次声明：本项目为非官方个人项目，与 OpenAI 无关联；OpenAI、Codex 名称与图标归 OpenAI 所有。仓库公开状态下，请继续遵守 OpenAI 品牌规范。
