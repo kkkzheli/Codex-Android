@@ -442,7 +442,7 @@ class CodexEngine(
             bridge.ensureStarted()
             AndroidPhoneMcp.install(paths.rootfs, bridge.port, bridge.token)
         }.onSuccess {
-            addLog(L10n.t("手机操控已启用：android_phone MCP（127.0.0.1:${bridge.port}）", "手機操控已啟用：android_phone MCP（127.0.0.1:${bridge.port}）", "Phone control enabled: android_phone MCP (127.0.0.1:${bridge.port})"))
+            addLog(L10n.t("手机操控已启用：kzlphoneuse MCP（127.0.0.1:${bridge.port}）", "手機操控已啟用：kzlphoneuse MCP（127.0.0.1:${bridge.port}）", "Phone control enabled: kzlphoneuse MCP (127.0.0.1:${bridge.port})"))
         }.onFailure { error ->
             addLog(L10n.t("手机操控不可用：${error.message}", "手機操控不可用：${error.message}", "Phone control unavailable: ${error.message}"))
         }

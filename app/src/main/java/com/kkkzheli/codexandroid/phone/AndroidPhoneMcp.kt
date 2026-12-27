@@ -96,7 +96,7 @@ Operating the screen (requires the accessibility service; use `accessibility_sta
 - `long_press` - long-press a pixel coordinate.
 - `swipe` - swipe from (x1,y1) to (x2,y2) to scroll or drag.
 - `type_text` - type text into the currently focused field.
-- `accessibility_status` - returns `enabled: true/false`. If false, tell the user to enable Codex in Settings → Accessibility.
+- `accessibility_status` - returns `enabled: true/false`. If false, call `open_accessibility_settings` to jump to the system Accessibility settings and ask the user to enable "Codex", then call `accessibility_status` again.
 
 Clipboard / share:
 - `get_clipboard` / `set_clipboard` - read or write the phone clipboard.
@@ -111,7 +111,7 @@ Important:
     val TOOL_SCRIPT: String = """
 #!/usr/bin/env python3
 # © 2026 kkkzheli — Codex for Android (kkkzheli)
-# Minimal stdio MCP server that forwards android_phone tools to the Android PhoneBridgeServer.
+# Minimal stdio MCP server that forwards kzlphoneuse tools to the Android PhoneBridgeServer.
 import json
 import os
 import sys
@@ -248,6 +248,11 @@ TOOLS = [
         "description": "Check whether the accessibility service is enabled (required for tap / type_text / swipe / read_screen).",
         "inputSchema": {"type": "object", "properties": {}},
     },
+    {
+        "name": "open_accessibility_settings",
+        "description": "Open the system Accessibility settings page so the user can enable Codex. Call this when accessibility_status returns enabled=false.",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
 ]
 
 
@@ -300,14 +305,14 @@ def _handle_tools_call(params):
     args = params.get("arguments") or {}
     known = {t["name"] for t in TOOLS}
     if name not in known:
-        return {"content": [{"type": "text", "text": "unknown android_phone tool: %s" % name}], "isError": True}
+        return {"content": [{"type": "text", "text": "unknown kzlphoneuse tool: %s" % name}], "isError": True}
     try:
         out = _call_bridge(name, args)
         text = json.dumps(out, ensure_ascii=False)
         is_err = isinstance(out, dict) and out.get("ok") is False
         return {"content": [{"type": "text", "text": text}], "isError": is_err}
     except Exception as exc:
-        return {"content": [{"type": "text", "text": "android_phone bridge error: %s" % exc}], "isError": True}
+        return {"content": [{"type": "text", "text": "kzlphoneuse bridge error: %s" % exc}], "isError": True}
 
 
 def _handle(msg):

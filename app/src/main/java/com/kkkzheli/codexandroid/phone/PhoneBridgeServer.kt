@@ -169,6 +169,7 @@ class PhoneBridgeServer(private val context: Context) {
                 "recents" -> recents()
                 "read_screen" -> readScreen(args.optInt("max_nodes", 160))
                 "accessibility_status" -> accessibilityStatus()
+                "open_accessibility_settings" -> openAccessibilitySettings()
                 else -> JSONObject().put("ok", false).put("error", "unknown tool: $tool")
             }
         } catch (t: Throwable) {
@@ -314,7 +315,15 @@ class PhoneBridgeServer(private val context: Context) {
     // ---- accessibility / kzlphoneuse ----
 
     private fun accessibilityStatus(): JSONObject =
-        JSONObject().put("ok", true).put("enabled", CodexAccessibilityService.instance != null)
+        JSONObject().put("ok", true).put("enabled", AccessibilityStatus.isEnabled(appContext)).put("bound", CodexAccessibilityService.instance != null)
+
+    private fun openAccessibilitySettings(): JSONObject = onMain {
+        val launched = startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        JSONObject()
+            .put("ok", launched)
+            .put("opened", launched)
+            .put("message", "Opened the system Accessibility settings. Ask the user to enable Codex, then call accessibility_status.")
+    }
 
     private fun tap(x: Float, y: Float): JSONObject = gesture("tap") { it.tap(x, y) }
 

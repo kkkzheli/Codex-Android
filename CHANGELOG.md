@@ -27,6 +27,13 @@
 - Manifest 声明无障碍服务 + `codex_accessibility_config.xml`（可手势 / 可读窗口 / 上报 view id）；三语新增无障碍服务描述文案。
 - 更新 `AndroidPhoneMcpTest`：断言新脚本含 tap / read_screen / type_text，并覆盖 kzlphoneuse 更名。
 
+### Added — 无障碍授权引导（一键跳转系统授权页）
+
+- 应用内新增无障碍授权引导弹窗：登录后若检测到 Codex 无障碍服务未开启，会说明 kzlphoneuse 需要该权限来点击/滑动/输入/读屏，并提供「去开启」一键跳转系统无障碍设置（华为机型直达 Codex 授权页）与「稍后」。
+- 新增 `AccessibilityStatus`：解析 `enabled_accessibility_services`（兼容完整/短组件名），并在 `ON_RESUME` 时自动刷新授权状态；用户在系统页开启后返回，弹窗自动消失。
+- kzlphoneuse MCP 新增 `open_accessibility_settings` 工具：模型调用 `accessibility_status` 得到 `enabled=false` 时可直接拉起系统无障碍设置页并提示用户授权。
+- 新增 `AccessibilityStatusTest` 覆盖服务列表解析。
+
 ## 0.2.4 — 2026-12-26
 
 **修复屏幕上的模型元数据警告、bubblewrap 报错、模型目录刷新超时与桥接思考事件顺序错误；新增 11 个主流厂商一键模板与 Anthropic Messages / OpenAI 兼容 Chat 本机桥接；各厂商推理强度档位与默认值按官方文档逐一匹配并移除「关闭」档；模型 ID 支持一键联网查询并自动填入；模型菜单彻底区分「模型类型」与「模型来源」，自定义模型支持推理强度；修复自定义厂商线程不显示在历史列表的问题。** `versionCode 6`，`versionName 0.2.4`。

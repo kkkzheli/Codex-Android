@@ -16,7 +16,11 @@ import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -221,6 +225,11 @@ private fun CodexShell(state: AppUiState, viewModel: CodexAppViewModel) {
     }
     if (state.slashHelpOpen) {
         SlashHelpDialog(onDismiss = viewModel::closeSlashHelp)
+    }
+    val accessibilityEnabled = rememberAccessibilityEnabled()
+    var accessibilityGuideDismissed by remember { mutableStateOf(false) }
+    if (state.loggedIn && !accessibilityEnabled && !accessibilityGuideDismissed) {
+        AccessibilityGuideDialog(onDismiss = { accessibilityGuideDismissed = true })
     }
 }
 
