@@ -3,7 +3,9 @@
 
 本项目所有值得记录的变更都写在这里。格式参考 Keep a Changelog，版本号遵循设计文档 §5.10（`0.x.y`，`versionCode` 单调递增）。
 
-## Unreleased
+## 0.2.5 — 2026-12-27
+
+**重做 Token 监测与上下文统计（多厂商计费拆分、1M 模型窗口与 95% 引擎有效上限分别显示、每轮缓存/推理明细），自定义厂商关闭 `codex_apps` 云端应用工具（DeepSeek 新对话首请求约 190K → 14.5K Token）；新增附件内联卡片、录音波形、kzlphoneuse 无障碍操控与 kzldive v2 实时监听、GPT Image 2.6 生图、系统悬浮窗（拖动 / Token / 紧急停止 / 防闪跳）与每轮时间 Token 统计；启动图标留白调整（0.62 → 0.45）；修复切换对话旧 phone-use 任务继续后台操控、紧急停止、上下文统计残留等问题。** `versionCode 7`，`versionName 0.2.5`。
 
 ### Added — 多厂商 Token 计费拆分与上下文监测重做
 
