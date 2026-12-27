@@ -178,6 +178,7 @@
     <string name="access_menu_learn_more_message">Ask for approval: always asks you before editing external files, running commands, or using the internet.\n\nApprove for me: asks for approval only for detected risky actions; everything else is allowed automatically.\n\nFull access: unrestricted access to the internet and any file on your computer, without asking for approval.</string>
     <string name="session_turn_in_progress">Working…</string>
     <string name="session_usage_detail">input %1$d · output %2$d · total %3$d tokens</string>
+    <string name="session_turn_tokens">%1$s tokens</string>
     <string name="session_scroll_to_bottom">Scroll to bottom</string>
     <string name="add_menu_title">Add</string>
     <string name="add_files">Files and folders</string>

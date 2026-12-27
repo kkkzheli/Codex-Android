@@ -178,6 +178,7 @@
     <string name="access_menu_learn_more_message">请求批准：编辑外部文件、运行命令或使用互联网时始终询问你。\n\n帮我批准：仅对检测到的风险操作请求批准，其余操作自动允许。\n\n完全访问权限：可不受限制地访问互联网和你电脑上的任何文件，不再请求批准。</string>
     <string name="session_turn_in_progress">正在处理…</string>
     <string name="session_usage_detail">输入 %1$d · 输出 %2$d · 共 %3$d tokens</string>
+    <string name="session_turn_tokens">%1$s tokens</string>
     <string name="session_scroll_to_bottom">滚动到底部</string>
     <string name="add_menu_title">添加</string>
     <string name="add_files">文件和文件夹</string>

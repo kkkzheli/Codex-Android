@@ -4,6 +4,7 @@ package com.kkkzheli.codexandroid.ui
 import com.kkkzheli.codexandroid.protocol.ChatItem
 import com.kkkzheli.codexandroid.protocol.PlanStep
 import com.kkkzheli.codexandroid.protocol.ThreadView
+import com.kkkzheli.codexandroid.protocol.TokenUsage
 import com.kkkzheli.codexandroid.protocol.TurnView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -142,5 +143,29 @@ class ChatEntriesTest {
         assertTrue(entries.drop(3).first() is ChatEntry.Plan)
         assertTrue(entries.any { it is ChatEntry.Warning && it.message == "warn" })
         assertTrue(entries.last() is ChatEntry.Error && (entries.last() as ChatEntry.Error).message == "last")
+    }
+
+    @Test
+    fun turn_timestamp_and_token_usage_flow_into_entries() {
+        val usage = TokenUsage(150, 40, 190)
+        val view = ThreadView(
+            threadId = "t1",
+            turns = listOf(
+                TurnView(
+                    id = "turn1",
+                    status = "inProgress",
+                    startedAtMs = 1_700_000_000_000L,
+                    tokenUsage = usage,
+                    items = listOf(user("u1"), agent("a1")),
+                ),
+            ),
+            activeTurnId = "turn1",
+        )
+        val entries = buildChatEntries(view)
+        val first = entries.first() as ChatEntry.Item
+        assertEquals(1_700_000_000_000L, first.turnStartedAtMs)
+        val status = entries.filterIsInstance<ChatEntry.TurnStatus>().single()
+        assertEquals(1_700_000_000_000L, status.startedAtMs)
+        assertEquals(usage, status.tokenUsage)
     }
 }

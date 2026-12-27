@@ -29,7 +29,16 @@ object ThreadEventReducer {
             error = error,
             items = items,
             durationMs = turnJson.long("durationMs"),
+            startedAtMs = epochMillis(
+                turnJson.long("startedAtMs") ?: turnJson.long("createdAtMs") ?: turnJson.long("createdAt"),
+            ),
         )
+    }
+
+    private fun epochMillis(value: Long?): Long? {
+        if (value == null || value <= 0L) return null
+        // Thread summaries use epoch seconds; turn/item timing fields use epoch millis.
+        return if (value in 1_000_000_000L..9_999_999_999L) value * 1000L else value
     }
 
     fun parseItem(itemJson: JsonObject): ChatItem {
@@ -179,7 +188,7 @@ object ThreadEventReducer {
         }
     }
 
-    fun apply(view: ThreadView, msg: JsonObject): ThreadView {
+    fun apply(view: ThreadView, msg: JsonObject, nowMs: Long = System.currentTimeMillis()): ThreadView {
         val method = msg.string("method") ?: return view
         val params = msg["params"] as? JsonObject ?: return view
         val threadId = params.string("threadId")
@@ -188,7 +197,8 @@ object ThreadEventReducer {
         return when (method) {
             "turn/started" -> {
                 val turnObj = params["turn"] as? JsonObject ?: return view
-                val turn = parseTurn(turnObj)
+                val parsed = parseTurn(turnObj)
+                val turn = if (parsed.startedAtMs == null) parsed.copy(startedAtMs = nowMs) else parsed
                 view.copy(turns = upsertStartedTurn(view.turns, turn), activeTurnId = turn.id)
             }
 
@@ -359,13 +369,34 @@ object ThreadEventReducer {
             "thread/tokenUsage/updated" -> {
                 val tokenUsage = params["tokenUsage"] as? JsonObject ?: return view
                 val last = (tokenUsage["last"] as? JsonObject) ?: (tokenUsage["total"] as? JsonObject) ?: return view
-                view.copy(
-                    tokenUsage = TokenUsage(
-                        inputTokens = last.long("inputTokens") ?: 0L,
-                        outputTokens = last.long("outputTokens") ?: 0L,
-                        totalTokens = last.long("totalTokens") ?: 0L,
-                    ),
+                val lastUsage = TokenUsage(
+                    inputTokens = last.long("inputTokens") ?: 0L,
+                    outputTokens = last.long("outputTokens") ?: 0L,
+                    totalTokens = last.long("totalTokens") ?: 0L,
                 )
+                val totalObj = tokenUsage["total"] as? JsonObject ?: return view.copy(tokenUsage = lastUsage)
+                val cumulative = TokenUsage(
+                    inputTokens = totalObj.long("inputTokens") ?: 0L,
+                    outputTokens = totalObj.long("outputTokens") ?: 0L,
+                    totalTokens = totalObj.long("totalTokens") ?: 0L,
+                )
+                var updated = view.copy(tokenUsage = lastUsage, cumulativeTokens = cumulative)
+                val turnId = params.string("turnId") ?: return updated
+                // The app-server reports a thread-wide cumulative total; each turn's consumption
+                // is the delta from the cumulative total recorded before that turn's first request.
+                val baseline = view.turnTokenBaselines[turnId]
+                    ?: view.cumulativeTokens
+                    ?: if (view.turns.firstOrNull()?.id == turnId) TokenUsage(0L, 0L, 0L) else null
+                    ?: return updated
+                val delta = TokenUsage(
+                    inputTokens = (cumulative.inputTokens - baseline.inputTokens).coerceAtLeast(0L),
+                    outputTokens = (cumulative.outputTokens - baseline.outputTokens).coerceAtLeast(0L),
+                    totalTokens = (cumulative.totalTokens - baseline.totalTokens).coerceAtLeast(0L),
+                )
+                if (!view.turnTokenBaselines.containsKey(turnId)) {
+                    updated = updated.copy(turnTokenBaselines = view.turnTokenBaselines + (turnId to baseline))
+                }
+                updateTurn(updated, turnId) { it.copy(tokenUsage = delta) }
             }
 
             else -> view
@@ -425,6 +456,7 @@ object ThreadEventReducer {
             list[index] = existing.copy(
                 status = started.status,
                 items = mergeItems(existing.items, started.items),
+                startedAtMs = started.startedAtMs ?: existing.startedAtMs,
             )
         }
     }
@@ -439,6 +471,7 @@ object ThreadEventReducer {
                 error = completed.error,
                 durationMs = completed.durationMs ?: existing.durationMs,
                 items = mergeItems(existing.items, completed.items),
+                startedAtMs = completed.startedAtMs ?: existing.startedAtMs,
             )
         }
     }

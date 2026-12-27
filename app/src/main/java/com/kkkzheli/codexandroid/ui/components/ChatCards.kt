@@ -111,6 +111,7 @@ import com.kkkzheli.codexandroid.protocol.PlanStep
 import com.kkkzheli.codexandroid.runtime.RuntimePaths
 import com.kkkzheli.codexandroid.ui.MarkdownText
 import com.kkkzheli.codexandroid.ui.formatDuration
+import com.kkkzheli.codexandroid.ui.formatTurnTimestamp
 import com.kkkzheli.codexandroid.ui.theme.CodexColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -125,7 +126,7 @@ private val WarningColor = CodexColors.Warning
 private val OutputSurface = Color(0xFF1E1E1E)
 
 @Composable
-fun UserMessageBubble(text: String, modifier: Modifier = Modifier) {
+fun UserMessageBubble(text: String, modifier: Modifier = Modifier, timestampMs: Long? = null) {
     val clipboard = LocalClipboardManager.current
     BoxWithConstraints(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.TopEnd) {
         val maxBubbleWidth = maxWidth * 0.86f
@@ -144,19 +145,29 @@ fun UserMessageBubble(text: String, modifier: Modifier = Modifier) {
                     )
                 }
             }
-            Box(
-                modifier = Modifier
-                    .padding(top = 2.dp)
-                    .size(28.dp)
-                    .clickable { clipboard.setText(AnnotatedString(text)) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.ContentCopy,
-                    contentDescription = L10n.t("复制", "複製", "Copy"),
-                    tint = CodexColors.TextSecondary,
-                    modifier = Modifier.size(14.dp),
-                )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (timestampMs != null) {
+                    Text(
+                        text = formatTurnTimestamp(timestampMs),
+                        fontSize = 11.sp,
+                        color = CodexColors.TextSecondary,
+                        modifier = Modifier.padding(top = 2.dp, end = 2.dp),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .padding(top = 2.dp)
+                        .size(28.dp)
+                        .clickable { clipboard.setText(AnnotatedString(text)) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.ContentCopy,
+                        contentDescription = L10n.t("复制", "複製", "Copy"),
+                        tint = CodexColors.TextSecondary,
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
             }
         }
     }

@@ -325,6 +325,59 @@ class SessionReducerTest {
     }
 
     @Test
+    fun turn_timestamps_and_per_turn_token_deltas() {
+        var v = ThreadEventReducer.apply(
+            ThreadView("t1"),
+            msg("""{"method":"turn/started","params":{"threadId":"t1","turn":{"id":"u1","status":"inProgress","items":[]}}}"""),
+            nowMs = 1_000L,
+        )
+        assertEquals(1_000L, v.turns.single().startedAtMs)
+        v = ThreadEventReducer.apply(
+            v,
+            msg("""{"method":"thread/tokenUsage/updated","params":{"threadId":"t1","turnId":"u1","tokenUsage":{"total":{"inputTokens":100,"outputTokens":20,"totalTokens":120},"last":{"inputTokens":100,"outputTokens":20,"totalTokens":120}}}}"""),
+        )
+        assertEquals(TokenUsage(100, 20, 120), v.turns.single().tokenUsage)
+        v = ThreadEventReducer.apply(
+            v,
+            msg("""{"method":"thread/tokenUsage/updated","params":{"threadId":"t1","turnId":"u1","tokenUsage":{"total":{"inputTokens":220,"outputTokens":50,"totalTokens":270},"last":{"inputTokens":120,"outputTokens":30,"totalTokens":150}}}}"""),
+        )
+        assertEquals(TokenUsage(220, 50, 270), v.turns.single().tokenUsage)
+        v = ThreadEventReducer.apply(
+            v,
+            msg("""{"method":"turn/completed","params":{"threadId":"t1","turn":{"id":"u1","status":"completed","items":[],"error":null,"durationMs":5000}}}"""),
+        )
+        assertEquals(1_000L, v.turns.single().startedAtMs)
+        assertEquals(TokenUsage(220, 50, 270), v.turns.single().tokenUsage)
+
+        v = ThreadEventReducer.apply(
+            v,
+            msg("""{"method":"turn/started","params":{"threadId":"t1","turn":{"id":"u2","status":"inProgress","items":[]}}}"""),
+            nowMs = 2_000L,
+        )
+        v = ThreadEventReducer.apply(
+            v,
+            msg("""{"method":"thread/tokenUsage/updated","params":{"threadId":"t1","turnId":"u2","tokenUsage":{"total":{"inputTokens":340,"outputTokens":80,"totalTokens":420},"last":{"inputTokens":120,"outputTokens":30,"totalTokens":150}}}}"""),
+        )
+        val second = v.turns.first { it.id == "u2" }
+        assertEquals(2_000L, second.startedAtMs)
+        assertEquals(TokenUsage(120, 30, 150), second.tokenUsage)
+    }
+
+    @Test
+    fun per_turn_tokens_use_seeded_cumulative_baseline_for_loaded_threads() {
+        var v = ThreadEventReducer.apply(
+            ThreadView("t1", cumulativeTokens = TokenUsage(1000, 200, 1200)),
+            msg("""{"method":"turn/started","params":{"threadId":"t1","turn":{"id":"u9","status":"inProgress","items":[]}}}"""),
+            nowMs = 5_000L,
+        )
+        v = ThreadEventReducer.apply(
+            v,
+            msg("""{"method":"thread/tokenUsage/updated","params":{"threadId":"t1","turnId":"u9","tokenUsage":{"total":{"inputTokens":1100,"outputTokens":250,"totalTokens":1350},"last":{"inputTokens":100,"outputTokens":50,"totalTokens":150}}}}"""),
+        )
+        assertEquals(TokenUsage(100, 50, 150), v.turns.first { it.id == "u9" }.tokenUsage)
+    }
+
+    @Test
     fun other_thread_notifications_are_ignored() {
         val v = started(threadId = "t1")
         val ignored = listOf(

@@ -12,9 +12,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 /**
- * Process-wide owner of the floating work bubble shared by kzldive and kzlphoneuse. It reacts
- * to [KzlDiveState] so the bubble can appear for a kzlphoneuse turn even when kzldive's
- * foreground service is not running (the accessibility binding keeps the process alive).
+ * Process-wide owner of the system floating work bubble shared by kzldive and kzlphoneuse.
+ * The bubble is a TYPE_APPLICATION_OVERLAY window, so it stays on top while the agent switches
+ * to other apps. It reacts to [KzlDiveState] and keeps its elapsed timer across updates.
  */
 object KzlOverlayCoordinator {
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -26,6 +26,7 @@ object KzlOverlayCoordinator {
     private var lastAnimating = false
     // All access happens on the main thread.
     private var transientToken = 0
+    private var lastSessionElapsedMs = 0L
 
     fun start(context: Context) {
         if (started) return
@@ -51,8 +52,11 @@ object KzlOverlayCoordinator {
                         snap.active -> kzlDiveListeningText()
                         else -> ""
                     }
-                    lastAnimating = snap.working
-                    if (transientToken == 0) render(lastVisible, lastText, lastAnimating)
+                    val listening = snap.active && snap.summary.isBlank()
+                    lastAnimating = snap.working || listening
+                    if (transientToken == 0) {
+                        render(lastVisible, lastText, lastAnimating, timerRunning = snap.working || listening)
+                    }
                 }
         }
     }
@@ -62,14 +66,16 @@ object KzlOverlayCoordinator {
         start(context)
         mainHandler.post {
             if (transientToken != 0) return@post
-            val active = KzlDiveState.active.value || KzlDiveState.overlayRequested.value
+            val activeState = KzlDiveState.active.value
+            val active = activeState || KzlDiveState.overlayRequested.value
             val summary = KzlDiveState.workSummary.value
             val text = when {
                 summary.isNotBlank() -> summary
-                KzlDiveState.active.value -> kzlDiveListeningText()
+                activeState -> kzlDiveListeningText()
                 else -> ""
             }
-            render(active, text, KzlDiveState.workActive.value)
+            val listening = activeState && summary.isBlank()
+            render(active, text, KzlDiveState.workActive.value || listening, timerRunning = KzlDiveState.workActive.value || listening)
         }
     }
 
@@ -85,29 +91,37 @@ object KzlOverlayCoordinator {
                 return@post
             }
             bubble.show()
-            bubble.update(text, false)
+            bubble.update(text, false, timerRunning = false, initialElapsedMs = lastSessionElapsedMs)
             mainHandler.postDelayed({
                 if (token != transientToken) return@postDelayed
                 transientToken = 0
-                val active = KzlDiveState.active.value || KzlDiveState.overlayRequested.value
+                val activeState = KzlDiveState.active.value
+                val active = activeState || KzlDiveState.overlayRequested.value
                 val summary = KzlDiveState.workSummary.value
                 if (active) {
-                    render(true, summary.ifBlank { kzlDiveListeningText() }, KzlDiveState.workActive.value)
+                    val listening = activeState && summary.isBlank()
+                    render(
+                        true,
+                        summary.ifBlank { kzlDiveListeningText() },
+                        KzlDiveState.workActive.value || listening,
+                        timerRunning = KzlDiveState.workActive.value || listening,
+                    )
                 } else {
-                    render(false, "", false)
+                    render(false, "", false, timerRunning = false)
                 }
             }, durationMs.coerceAtLeast(500L))
         }
     }
 
-    private fun render(visible: Boolean, text: String, animating: Boolean) {
+    private fun render(visible: Boolean, text: String, animating: Boolean, timerRunning: Boolean) {
         val bubble = overlay ?: return
         if (!visible) {
+            if (lastVisible) lastSessionElapsedMs = bubble.currentElapsedMs()
             bubble.hide()
             return
         }
         bubble.show()
-        bubble.update(text, animating)
+        bubble.update(text, animating, timerRunning = timerRunning)
     }
 
     private data class Snapshot(

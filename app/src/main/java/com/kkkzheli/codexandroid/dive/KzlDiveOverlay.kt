@@ -9,6 +9,8 @@ import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.text.TextUtils
@@ -23,15 +25,30 @@ import kotlin.math.abs
 import kotlin.math.sin
 
 /**
- * Floating progress bubble for kzldive (requires the "Display over other apps" permission).
- * Shows a concise summary of the current task while working (animated wave bars) and a
- * "task completed" reminder when a turn ends. Never shows reasoning content.
+ * Floating progress bubble for kzldive and kzlphoneuse (requires the "Display over other apps"
+ * permission). It is a real system overlay window (TYPE_APPLICATION_OVERLAY) so it stays on top
+ * while the agent switches to other apps. Shows a concise task summary, animated wave bars and
+ * a live elapsed timer; never shows reasoning content.
  */
 class KzlDiveOverlay(private val context: Context) {
     private val windowManager = context.getSystemService(WindowManager::class.java)
+    private val handler = Handler(Looper.getMainLooper())
     private var root: LinearLayout? = null
     private var wave: WaveBarsView? = null
     private var label: TextView? = null
+    private var timer: TextView? = null
+    private var visibleSinceElapsed = 0L
+    private var lastElapsedMs = 0L
+    private var timerRunning = false
+
+    private val ticker = object : Runnable {
+        override fun run() {
+            if (root == null || !timerRunning) return
+            lastElapsedMs = (SystemClock.elapsedRealtime() - visibleSinceElapsed).coerceAtLeast(0L)
+            renderTimer()
+            handler.postDelayed(this, 500L)
+        }
+    }
 
     fun show() {
         if (root != null) return
@@ -54,6 +71,9 @@ class KzlDiveOverlay(private val context: Context) {
         val bars = WaveBarsView(context).apply {
             layoutParams = LinearLayout.LayoutParams(dp(24), dp(16)).apply { rightMargin = dp(8) }
         }
+        val content = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+        }
         val text = TextView(context).apply {
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
@@ -63,8 +83,17 @@ class KzlDiveOverlay(private val context: Context) {
             maxWidth = dp(220)
             includeFontPadding = false
         }
+        val elapsed = TextView(context).apply {
+            setTextColor(Color.argb(190, 255, 255, 255))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL)
+            includeFontPadding = false
+            visibility = View.GONE
+        }
+        content.addView(text)
+        content.addView(elapsed)
         container.addView(bars)
-        container.addView(text)
+        container.addView(content)
 
         val statusBarHeight = runCatching {
             val id = context.resources.getIdentifier("status_bar_height", "dimen", "android")
@@ -93,26 +122,77 @@ class KzlDiveOverlay(private val context: Context) {
             root = container
             wave = bars
             label = text
+            timer = elapsed
+            visibleSinceElapsed = SystemClock.elapsedRealtime()
+            lastElapsedMs = 0L
+            timerRunning = false
         }.onFailure {
             root = null
             wave = null
             label = null
+            timer = null
         }
     }
 
-    fun update(text: String, animating: Boolean) {
+    /**
+     * Updates the bubble visual state. [timerRunning] keeps the elapsed clock ticking;
+     * [initialElapsedMs] seeds the clock (used for a completion bubble after the task ended).
+     */
+    fun update(text: String, animating: Boolean, timerRunning: Boolean = false, initialElapsedMs: Long? = null) {
         if (root == null) show()
         if (root == null) return
+        if (initialElapsedMs != null) {
+            lastElapsedMs = initialElapsedMs.coerceAtLeast(0L)
+            visibleSinceElapsed = SystemClock.elapsedRealtime() - lastElapsedMs
+        }
         label?.text = text
         wave?.setAnimating(animating)
+        this.timerRunning = timerRunning
+        handler.removeCallbacks(ticker)
+        if (timerRunning) {
+            ticker.run()
+        } else {
+            lastElapsedMs = (SystemClock.elapsedRealtime() - visibleSinceElapsed).coerceAtLeast(0L)
+            renderTimer()
+        }
+    }
+
+    /** Elapsed millis currently shown (live while the timer is running). */
+    fun currentElapsedMs(): Long =
+        if (root != null && timerRunning) {
+            (SystemClock.elapsedRealtime() - visibleSinceElapsed).coerceAtLeast(0L)
+        } else {
+            lastElapsedMs
+        }
+
+    private fun renderTimer() {
+        val view = timer ?: return
+        val showTimer = timerRunning || lastElapsedMs > 0L
+        view.visibility = if (showTimer) View.VISIBLE else View.GONE
+        if (showTimer) view.text = formatOverlayElapsed(lastElapsedMs)
     }
 
     fun hide() {
+        handler.removeCallbacks(ticker)
+        timerRunning = false
         val view = root ?: return
         runCatching { windowManager?.removeView(view) }
         root = null
         wave = null
         label = null
+        timer = null
+    }
+}
+
+private fun formatOverlayElapsed(millis: Long): String {
+    val totalSeconds = (millis.coerceAtLeast(0L) / 1000L)
+    val hours = totalSeconds / 3600L
+    val minutes = (totalSeconds % 3600L) / 60L
+    val seconds = totalSeconds % 60L
+    return if (hours > 0L) {
+        String.format(java.util.Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
+    } else {
+        String.format(java.util.Locale.US, "%02d:%02d", minutes, seconds)
     }
 }
 

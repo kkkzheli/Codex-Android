@@ -5,6 +5,13 @@
 
 ## Unreleased
 
+### Changed — 系统悬浮窗常驻进度与计时 + 每轮对话时间 / Token 实时统计
+
+- 悬浮窗使用系统级 `TYPE_APPLICATION_OVERLAY`（`SYSTEM_ALERT_WINDOW`，独立于 Activity），kzlphoneuse 打开其他应用时仍置顶常驻：真机实测在计算器中执行 `1+2` 与 `9×9` 全程悬浮窗不消失，仅任务完成/停止后收起；系统安全页面（如无障碍设置）按 Android 策略自动隐藏。
+- 悬浮窗新增计时器（`mm:ss`，每秒刷新，完成时冻结为总耗时），工作/监听期间波动动画持续；任务结束显示「✓ 当前任务已完成」及用时。
+- 每轮对话状态行新增常驻元信息：开始时间（当天 `HH:mm`，跨天带日期）、耗时（运行中按秒实时跳动，完成后显示服务端耗时）、本轮 Token 消耗（按 `thread/tokenUsage/updated` 的累计 `total` 相对本轮基线逐请求实时计算差值）；用户消息气泡下方同步显示时间。
+- 新增 `TurnMetricsStore` 持久化每轮时间/耗时/Token 到应用私有 SharedPreferences，重开线程后仍可恢复；补齐 reducer、格式化和存储单测。
+
 ### Added — 附件在输入框内联显示（文档类型 / 图片缩略图）
 
 - 新增 `ComposerAttachment` 数据模型与纯函数 `composeMessageText`：附件从「在输入框插入 `@uploads/xxx` 纯文本」改为独立附件列表，发送时再把 `@uploads/<name>` 引用合并进消息文本，引擎解析方式不变。

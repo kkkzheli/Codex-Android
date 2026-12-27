@@ -212,7 +212,15 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                 AppLog.log("INFO", "usage", "tokenUsage/updated thread=$threadId context=${usage.contextTokens} last=${usage.lastTotalTokens} total=${usage.totalTokens} window=${usage.contextWindow}")
                 val activeThreadId = _state.value.threadView?.threadId ?: currentSessionThreadId()
                 if (threadId == null || threadId == activeThreadId) {
-                    _state.update { it.copy(threadTokenUsage = usage) }
+                    _state.update { current ->
+                        val view = current.threadView
+                        val updated = if (view != null) ThreadEventReducer.apply(view, message) else null
+                        current.copy(
+                            threadTokenUsage = usage,
+                            threadView = if (updated !== view) updated else view,
+                        )
+                    }
+                    persistTurnMetrics(_state.value.threadView)
                 }
             }
 
@@ -283,6 +291,9 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                 }
                 val method = message.string("method")
                 if (method == "turn/completed") refreshUsage()
+                if (method == "turn/started" || method == "turn/completed") {
+                    persistTurnMetrics(_state.value.threadView)
+                }
                 updateOverlayWorkStatus(_state.value.threadView)
                 val completedItemType = if (method == "item/completed") {
                     ((message["params"] as? JsonObject)?.get("item") as? JsonObject)?.string("type")
@@ -890,9 +901,10 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             }
             result
                 .onSuccess { view ->
+                    val mergedView = TurnMetricsStore.mergeInto(view, loadTurnMetrics())
                     _state.update { current ->
                         if (currentSessionThreadId() == threadId) {
-                            current.copy(threadLoading = false, threadView = view, threadError = null)
+                            current.copy(threadLoading = false, threadView = mergedView, threadError = null)
                         } else {
                             current
                         }
@@ -901,7 +913,21 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                         viewModelScope.launch {
                             val usage = runCatching { engine.readThreadTokenUsage(threadId) }.getOrNull() ?: return@launch
                             if (_state.value.threadView?.threadId == threadId && _state.value.threadTokenUsage == null) {
-                                _state.update { it.copy(threadTokenUsage = usage) }
+                                _state.update { current ->
+                                    val tv = current.threadView
+                                    val seeded = if (tv != null && tv.threadId == threadId && tv.cumulativeTokens == null) {
+                                        tv.copy(
+                                            cumulativeTokens = com.kkkzheli.codexandroid.protocol.TokenUsage(
+                                                inputTokens = usage.inputTokens,
+                                                outputTokens = usage.outputTokens,
+                                                totalTokens = usage.totalTokens,
+                                            ),
+                                        )
+                                    } else {
+                                        tv
+                                    }
+                                    current.copy(threadTokenUsage = usage, threadView = seeded)
+                                }
                             }
                         }
                     }
@@ -1319,7 +1345,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                             val merged = if (tv.turns.any { it.id == turnId }) {
                                 tv
                             } else {
-                                tv.copy(turns = tv.turns + TurnView(turnId, "inProgress"))
+                                tv.copy(turns = tv.turns + TurnView(turnId, "inProgress", startedAtMs = System.currentTimeMillis()))
                             }
                             current.copy(
                                 sending = false,
@@ -1596,6 +1622,30 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             return L10n.t("正在修改文件…", "正在修改檔案…", "Editing files…")
         }
         return L10n.t("正在处理任务…", "正在處理任務…", "Working on the task…")
+    }
+
+    private fun loadTurnMetrics(): Map<String, TurnMetrics> =
+        TurnMetricsStore.decode(prefs.getString(KEY_TURN_METRICS, null))
+
+    private fun persistTurnMetrics(view: ThreadView?) {
+        if (view == null) return
+        val fresh = TurnMetricsStore.extract(view)
+        if (fresh.isEmpty()) return
+        val existing = loadTurnMetrics().toMutableMap()
+        var changed = false
+        for ((id, metrics) in fresh) {
+            if (existing[id] != metrics) {
+                existing[id] = metrics
+                changed = true
+            }
+        }
+        if (!changed) return
+        val trimmed = if (existing.size > TurnMetricsStore.MAX_ENTRIES) {
+            existing.entries.drop(existing.size - TurnMetricsStore.MAX_ENTRIES).associate { it.key to it.value }
+        } else {
+            existing
+        }
+        prefs.edit().putString(KEY_TURN_METRICS, TurnMetricsStore.encode(trimmed)).apply()
     }
 
     private fun refreshCurrentThreadUsage() {
@@ -2472,5 +2522,6 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         const val KEY_RUN_MODE = "run_mode"
         const val KEY_APP_MODE = "app_mode"
         const val KEY_CHATGPT_MODEL = "chatgpt_model"
+        const val KEY_TURN_METRICS = "turn_metrics"
     }
 }

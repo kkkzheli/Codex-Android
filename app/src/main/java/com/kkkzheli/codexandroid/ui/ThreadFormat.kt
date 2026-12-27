@@ -4,8 +4,10 @@ package com.kkkzheli.codexandroid.ui
 import com.kkkzheli.codexandroid.app.L10n
 import com.kkkzheli.codexandroid.protocol.ThreadSummary
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 fun threadTitle(thread: ThreadSummary): String {
     thread.name?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
@@ -32,5 +34,64 @@ fun formatDuration(millis: Long, lang: L10n.Lang = L10n.current()): String {
         L10n.pick(lang, "耗时 $millis ms", "耗時 $millis ms", "Took $millis ms")
     } else {
         L10n.pick(lang, "耗时 $seconds 秒", "耗時 $seconds 秒", "Took $seconds s")
+    }
+}
+
+/** Compact elapsed clock, e.g. "00:12" or "1:02:03". Used for live turn/overlay timers. */
+fun formatElapsedClock(millis: Long): String {
+    val totalSeconds = millis.coerceAtLeast(0L) / 1000L
+    val hours = totalSeconds / 3600L
+    val minutes = (totalSeconds % 3600L) / 60L
+    val seconds = totalSeconds % 60L
+    return if (hours > 0L) {
+        String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
+    } else {
+        String.format(Locale.US, "%02d:%02d", minutes, seconds)
+    }
+}
+
+/** Compact duration for the per-message metadata line, e.g. "12.3秒" / "12.3s". */
+fun formatCompactDuration(millis: Long, lang: L10n.Lang = L10n.current()): String {
+    val safe = millis.coerceAtLeast(0L)
+    if (safe >= 60_000L) return formatElapsedClock(safe)
+    val value = String.format(Locale.US, "%.1f", safe / 1000.0)
+    val unit = L10n.pick(lang, "秒", "秒", "s")
+    return "$value$unit"
+}
+
+/** Per-turn timestamp label: "HH:mm" today, "MM-dd HH:mm" this year, full date otherwise. */
+fun formatTurnTimestamp(
+    epochMs: Long,
+    nowMs: Long = System.currentTimeMillis(),
+    zone: TimeZone = TimeZone.getDefault(),
+): String {
+    val time = Calendar.getInstance(zone).apply { timeInMillis = epochMs }
+    val now = Calendar.getInstance(zone).apply { timeInMillis = nowMs }
+    val hour = time.get(Calendar.HOUR_OF_DAY)
+    val minute = time.get(Calendar.MINUTE)
+    return when {
+        time.get(Calendar.YEAR) == now.get(Calendar.YEAR) &&
+            time.get(Calendar.DAY_OF_YEAR) == now.get(Calendar.DAY_OF_YEAR) ->
+            String.format(Locale.US, "%02d:%02d", hour, minute)
+
+        time.get(Calendar.YEAR) == now.get(Calendar.YEAR) ->
+            String.format(
+                Locale.US,
+                "%02d-%02d %02d:%02d",
+                time.get(Calendar.MONTH) + 1,
+                time.get(Calendar.DAY_OF_MONTH),
+                hour,
+                minute,
+            )
+
+        else -> String.format(
+            Locale.US,
+            "%04d-%02d-%02d %02d:%02d",
+            time.get(Calendar.YEAR),
+            time.get(Calendar.MONTH) + 1,
+            time.get(Calendar.DAY_OF_MONTH),
+            hour,
+            minute,
+        )
     }
 }

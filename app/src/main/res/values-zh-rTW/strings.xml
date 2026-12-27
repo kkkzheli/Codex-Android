@@ -178,6 +178,7 @@
     <string name="access_menu_learn_more_message">請求批准：編輯外部檔案、執行命令或使用網際網路時始終詢問你。\n\n幫我批准：僅對偵測到的風險操作請求批准，其餘操作自動允許。\n\n完全存取權限：可不受限制地存取網際網路和你電腦上的任何檔案，不再請求批准。</string>
     <string name="session_turn_in_progress">正在處理…</string>
     <string name="session_usage_detail">輸入 %1$d · 輸出 %2$d · 共 %3$d tokens</string>
+    <string name="session_turn_tokens">%1$s tokens</string>
     <string name="session_scroll_to_bottom">捲動到底部</string>
     <string name="add_menu_title">新增</string>
     <string name="add_files">檔案和資料夾</string>

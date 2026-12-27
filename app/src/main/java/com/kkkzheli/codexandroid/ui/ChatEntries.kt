@@ -4,6 +4,7 @@ package com.kkkzheli.codexandroid.ui
 import com.kkkzheli.codexandroid.protocol.ChatItem
 import com.kkkzheli.codexandroid.protocol.PlanStep
 import com.kkkzheli.codexandroid.protocol.ThreadView
+import com.kkkzheli.codexandroid.protocol.TokenUsage
 
 sealed interface ChatEntry {
     val key: String
@@ -11,6 +12,7 @@ sealed interface ChatEntry {
     data class Item(
         override val key: String,
         val item: ChatItem,
+        val turnStartedAtMs: Long? = null,
     ) : ChatEntry
 
     data class Plan(
@@ -24,6 +26,8 @@ sealed interface ChatEntry {
         val status: String,
         val error: String?,
         val durationMs: Long?,
+        val startedAtMs: Long? = null,
+        val tokenUsage: TokenUsage? = null,
     ) : ChatEntry
 
     data class Warning(
@@ -54,10 +58,16 @@ fun buildChatEntries(view: ThreadView): List<ChatEntry> {
                     status = turn.status,
                     error = turn.error,
                     durationMs = turn.durationMs,
+                    startedAtMs = turn.startedAtMs,
+                    tokenUsage = turn.tokenUsage,
                 )
                 statusEmitted = true
             }
-            entries += ChatEntry.Item(key = "i:${turn.id}:${item.id}", item = item)
+            entries += ChatEntry.Item(
+                key = "i:${turn.id}:${item.id}",
+                item = item,
+                turnStartedAtMs = turn.startedAtMs,
+            )
         }
         if (!statusEmitted && turn.status != "inProgress") {
             entries += ChatEntry.TurnStatus(
@@ -66,6 +76,8 @@ fun buildChatEntries(view: ThreadView): List<ChatEntry> {
                 status = turn.status,
                 error = turn.error,
                 durationMs = turn.durationMs,
+                startedAtMs = turn.startedAtMs,
+                tokenUsage = turn.tokenUsage,
             )
         }
         if (turn.plan.isNotEmpty()) {

@@ -57,6 +57,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -103,6 +104,7 @@ import com.kkkzheli.codexandroid.ui.components.WebSearchCard
 import com.kkkzheli.codexandroid.ui.components.UserMessageBubble
 import com.kkkzheli.codexandroid.ui.components.WarningBanner
 import com.kkkzheli.codexandroid.ui.theme.CodexColors
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -932,11 +934,11 @@ private fun SessionChatList(
         ) {
             items(entries, key = { it.key }) { entry ->
                 when (entry) {
-                    is ChatEntry.Item -> ChatItemView(entry.item, onReauthMcp)
+                    is ChatEntry.Item -> ChatItemView(entry.item, onReauthMcp, entry.turnStartedAtMs)
                     is ChatEntry.Plan -> PlanStepsCard(entry.steps)
                     is ChatEntry.TurnStatus -> TurnStatusRow(
                         entry = entry,
-                        usage = if (entry.turnId == lastTurnId) view.tokenUsage else null,
+                        fallbackUsage = if (entry.turnId == lastTurnId) view.tokenUsage else null,
                     )
 
                     is ChatEntry.Warning -> WarningBanner(entry.message)
@@ -982,9 +984,13 @@ private fun SessionChatList(
 }
 
 @Composable
-private fun ChatItemView(item: ChatItem, onReauthMcp: ((String) -> Unit)? = null) {
+private fun ChatItemView(
+    item: ChatItem,
+    onReauthMcp: ((String) -> Unit)? = null,
+    turnStartedAtMs: Long? = null,
+) {
     when (item) {
-        is ChatItem.UserMessage -> UserMessageBubble(item.text)
+        is ChatItem.UserMessage -> UserMessageBubble(item.text, timestampMs = turnStartedAtMs)
         is ChatItem.AgentMessage -> MarkdownText(
             text = item.text,
             streaming = item.streaming,
@@ -1032,8 +1038,17 @@ private fun WorkingIndicator() {
 }
 
 @Composable
-private fun TurnStatusRow(entry: ChatEntry.TurnStatus, usage: TokenUsage?) {
+private fun TurnStatusRow(entry: ChatEntry.TurnStatus, fallbackUsage: TokenUsage?) {
     var expanded by remember(entry.turnId) { mutableStateOf(false) }
+    val usage = entry.tokenUsage ?: fallbackUsage
+    val liveNow by produceState(System.currentTimeMillis(), entry.turnId, entry.status, entry.startedAtMs) {
+        if (entry.status == "inProgress" && entry.startedAtMs != null) {
+            while (true) {
+                value = System.currentTimeMillis()
+                delay(250L)
+            }
+        }
+    }
     val label = when (entry.status) {
         "completed" -> stringResource(R.string.session_turn_completed)
         "interrupted" -> stringResource(R.string.session_turn_interrupted)
@@ -1042,6 +1057,19 @@ private fun TurnStatusRow(entry: ChatEntry.TurnStatus, usage: TokenUsage?) {
         else -> entry.status
     }
     val color = if (entry.status == "failed") CodexColors.Danger else CodexColors.TextSecondary
+    val timeLabel = entry.startedAtMs?.let { formatTurnTimestamp(it) }
+    val elapsedLabel = when {
+        entry.status == "inProgress" && entry.startedAtMs != null ->
+            formatElapsedClock((liveNow - entry.startedAtMs).coerceAtLeast(0L))
+
+        entry.status == "inProgress" -> null
+        entry.durationMs != null -> formatCompactDuration(entry.durationMs)
+        else -> null
+    }
+    val tokensLabel = usage?.let {
+        stringResource(R.string.session_turn_tokens, UsageFormat.tokenCount(it.totalTokens))
+    }
+    val meta = listOfNotNull(timeLabel, elapsedLabel, tokensLabel).joinToString(" · ")
     Column {
         Row(
             modifier = Modifier
@@ -1056,29 +1084,28 @@ private fun TurnStatusRow(entry: ChatEntry.TurnStatus, usage: TokenUsage?) {
                     strokeWidth = 1.5.dp,
                     color = CodexColors.TextSecondary,
                 )
-            } else {
-                Text(
-                    text = label,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = color,
-                )
-            }
-            if (entry.status == "inProgress") {
                 Spacer(Modifier.width(8.dp))
-                Text(
-                    text = label,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = color,
-                )
             }
+            Text(
+                text = label,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                color = color,
+            )
             Spacer(Modifier.width(2.dp))
             Icon(
                 imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowRight,
                 contentDescription = null,
                 tint = color,
                 modifier = Modifier.size(18.dp),
+            )
+        }
+        if (meta.isNotEmpty()) {
+            Text(
+                text = meta,
+                fontSize = 12.sp,
+                color = CodexColors.TextSecondary,
+                modifier = Modifier.padding(start = 4.dp, top = 1.dp),
             )
         }
         if (expanded) {

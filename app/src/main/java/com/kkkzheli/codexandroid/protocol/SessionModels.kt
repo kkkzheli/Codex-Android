@@ -128,6 +128,10 @@ data class TurnView(
     val plan: List<PlanStep> = emptyList(),
     val warnings: List<String> = emptyList(),
     val durationMs: Long? = null,
+    /** Wall-clock epoch millis when this turn started, used for the per-message time label. */
+    val startedAtMs: Long? = null,
+    /** Tokens consumed by this turn (delta of the thread cumulative usage across its requests). */
+    val tokenUsage: TokenUsage? = null,
 )
 
 data class TokenUsage(
@@ -143,4 +147,8 @@ data class ThreadView(
     val tokenUsage: TokenUsage? = null,
     val lastError: String? = null,
     val warnings: List<String> = emptyList(),
+    /** Latest cumulative thread usage observed; the baseline for per-turn token deltas. */
+    val cumulativeTokens: TokenUsage? = null,
+    /** Cumulative usage right before each turn's first request, keyed by turn id. */
+    val turnTokenBaselines: Map<String, TokenUsage> = emptyMap(),
 )

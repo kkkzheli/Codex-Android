@@ -1,7 +1,10 @@
 // © 2026 kkkzheli — Codex for Android (kkkzheli)
 package com.kkkzheli.codexandroid.ui
 
+import com.kkkzheli.codexandroid.app.L10n
 import com.kkkzheli.codexandroid.protocol.ThreadSummary
+import java.util.Calendar
+import java.util.TimeZone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -48,5 +51,33 @@ class ThreadFormatTest {
         assertEquals("昨天", relativeTime(base, base + 24 * 3600))
         assertEquals("3 天前", relativeTime(base, base + 3 * 24 * 3600))
         assertTrue(Regex("""\d{4}-\d{2}-\d{2}""").matches(relativeTime(base, base + 10 * 24 * 3600)))
+    }
+
+    @Test
+    fun elapsed_clock_formats_minutes_and_hours() {
+        assertEquals("00:00", formatElapsedClock(0L))
+        assertEquals("01:05", formatElapsedClock(65_000L))
+        assertEquals("1:01:05", formatElapsedClock(3_665_000L))
+    }
+
+    @Test
+    fun compact_duration_uses_seconds_or_clock() {
+        assertEquals("12.3s", formatCompactDuration(12_340L, L10n.Lang.EN))
+        assertEquals("12.3秒", formatCompactDuration(12_340L, L10n.Lang.ZH_CN))
+        assertEquals("01:05", formatCompactDuration(65_000L, L10n.Lang.EN))
+    }
+
+    @Test
+    fun turn_timestamp_uses_today_time_then_date() {
+        val zone = TimeZone.getTimeZone("UTC")
+        fun at(year: Int, month: Int, day: Int, hour: Int, minute: Int): Long =
+            Calendar.getInstance(zone).apply {
+                set(year, month - 1, day, hour, minute, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+        val now = at(2026, 12, 27, 15, 0)
+        assertEquals("10:05", formatTurnTimestamp(at(2026, 12, 27, 10, 5), now, zone))
+        assertEquals("12-26 10:05", formatTurnTimestamp(at(2026, 12, 26, 10, 5), now, zone))
+        assertEquals("2025-12-27 10:05", formatTurnTimestamp(at(2025, 12, 27, 10, 5), now, zone))
     }
 }
