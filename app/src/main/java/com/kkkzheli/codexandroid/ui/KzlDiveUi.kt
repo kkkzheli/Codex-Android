@@ -4,10 +4,14 @@ package com.kkkzheli.codexandroid.ui
 import android.Manifest
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -74,15 +78,40 @@ fun KzlDiveConsentHost() {
             KzlDiveState.setError("无法打开屏幕录制授权：${error.message ?: error}")
         }
     }
+    val overlayLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { _ ->
+        if (!Settings.canDrawOverlays(context)) {
+            Toast.makeText(
+                context,
+                L10n.t(
+                    "未开启悬浮窗权限，kzldive 进度气泡将不会显示",
+                    "未開啟懸浮窗權限，kzldive 進度氣泡將不會顯示",
+                    "Overlay permission not granted; the kzldive progress bubble will not appear",
+                ),
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+        launchProjection()
+    }
+    val launchOverlayOrProjection: () -> Unit = {
+        if (Settings.canDrawOverlays(context)) {
+            launchProjection()
+        } else {
+            runCatching {
+                overlayLauncher.launch(
+                    Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")),
+                )
+            }.onFailure { launchProjection() }
+        }
+    }
     val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) launchProjection() else KzlDiveState.setError("需要麦克风权限才能使用 kzldive 实时监听")
+        if (granted) launchOverlayOrProjection() else KzlDiveState.setError("需要麦克风权限才能使用 kzldive 实时监听")
     }
     DisposableEffect(Unit) {
         val handler = Handler(Looper.getMainLooper())
         val callback: () -> Unit = {
             handler.post {
                 if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                    launchProjection()
+                    launchOverlayOrProjection()
                 } else {
                     micLauncher.launch(Manifest.permission.RECORD_AUDIO)
                 }

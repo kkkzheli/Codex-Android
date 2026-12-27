@@ -7,7 +7,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -72,11 +74,13 @@ import androidx.compose.material.icons.outlined.ListAlt
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -165,7 +169,7 @@ fun ReasoningCard(
     streaming: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    var expanded by remember { mutableStateOf(true) }
+    var expanded by remember { mutableStateOf(false) }
     val display = buildReasoningDisplay(summary, content)
     val pulse = rememberInfiniteTransition(label = "reasoning-glyph")
     val glyphAlpha by pulse.animateFloat(
@@ -1261,27 +1265,84 @@ private fun loadItemBitmap(savedPath: String?, inlineResult: String?, rootfsDir:
     }.getOrNull()
 
 @Composable
-fun ContextCompactionCard(modifier: Modifier = Modifier) {
+fun ContextCompactionCard(item: ChatItem.ContextCompaction, modifier: Modifier = Modifier) {
+    if (item.completed) {
+        Surface(
+            color = Color(0xFF242424),
+            shape = RoundedCornerShape(50),
+            modifier = modifier.wrapContentWidth(),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = if (item.failed) Icons.Default.ErrorOutline else Icons.Outlined.Compress,
+                    contentDescription = null,
+                    modifier = Modifier.size(14.dp),
+                    tint = if (item.failed) CodexColors.Danger else CodexColors.TextSecondary,
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = if (item.failed) {
+                        L10n.t("上下文压缩失败", "上下文壓縮失敗", "Context compaction failed")
+                    } else {
+                        L10n.t("上下文已压缩", "上下文已壓縮", "Context compacted")
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (item.failed) CodexColors.Danger else CodexColors.TextSecondary,
+                )
+            }
+        }
+        return
+    }
+    // Progress card: only shown while compaction is actually running. The engine does not report
+    // granular progress, so the bar advances smoothly toward ~92% until the completion event.
+    val progress = remember(item.id) { Animatable(0.05f) }
+    LaunchedEffect(item.id, item.completed, item.failed) {
+        progress.animateTo(
+            targetValue = 0.92f,
+            animationSpec = tween(durationMillis = 45_000, easing = LinearOutSlowInEasing),
+        )
+    }
+    val percent = (progress.value * 100).toInt().coerceIn(1, 99)
     Surface(
         color = Color(0xFF242424),
-        shape = RoundedCornerShape(50),
-        modifier = modifier.wrapContentWidth(),
+        shape = RoundedCornerShape(14.dp),
+        modifier = modifier.widthIn(min = 230.dp, max = 300.dp),
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        Column(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp),
         ) {
-            Icon(
-                imageVector = Icons.Outlined.Compress,
-                contentDescription = null,
-                modifier = Modifier.size(14.dp),
-                tint = CodexColors.TextSecondary,
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = L10n.t("上下文已压缩", "上下文已壓縮", "Context compacted"),
-                style = MaterialTheme.typography.labelMedium,
-                color = CodexColors.TextSecondary,
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Outlined.Compress,
+                    contentDescription = null,
+                    modifier = Modifier.size(15.dp),
+                    tint = CodexColors.Accent,
+                )
+                Spacer(Modifier.width(8.dp))
+                ShimmerText(
+                    text = L10n.t("正在压缩上下文…", "正在壓縮上下文…", "Compacting context…"),
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "$percent%",
+                    fontSize = 11.sp,
+                    color = CodexColors.TextSecondary,
+                )
+            }
+            LinearProgressIndicator(
+                progress = { progress.value },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp)),
+                color = CodexColors.Accent,
+                trackColor = Color(0xFF3A3A3A),
             )
         }
     }

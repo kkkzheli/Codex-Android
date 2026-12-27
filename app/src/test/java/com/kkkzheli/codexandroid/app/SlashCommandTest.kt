@@ -13,6 +13,9 @@ class SlashCommandTest {
         assertEquals(SlashCommand.COMPACT to "", SlashCommand.parse("/compact"))
         assertEquals(SlashCommand.GOAL to "发布 v0.2.0", SlashCommand.parse("/goal 发布 v0.2.0"))
         assertEquals(SlashCommand.REVIEW to "", SlashCommand.parse("  /review "))
+        assertEquals(SlashCommand.KZLDIVE to "", SlashCommand.parse("/kzldive"))
+        assertEquals(SlashCommand.KZLDIVE to "打开设置", SlashCommand.parse("/kzldive 打开设置"))
+        assertEquals(SlashCommand.KZLPHONEUSE to "打开设置", SlashCommand.parse("/kzlphoneuse 打开设置"))
         assertNull(SlashCommand.parse("hello"))
         assertNull(SlashCommand.parse("/unknown"))
     }
@@ -25,6 +28,8 @@ class SlashCommandTest {
         )
         assertEquals(SlashCommand.entries, SlashCommand.matching("/"))
         assertEquals(listOf(SlashCommand.COMPACT), SlashCommand.matching("/com"))
+        assertEquals(listOf(SlashCommand.KZLDIVE, SlashCommand.KZLPHONEUSE), SlashCommand.matching("/kz"))
+        assertEquals(listOf(SlashCommand.KZLPHONEUSE), SlashCommand.matching("/kzlphoneuse 打开设置"))
         assertEquals(listOf(SlashCommand.GOAL), SlashCommand.matching("/goal 发布"))
         assertEquals(emptyList<SlashCommand>(), SlashCommand.matching("/review "))
         assertEquals(emptyList<SlashCommand>(), SlashCommand.matching("normal text"))

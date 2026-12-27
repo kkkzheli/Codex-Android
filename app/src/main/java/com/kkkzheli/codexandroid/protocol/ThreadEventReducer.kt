@@ -159,7 +159,7 @@ object ThreadEventReducer {
                 )
             }
 
-            "contextCompaction" -> ChatItem.ContextCompaction(id)
+            "contextCompaction" -> ChatItem.ContextCompaction(id, completed = true)
 
             "enteredReviewMode" -> ChatItem.ReviewMode(id, entered = true, review = itemJson.string("review") ?: "")
             "exitedReviewMode" -> ChatItem.ReviewMode(id, entered = false, review = itemJson.string("review") ?: "")
@@ -195,7 +195,10 @@ object ThreadEventReducer {
             "item/started" -> {
                 val turnId = params.string("turnId") ?: return view
                 val itemObj = params["item"] as? JsonObject ?: return view
-                val item = parseItem(itemObj)
+                val parsed = parseItem(itemObj)
+                // A contextCompaction item is only "started" here; it must show progress, not the
+                // final "compacted" state, until item/completed (or the compaction turn ends).
+                val item = if (parsed is ChatItem.ContextCompaction) parsed.copy(completed = false, failed = false) else parsed
                 updateTurn(view, turnId) { turn ->
                     if (turn.items.any { it.id == item.id }) turn
                     else turn.copy(items = turn.items + item)
@@ -205,7 +208,8 @@ object ThreadEventReducer {
             "item/completed" -> {
                 val turnId = params.string("turnId") ?: return view
                 val itemObj = params["item"] as? JsonObject ?: return view
-                val item = parseItem(itemObj)
+                val parsed = parseItem(itemObj)
+                val item = if (parsed is ChatItem.ContextCompaction) parsed.copy(completed = true, failed = false) else parsed
                 updateTurn(view, turnId) { turn ->
                     val previous = turn.items.firstOrNull { it.id == item.id }
                     val merged = if (item is ChatItem.Reasoning && previous is ChatItem.Reasoning) {
@@ -312,7 +316,13 @@ object ThreadEventReducer {
 
             "turn/completed" -> {
                 val turnObj = params["turn"] as? JsonObject ?: return view
-                val completed = parseTurn(turnObj)
+                val parsed = parseTurn(turnObj)
+                val failed = parsed.status == "failed" || parsed.status == "interrupted" || parsed.error != null
+                val completed = parsed.copy(
+                    items = parsed.items.map { item ->
+                        if (item is ChatItem.ContextCompaction) item.copy(completed = true, failed = failed || item.failed) else item
+                    },
+                )
                 val turns = upsertCompletedTurn(view.turns, completed)
                 val active = if (view.activeTurnId == completed.id) null else view.activeTurnId
                 view.copy(turns = turns, activeTurnId = active)
@@ -360,6 +370,29 @@ object ThreadEventReducer {
 
             else -> view
         }
+    }
+
+    /** Marks any in-progress contextCompaction items as completed (used by thread/compacted). */
+    fun markCompactionsCompleted(view: ThreadView): ThreadView {
+        var changed = false
+        val turns = view.turns.map { turn ->
+            var turnChanged = false
+            val items = turn.items.map { item ->
+                if (item is ChatItem.ContextCompaction && !item.completed) {
+                    turnChanged = true
+                    item.copy(completed = true, failed = item.failed)
+                } else {
+                    item
+                }
+            }
+            if (turnChanged) {
+                changed = true
+                turn.copy(items = items)
+            } else {
+                turn
+            }
+        }
+        return if (changed) view.copy(turns = turns) else view
     }
 
     private fun updateTurn(view: ThreadView, turnId: String, transform: (TurnView) -> TurnView): ThreadView {

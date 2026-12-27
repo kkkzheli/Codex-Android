@@ -67,7 +67,7 @@
     <string name="session_confirm">确定</string>
     <string name="session_cancel">取消</string>
     <string name="session_reasoning_title">思考过程</string>
-    <string name="session_reasoning_streaming">思考中…</string>
+    <string name="session_reasoning_streaming">正在思考…</string>
     <string name="session_reasoning_detail">详细内容</string>
     <string name="session_reasoning_waiting">正在生成思考过程…</string>
     <string name="session_reasoning_toggle">展开或收起思考过程</string>

@@ -391,4 +391,36 @@ class SessionReducerTest {
         assertEquals("out", command.output)
         assertEquals(0, command.exitCode)
     }
+
+    @Test
+    fun context_compaction_shows_progress_until_completed() {
+        val v0 = started()
+        val v1 = ThreadEventReducer.apply(
+            v0,
+            msg("""{"method":"item/started","params":{"threadId":"t1","turnId":"u1","item":{"id":"c1","type":"contextCompaction"}}}"""),
+        )
+        val inProgress = v1.turns.single().items.single() as ChatItem.ContextCompaction
+        assertFalse(inProgress.completed)
+        assertFalse(inProgress.failed)
+
+        val v2 = ThreadEventReducer.apply(
+            v1,
+            itemCompleted("u1", """{"id":"c1","type":"contextCompaction"}"""),
+        )
+        val completed = v2.turns.single().items.single() as ChatItem.ContextCompaction
+        assertTrue(completed.completed)
+        assertFalse(completed.failed)
+
+        val v3 = ThreadEventReducer.apply(
+            started(),
+            msg("""{"method":"item/started","params":{"threadId":"t1","turnId":"u1","item":{"id":"c2","type":"contextCompaction"}}}"""),
+        )
+        val v4 = ThreadEventReducer.apply(
+            v3,
+            msg("""{"method":"turn/completed","params":{"threadId":"t1","turn":{"id":"u1","status":"failed","items":[{"id":"c2","type":"contextCompaction"}],"error":{"message":"boom"}}}}"""),
+        )
+        val failed = v4.turns.single().items.single() as ChatItem.ContextCompaction
+        assertTrue(failed.completed)
+        assertTrue(failed.failed)
+    }
 }

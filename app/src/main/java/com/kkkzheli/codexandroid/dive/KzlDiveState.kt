@@ -31,6 +31,39 @@ object KzlDiveState {
     private val _lastError = MutableStateFlow<String?>(null)
     val lastError: StateFlow<String?> = _lastError.asStateFlow()
 
+    /** Short, non-reasoning work summary shown in the kzldive floating bubble. */
+    private val _workSummary = MutableStateFlow("")
+    val workSummary: StateFlow<String> = _workSummary.asStateFlow()
+
+    private val _workActive = MutableStateFlow(false)
+    val workActive: StateFlow<Boolean> = _workActive.asStateFlow()
+
+    private var workSeq: Long = 0L
+
+    fun setWork(summary: String, active: Boolean): Long = synchronized(lock) {
+        workSeq += 1
+        _workSummary.value = summary
+        _workActive.value = active
+        workSeq
+    }
+
+    fun clearWorkIfSeq(seq: Long) {
+        synchronized(lock) {
+            if (workSeq == seq) {
+                _workSummary.value = ""
+                _workActive.value = false
+            }
+        }
+    }
+
+    fun resetWork() {
+        synchronized(lock) {
+            workSeq += 1
+            _workSummary.value = ""
+            _workActive.value = false
+        }
+    }
+
     @Volatile
     var latestFramePath: String? = null
         private set
@@ -73,6 +106,7 @@ object KzlDiveState {
         latestFrameAt = 0L
         audioActive = false
         _lastError.value = null
+        resetWork()
     }
 
     fun addEvent(type: String, text: String, framePath: String? = latestFramePath): DiveEvent {

@@ -16,6 +16,7 @@ import com.kkkzheli.codexandroid.chatgpt.ChatGptClient
 import com.kkkzheli.codexandroid.chatgpt.ChatGptMessage
 import com.kkkzheli.codexandroid.chatgpt.ChatGptStreamEvent
 import com.kkkzheli.codexandroid.logs.AppLog
+import com.kkkzheli.codexandroid.protocol.ChatItem
 import com.kkkzheli.codexandroid.protocol.ModelInfo
 import com.kkkzheli.codexandroid.protocol.RunMode
 import com.kkkzheli.codexandroid.protocol.ThreadEventReducer
@@ -30,6 +31,8 @@ import com.kkkzheli.codexandroid.runtime.ProotCommand
 import com.kkkzheli.codexandroid.runtime.RuntimeBootstrap
 import com.kkkzheli.codexandroid.phone.ImageCapability
 import com.kkkzheli.codexandroid.phone.PhoneBridgeServer
+import com.kkkzheli.codexandroid.dive.KzlDiveService
+import com.kkkzheli.codexandroid.dive.KzlDiveState
 import com.kkkzheli.codexandroid.bridge.ProviderBridgeServer
 import com.kkkzheli.codexandroid.providers.CustomModelProvider
 import com.kkkzheli.codexandroid.providers.ModelProviders
@@ -239,10 +242,14 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             "thread/compacted" -> {
                 val params = message["params"] as? JsonObject
                 AppLog.log("INFO", "compact", "thread/compacted keys=${params?.keys?.joinToString(",")}")
-                _state.update {
-                    it.copy(notice = L10n.t("上下文压缩完成", "上下文壓縮完成", "Context compacted"))
-                }
                 compactPendingThreadId = null
+                _state.update { current ->
+                    val updated = current.threadView?.let { ThreadEventReducer.markCompactionsCompleted(it) }
+                    current.copy(
+                        threadView = updated ?: current.threadView,
+                        notice = L10n.t("上下文压缩完成", "上下文壓縮完成", "Context compacted"),
+                    )
+                }
                 refreshCurrentThreadUsage()
             }
 
@@ -270,7 +277,16 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                 }
                 val method = message.string("method")
                 if (method == "turn/completed") refreshUsage()
-                if (compactPendingThreadId != null && (method == "turn/completed" || method == "item/completed")) {
+                updateKzldiveWorkStatus(_state.value.threadView)
+                val completedItemType = if (method == "item/completed") {
+                    ((message["params"] as? JsonObject)?.get("item") as? JsonObject)?.string("type")
+                } else {
+                    null
+                }
+                // Only the actual compaction completion (item/completed for contextCompaction or
+                // the compaction turn finishing) may clear the "compacting" notice.
+                val compactionDone = method == "turn/completed" || (method == "item/completed" && completedItemType == "contextCompaction")
+                if (compactPendingThreadId != null && compactionDone) {
                     val pending = compactPendingThreadId
                     val activeId = _state.value.threadView?.threadId ?: currentSessionThreadId()
                     if (pending == null || pending == activeId) {
@@ -1269,6 +1285,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                             current.copy(sending = false, attachments = emptyList())
                         }
                     }
+                    updateKzldiveWorkStatus(_state.value.threadView)
                 }
                 .onFailure { failure ->
                     _state.update {
@@ -1423,6 +1440,62 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
 
     fun closeMcpDialog() {
         _state.update { it.copy(mcpDialogOpen = false) }
+    }
+
+    private fun updateKzldiveWorkStatus(view: ThreadView?) {
+        if (!KzlDiveState.active.value) return
+        val activeTurn = view?.activeTurnId?.let { id -> view.turns.firstOrNull { it.id == id } }
+        if (activeTurn != null) {
+            KzlDiveState.setWork(summarizeTurnForBubble(activeTurn), true)
+            return
+        }
+        if (!KzlDiveState.workActive.value) return
+        val seq = KzlDiveState.setWork(
+            L10n.t("✓ 当前任务已完成", "✓ 目前任務已完成", "✓ Current task completed"),
+            false,
+        )
+        viewModelScope.launch {
+            delay(4_500L)
+            KzlDiveState.clearWorkIfSeq(seq)
+        }
+    }
+
+    private fun summarizeTurnForBubble(turn: TurnView): String {
+        val tool = turn.items.lastOrNull { it is ChatItem.McpToolCall && it.status == "inProgress" } as? ChatItem.McpToolCall
+        if (tool != null) {
+            val server = tool.server.ifBlank { "MCP" }
+            val name = tool.tool.ifBlank { tool.actionName ?: "tool" }
+            if (server == "kzldive" && name == "next_event") {
+                return L10n.t("kzldive 正在监听语音指令…", "kzldive 正在監聽語音指令…", "kzldive is listening for voice commands…")
+            }
+            if (server == "kzldive" && name == "start_session") {
+                return L10n.t("正在启动 kzldive 实时监听…", "正在啟動 kzldive 即時監聽…", "Starting kzldive live session…")
+            }
+            if (server == "kzlphoneuse" && name == "generate_image") {
+                return L10n.t("正在生成图片…", "正在產生圖片…", "Generating an image…")
+            }
+            return L10n.t("正在执行 $server · $name", "正在執行 $server · $name", "Running $server · $name")
+        }
+        val agent = turn.items.lastOrNull { it is ChatItem.AgentMessage && it.text.isNotBlank() } as? ChatItem.AgentMessage
+        if (agent != null) {
+            val line = agent.text.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
+            if (line.isNotEmpty()) {
+                return L10n.t("正在处理：${line.take(28)}", "正在處理：${line.take(28)}", "Working: ${line.take(28)}")
+            }
+        }
+        val command = turn.items.lastOrNull { it is ChatItem.CommandExecution && it.status == "inProgress" } as? ChatItem.CommandExecution
+        if (command != null) {
+            val cmd = command.command.lineSequence().firstOrNull()?.trim().orEmpty().take(24)
+            return if (cmd.isNotEmpty()) {
+                L10n.t("正在运行：$cmd", "正在執行：$cmd", "Running: $cmd")
+            } else {
+                L10n.t("正在执行命令…", "正在執行指令…", "Running a command…")
+            }
+        }
+        if (turn.items.any { it is ChatItem.FileChange && it.status == "inProgress" }) {
+            return L10n.t("正在修改文件…", "正在修改檔案…", "Editing files…")
+        }
+        return L10n.t("正在处理任务…", "正在處理任務…", "Working on the task…")
     }
 
     private fun refreshCurrentThreadUsage() {
@@ -1594,6 +1667,40 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    private fun runKzldiveSlash(arg: String) {
+        if (KzlDiveState.active.value) {
+            KzlDiveService.stop(getApplication())
+            _state.update { it.copy(notice = L10n.t("已停止 kzldive 实时监听", "已停止 kzldive 即時監聽", "kzldive live session stopped")) }
+            return
+        }
+        val prompt = buildString {
+            append(
+                L10n.t(
+                    "请使用 kzldive MCP 开启实时监听：先调用 kzldive.start_session（等待我在系统弹窗中允许录屏授权，如提示缺少悬浮窗权限请先引导我开启），然后循环调用 kzldive.next_event 监听我的语音指令；收到指令后用 kzlphoneuse 读屏、点击、滑动或输入完成操作，再继续监听；当我说停止时调用 kzldive.stop_session。",
+                    "請使用 kzldive MCP 開啟即時監聽：先呼叫 kzldive.start_session（等待我在系統彈窗中允許錄屏授權，如提示缺少懸浮窗權限請先引導我開啟），然後循環呼叫 kzldive.next_event 監聽我的語音指令；收到指令後用 kzlphoneuse 讀屏、點擊、滑動或輸入完成操作，再繼續監聽；當我說停止時呼叫 kzldive.stop_session。",
+                    "Use the kzldive MCP to start live listening: first call kzldive.start_session (wait for me to approve screen capture; if overlay permission is missing, guide me to enable it), then loop calling kzldive.next_event to listen for my voice commands; when a command arrives, use kzlphoneuse read_screen/tap/swipe/type to act on the phone and keep listening; when I say stop, call kzldive.stop_session.",
+                ),
+            )
+            if (arg.isNotBlank()) append(" " + arg)
+        }
+        _state.update { it.copy(input = prompt) }
+        send()
+    }
+
+    private fun runKzlphoneuseSlash(arg: String) {
+        if (arg.isBlank()) {
+            _state.update { it.copy(input = L10n.t("请使用 kzlphoneuse 手机操控 MCP：", "請使用 kzlphoneuse 手機操控 MCP：", "Use kzlphoneuse phone-control MCP: ")) }
+            return
+        }
+        val prompt = L10n.t(
+            "请使用 kzlphoneuse 手机操控 MCP 完成：$arg（先调用 accessibility_status 检查无障碍；如未开启请调用 open_accessibility_settings 引导我授权，然后再用 read_screen/tap/swipe/type_text 等工具操作）",
+            "請使用 kzlphoneuse 手機操控 MCP 完成：$arg（先呼叫 accessibility_status 檢查無障礙；如未開啟請呼叫 open_accessibility_settings 引導我授權，然後再用 read_screen/tap/swipe/type_text 等工具操作）",
+            "Use the kzlphoneuse phone-control MCP to: $arg (first call accessibility_status; if disabled, call open_accessibility_settings to guide me to enable it, then use read_screen/tap/swipe/type_text to act)",
+        )
+        _state.update { it.copy(input = prompt) }
+        send()
+    }
+
     fun setThreadGoal(objective: String) {
         if (objective.isBlank()) return
         if (engine.state.value !is CodexEngine.State.Ready) {
@@ -1626,6 +1733,8 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             SlashCommand.STATUS -> openStatusDialog()
             SlashCommand.USAGE -> openUsageDialog()
             SlashCommand.MCP -> openMcpDialog()
+            SlashCommand.KZLDIVE -> runKzldiveSlash(arg)
+            SlashCommand.KZLPHONEUSE -> runKzlphoneuseSlash(arg)
             SlashCommand.NEW -> {
                 _state.update { it.copy(input = "") }
                 newThread()

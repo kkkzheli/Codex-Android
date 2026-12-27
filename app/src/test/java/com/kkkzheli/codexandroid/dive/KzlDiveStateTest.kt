@@ -54,4 +54,17 @@ class KzlDiveStateTest {
         assertTrue(KzlDiveState.requestConsent())
         assertEquals(1, calls)
     }
+
+    @Test
+    fun workSummaryOnlyClearedByLatestSequence() {
+        val first = KzlDiveState.setWork("正在处理任务…", true)
+        assertTrue(KzlDiveState.workActive.value)
+        assertEquals("正在处理任务…", KzlDiveState.workSummary.value)
+        val second = KzlDiveState.setWork("✓ 当前任务已完成", false)
+        KzlDiveState.clearWorkIfSeq(first)
+        assertEquals("✓ 当前任务已完成", KzlDiveState.workSummary.value)
+        KzlDiveState.clearWorkIfSeq(second)
+        assertEquals("", KzlDiveState.workSummary.value)
+        assertTrue(!KzlDiveState.workActive.value)
+    }
 }

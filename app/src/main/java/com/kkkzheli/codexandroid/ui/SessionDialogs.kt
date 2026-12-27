@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -326,38 +327,41 @@ fun SlashCommandPopup(matches: List<SlashCommand>, onPick: (SlashCommand) -> Uni
                 .padding(horizontal = 6.dp, vertical = 4.dp),
         ) {
             matches.forEach { cmd ->
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
                         .clickable { onPick(cmd) }
                         .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = cmd.command,
-                        fontSize = 13.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = CodexColors.AccentSoft,
-                    )
-                    Spacer(Modifier.height(0.dp))
-                    Box(modifier = Modifier.padding(start = 10.dp).weight(1f)) {
-                        Column {
-                            Text(
-                                text = cmd.title,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = CodexColors.TextPrimary,
-                            )
-                            Text(
-                                text = cmd.description,
-                                fontSize = 12.sp,
-                                color = CodexColors.TextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = cmd.command,
+                            fontSize = 13.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = CodexColors.AccentSoft,
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = cmd.title,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = CodexColors.TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
                     }
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = cmd.description,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        color = CodexColors.TextMuted,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 4.dp),
+                    )
                 }
             }
         }

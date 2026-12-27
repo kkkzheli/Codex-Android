@@ -801,7 +801,7 @@ fun ChatGptThinkingRow(
     streaming: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    var expanded by remember { mutableStateOf(true) }
+    var expanded by remember { mutableStateOf(false) }
     val label = summary?.takeIf { it.isNotBlank() }
         ?: stringResource(if (streaming) R.string.chatgpt_thinking_streaming else R.string.chatgpt_thinking_toggle)
     val hasDetail = !content.isNullOrBlank()

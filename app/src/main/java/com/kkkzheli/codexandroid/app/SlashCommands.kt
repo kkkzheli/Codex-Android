@@ -26,6 +26,8 @@ enum class SlashCommand(
     STATUS("/status", "会话状态", "會話狀態", "Session status", "查看线程 ID、上下文占用与额度", "檢視執行緒 ID、上下文佔用與額度", "View thread ID, context usage and quota"),
     USAGE("/usage", "剩余用量", "剩餘用量", "Remaining usage", "查看额度与 Token 统计", "檢視額度與 Token 統計", "View quota and token statistics"),
     MCP("/mcp", "MCP 服务", "MCP 服務", "MCP servers", "查看已连接的 MCP 服务与工具", "檢視已連線的 MCP 服務與工具", "View connected MCP servers and tools"),
+    KZLDIVE("/kzldive", "实时监听 · 内置 MCP", "即時監聽 · 原創 MCP", "Live mode · built-in MCP", "kzldive 内置 MCP：持续监听麦克风并获取屏幕画面，用语音实时操控手机；再次输入可停止", "kzldive 原創 MCP：持續監聽麥克風並取得畫面，用語音即時操控手機；再次輸入可停止", "kzldive built-in MCP: continuously listen to the mic and capture the screen to control the phone by voice; run again to stop"),
+    KZLPHONEUSE("/kzlphoneuse", "手机操控 · 内置 MCP", "手機操控 · 原創 MCP", "Phone use · built-in MCP", "kzlphoneuse 内置 MCP：无障碍点击、滑动、输入与读屏，直接操控本机 App；/kzlphoneuse 任务描述", "kzlphoneuse 原創 MCP：無障礙點擊、滑動、輸入與讀屏，直接操控本機 App；/kzlphoneuse 任務描述", "kzlphoneuse built-in MCP: accessibility tap, swipe, type and read screen to operate apps on this phone; /kzlphoneuse <task>", takesArg = true),
     NEW("/new", "新对话", "新對話", "New chat", "开始一个新的 Codex 对话", "開始一個新的 Codex 對話", "Start a new Codex conversation"),
     CLEAR("/clear", "清空输入", "清空輸入", "Clear input", "清空输入框内容", "清空輸入框內容", "Clear the composer"),
     SETTINGS("/settings", "设置", "設定", "Settings", "打开设置", "開啟設定", "Open settings"),

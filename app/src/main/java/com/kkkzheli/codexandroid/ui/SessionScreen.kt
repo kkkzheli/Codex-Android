@@ -1005,7 +1005,7 @@ private fun ChatItemView(item: ChatItem, onReauthMcp: ((String) -> Unit)? = null
         is ChatItem.WebSearch -> WebSearchCard(item)
         is ChatItem.ImageGeneration -> ImageGenerationCard(item)
         is ChatItem.ImageView -> ImageViewCard(item)
-        is ChatItem.ContextCompaction -> ContextCompactionCard()
+        is ChatItem.ContextCompaction -> ContextCompactionCard(item)
         is ChatItem.ReviewMode -> ReviewModeCard(item)
         is ChatItem.CollabAgentCall -> CollabAgentCard(item)
         is ChatItem.Hidden -> Unit

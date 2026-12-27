@@ -82,7 +82,11 @@ sealed interface ChatItem {
         val inlineResult: String? = null,
     ) : ChatItem
 
-    data class ContextCompaction(override val id: String) : ChatItem
+    data class ContextCompaction(
+        override val id: String,
+        val completed: Boolean = false,
+        val failed: Boolean = false,
+    ) : ChatItem
 
     data class ReviewMode(
         override val id: String,
