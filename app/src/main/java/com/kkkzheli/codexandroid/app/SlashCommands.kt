@@ -39,6 +39,9 @@ enum class SlashCommand(
     /** The two built-in built-in MCPs are highlighted with a distinct color in slash menus. */
     val isBuiltInMcp: Boolean get() = this == KZLDIVE || this == KZLPHONEUSE
 
+    /** Only `/goal` needs a non-empty argument hint; other argument commands prefill instead. */
+    fun needsArgumentHint(arg: String): Boolean = this == GOAL && arg.isBlank()
+
     companion object {
         /** Returns the matching command for an input starting with "/", plus the trailing argument. */
         fun parse(input: String): Pair<SlashCommand, String>? {

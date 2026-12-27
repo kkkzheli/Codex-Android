@@ -322,7 +322,7 @@ fun SessionScreen(
 
             Box(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    if (contextInfo != null && !workTab) {
+                    if (contextInfo != null && view != null && !workTab) {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(end = 16.dp, bottom = 2.dp),
                             horizontalArrangement = Arrangement.End,
@@ -362,7 +362,7 @@ fun SessionScreen(
                                         composerPopup = ComposerPopup.Model
                                     }
 
-                                    cmd.takesArg && arg.isBlank() -> {
+                                    cmd.needsArgumentHint(arg) -> {
                                         toast(context, context.getString(R.string.slash_goal_hint))
                                     }
 

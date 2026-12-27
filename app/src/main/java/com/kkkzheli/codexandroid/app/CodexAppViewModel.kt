@@ -812,14 +812,8 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
 
     fun newThread() {
         if (navigator.current == Screen.Session(null)) {
-            _state.update {
-                it.copy(
-                    threadView = null,
-                    threadError = null,
-                    threadLoading = false,
-                    pendingApprovals = emptyList(),
-                )
-            }
+            _state.update { it.withoutActiveThread() }
+            KzlDiveState.setWorkTokens(null)
             return
         }
         navigateToHome()
@@ -973,7 +967,8 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                         // conversation that was started there (its screen threadId is still null);
                         // only popping back out of an opened thread clears it.
                         if (previous is Screen.Session) {
-                            _state.update { it.copy(threadView = null, threadError = null, threadLoading = false) }
+                            _state.update { it.withoutActiveThread() }
+                            KzlDiveState.setWorkTokens(null)
                         } else {
                             _state.update { it.copy(threadError = null) }
                         }
@@ -991,14 +986,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
     private fun navigateToHome() {
         navigator.reset(Screen.Session(null))
         _state.update {
-            it.copy(
-                threadView = null,
-                threadLoading = false,
-                threadError = null,
-                pendingApprovals = emptyList(),
-                sending = false,
-                threadTokenUsage = null,
-            )
+            it.withoutActiveThread().copy(sending = false)
         }
         KzlDiveState.setWorkTokens(null)
         syncNavigation()

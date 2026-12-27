@@ -22,6 +22,19 @@ class SlashCommandTest {
     }
 
     @Test
+    fun blank_argument_hint_only_applies_to_goal() {
+        val (phoneUse, phoneArg) = SlashCommand.parse("/kzlphoneuse")!!
+        assertEquals(SlashCommand.KZLPHONEUSE, phoneUse)
+        assertEquals("", phoneArg)
+        assertTrue(!phoneUse.needsArgumentHint(phoneArg))
+
+        val (goal, goalArg) = SlashCommand.parse("/goal")!!
+        assertEquals(SlashCommand.GOAL, goal)
+        assertTrue(goal.needsArgumentHint(goalArg))
+        assertTrue(!goal.needsArgumentHint("ship it"))
+    }
+
+    @Test
     fun palette_matches_prefix_while_typing_commands() {
         assertEquals(
             listOf(SlashCommand.MODEL, SlashCommand.MCP),

@@ -134,4 +134,13 @@ data class AppUiState(
     val mcpMessage: String? = null,
     val mcpAuthPending: String? = null,
     val notice: String? = null,
-)
+) {
+    /** Clears per-conversation view state so a new chat never shows the previous thread's stats. */
+    fun withoutActiveThread(): AppUiState = copy(
+        threadView = null,
+        threadLoading = false,
+        threadError = null,
+        pendingApprovals = emptyList(),
+        threadTokenUsage = null,
+    )
+}
