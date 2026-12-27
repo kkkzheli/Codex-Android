@@ -63,6 +63,13 @@
 - 实测：同一旧线程上下文占用由错误的 39%（累计 379k / 950k）修正为真实 20%（最近请求 190k / 950k）；新 GPT 线程压缩前后均正确刷新（13k→15k/258k≈5%），压缩提示正常消失且不再残留。
 - 更新 `UsageParsingTest`、`SessionReducerTest` 覆盖 `last` 用量与压缩后上下文缩小场景。
 
+### Fixed — kzldive MCP 工具无法启动 / 1M 上下文开关 / 压缩实测
+
+- **kzldive 无法启动**：`kzldive_mcp.py` 将 MCP 工具名 `start_session` / `status` / `next_event` / `get_frame` / `stop_session` 原样发给手机桥接，而桥接端点为 `kzldive_*`，导致引擎始终收到 `unknown tool: start_session`。现已加入工具名到桥接端点的映射；MCP 端到端实测 `start_session` 弹出系统录屏授权并返回 `active=true`、`status` 显示 `audio_active=true`、`get_frame` 返回文本+JPEG 图片内容、`stop_session` 正常停止。
+- **1M 上下文开关**：模型厂商编辑弹窗新增「支持 1M 上下文」复选框（所有模板与自定义模板均显示）；勾选后上下文窗口写入 `1,000,000`（1M，模板默认更高如 1,048,576 时保留更高值），不勾选恢复模板默认值；摘要实时显示 `272K → 1M`。真机实测选择 OpenAI API 模板（默认 272K）勾选后保存，静态模型目录中 `gpt-6.3-astra` / `gpt-6.2-sol` 等 `context_window` 写为 `1000000`。
+- **上下文压缩实测与百分比显示**：在 235,278 Token（24%）的大线程执行压缩后，用量事件更新为 50,858 → 8,166 Token（约 1%），压缩真实生效；上下文百分比改为四舍五入且非零时至少显示 1%（避免 0.86% 显示成 0%）。小线程压缩后上下文会停在约 12–15K 的 Codex 工具/系统提示基线，属于引擎行为。
+- 新增 `ProviderTemplatesTest.one_million_context_toggle_enables_at_least_1m_for_all_templates`，并加强 `KzlDiveMcpTest` 断言 MCP 工具到桥接端点的映射。
+
 ## 0.2.4 — 2026-12-26
 
 **修复屏幕上的模型元数据警告、bubblewrap 报错、模型目录刷新超时与桥接思考事件顺序错误；新增 11 个主流厂商一键模板与 Anthropic Messages / OpenAI 兼容 Chat 本机桥接；各厂商推理强度档位与默认值按官方文档逐一匹配并移除「关闭」档；模型 ID 支持一键联网查询并自动填入；模型菜单彻底区分「模型类型」与「模型来源」，自定义模型支持推理强度；修复自定义厂商线程不显示在历史列表的问题。** `versionCode 6`，`versionName 0.2.4`。

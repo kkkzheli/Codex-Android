@@ -203,6 +203,13 @@ def _handle_tools_call(params):
     known = {t["name"] for t in TOOLS}
     if name not in known:
         return {"content": [{"type": "text", "text": "unknown kzldive tool: %s" % name}], "isError": True}
+    bridge_tools = {
+        "start_session": "kzldive_request_start",
+        "stop_session": "kzldive_stop",
+        "status": "kzldive_status",
+        "next_event": "kzldive_next_event",
+        "get_frame": "kzldive_get_frame",
+    }
     try:
         timeout = 25
         if name == "start_session":
@@ -216,7 +223,7 @@ def _handle_tools_call(params):
             args = dict(args)
             args["timeout_ms"] = wait_ms
             timeout = wait_ms / 1000.0 + 15
-        out = _call_bridge(name, args, timeout)
+        out = _call_bridge(bridge_tools.get(name, name), args, timeout)
         b64 = None
         if name == "get_frame" and isinstance(out, dict):
             b64 = out.pop("image_base64", None)

@@ -38,12 +38,14 @@ import com.kkkzheli.codexandroid.app.McpServerEntry
 import com.kkkzheli.codexandroid.app.SlashCommand
 import com.kkkzheli.codexandroid.ui.theme.CodexColors
 import com.kkkzheli.codexandroid.usage.UsageFormat
+import kotlin.math.roundToInt
 
 fun contextPercentUsed(state: AppUiState): Int? {
     val usage = state.threadTokenUsage ?: return null
     val window = usage.contextWindow ?: return null
     if (window <= 0) return null
-    return ((usage.contextTokens * 100) / window).toInt().coerceIn(0, 100)
+    if (usage.contextTokens <= 0) return 0
+    return ((usage.contextTokens * 100.0) / window).roundToInt().coerceIn(1, 100)
 }
 
 @Composable

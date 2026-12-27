@@ -21,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -386,8 +387,15 @@ private fun ProviderEditorDialog(
     var format by remember { mutableStateOf(initial.format) }
     var efforts by remember { mutableStateOf(initial.efforts) }
     var defaultEffort by remember { mutableStateOf(initial.defaultEffort) }
-    var contextWindow by remember { mutableStateOf(initial.contextWindow) }
     var templateKey by remember { mutableStateOf(initial.templateKey) }
+    val initialTemplateDefault = remember {
+        ProviderTemplates.all.firstOrNull { it.key == initial.templateKey }?.contextWindow ?: initial.contextWindow
+    }
+    var support1m by remember { mutableStateOf(ProviderTemplates.supports1m(initial.contextWindow)) }
+    var baseContextWindow by remember {
+        mutableStateOf(if (ProviderTemplates.supports1m(initial.contextWindow)) initialTemplateDefault else initial.contextWindow)
+    }
+    var contextWindow by remember { mutableStateOf(initial.contextWindow) }
     var showKey by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var fetchingModels by remember { mutableStateOf(false) }
@@ -403,7 +411,9 @@ private fun ProviderEditorDialog(
         format = template.format
         efforts = template.efforts
         defaultEffort = template.defaultEffort
-        contextWindow = template.contextWindow
+        baseContextWindow = template.contextWindow
+        support1m = ProviderTemplates.supports1m(template.contextWindow)
+        contextWindow = ProviderTemplates.effectiveContextWindow(baseContextWindow, support1m)
         fetchMessage = null
         fetchError = null
         if (template.isCustom) {
@@ -649,14 +659,52 @@ private fun ProviderEditorDialog(
                         color = CodexColors.Danger,
                     )
                 }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable {
+                            val next = !support1m
+                            support1m = next
+                            contextWindow = ProviderTemplates.effectiveContextWindow(baseContextWindow, next)
+                        }
+                        .padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(
+                        checked = support1m,
+                        onCheckedChange = { next ->
+                            support1m = next
+                            contextWindow = ProviderTemplates.effectiveContextWindow(baseContextWindow, next)
+                        },
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = L10n.t("支持 1M 上下文", "支援 1M 上下文", "Supports 1M context"),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = CodexColors.TextPrimary,
+                        )
+                        Text(
+                            text = L10n.t(
+                                "勾选后上下文窗口设为 1M（1,000,000 Token）；不勾选使用模板默认值（${contextWindowLabel(baseContextWindow)}）。仅对支持 1M 上下文的模型生效。",
+                                "勾選後上下文視窗設為 1M（1,000,000 Token）；不勾選使用範本預設值（${contextWindowLabel(baseContextWindow)}）。僅對支援 1M 上下文的模型生效。",
+                                "When checked, the context window is set to 1M (1,000,000 tokens); otherwise the template default (${contextWindowLabel(baseContextWindow)}) is used. Only enable for models that support a 1M context.",
+                            ),
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp,
+                            color = CodexColors.TextMuted,
+                        )
+                    }
+                }
                 Text(
                     text = L10n.t(
                         "推理强度档位：${efforts.joinToString(" / ") { effortLabel(it) }} · 默认：${effortLabel(defaultEffort)}" +
-                            if (contextWindow > 0) " · 上下文：${contextWindow / 1000}K" else "",
+                            if (contextWindow > 0) " · 上下文：${contextWindowLabel(contextWindow)}" else "",
                         "推理強度檔位：${efforts.joinToString(" / ") { effortLabel(it) }} · 預設：${effortLabel(defaultEffort)}" +
-                            if (contextWindow > 0) " · 上下文：${contextWindow / 1000}K" else "",
+                            if (contextWindow > 0) " · 上下文：${contextWindowLabel(contextWindow)}" else "",
                         "Reasoning efforts: ${efforts.joinToString(" / ") { effortLabel(it) }} · default: ${effortLabel(defaultEffort)}" +
-                            if (contextWindow > 0) " · context: ${contextWindow / 1000}K" else "",
+                            if (contextWindow > 0) " · context: ${contextWindowLabel(contextWindow)}" else "",
                     ),
                     fontSize = 11.sp,
                     lineHeight = 16.sp,
@@ -722,6 +770,12 @@ private fun ProviderEditorDialog(
             }
         },
     )
+}
+
+internal fun contextWindowLabel(value: Int): String = when {
+    value <= 0 -> "—"
+    value >= 1_000_000 -> "${value / 1_000_000}M"
+    else -> "${value / 1000}K"
 }
 
 private fun providerErrorText(code: String): String = when (code) {

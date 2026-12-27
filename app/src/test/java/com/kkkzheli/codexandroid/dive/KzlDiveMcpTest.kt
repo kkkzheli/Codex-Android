@@ -46,6 +46,10 @@ class KzlDiveMcpTest {
             for (tool in listOf("start_session", "stop_session", "status", "next_event", "get_frame")) {
                 assertTrue(script.contains("\"$tool\""))
             }
+            // MCP tool names must be mapped to the bridge's kzldive_* endpoints.
+            for (endpoint in listOf("kzldive_request_start", "kzldive_stop", "kzldive_status", "kzldive_next_event", "kzldive_get_frame")) {
+                assertTrue(script.contains("\"$endpoint\""))
+            }
             val config = File(codexDir, "config.toml").readText()
             assertTrue(config.contains("[mcp_servers.kzldive]"))
             assertTrue(config.contains("args = [\"/root/.codex/kzldive_mcp.py\"]"))

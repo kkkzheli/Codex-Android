@@ -29,6 +29,14 @@ data class ProviderTemplate(
 }
 
 object ProviderTemplates {
+    const val ONE_M_CONTEXT = 1_000_000
+
+    fun supports1m(contextWindow: Int): Boolean = contextWindow >= ONE_M_CONTEXT
+
+    /** Context window written to the static model catalog: the 1M toggle enables at least 1,000,000 tokens. */
+    fun effectiveContextWindow(templateDefault: Int, support1m: Boolean): Int =
+        if (support1m) maxOf(ONE_M_CONTEXT, templateDefault) else templateDefault
+
     val all: List<ProviderTemplate> = listOf(
         ProviderTemplate(
             key = "openai-api",
