@@ -79,6 +79,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -103,9 +104,12 @@ import com.kkkzheli.codexandroid.R
 import com.kkkzheli.codexandroid.protocol.ChatItem
 import com.kkkzheli.codexandroid.protocol.FileChangeEntry
 import com.kkkzheli.codexandroid.protocol.PlanStep
+import com.kkkzheli.codexandroid.runtime.RuntimePaths
 import com.kkkzheli.codexandroid.ui.MarkdownText
 import com.kkkzheli.codexandroid.ui.formatDuration
 import com.kkkzheli.codexandroid.ui.theme.CodexColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 const val COLLAPSED_OUTPUT_LINES = 30
 const val MAX_OUTPUT_LINES = 200
@@ -632,6 +636,76 @@ private fun FileKindChip(kind: String) {
     }
 }
 
+private val GENERATED_IMAGE_PATH = Regex("\"path\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"")
+
+/** Extracts the saved file name from a `kzlphoneuse.generate_image` tool result. */
+internal fun generatedImageName(tool: String, resultText: String?): String? {
+    if (tool != "generate_image" || resultText.isNullOrBlank()) return null
+    // Older Codex app-server builds wrapped the MCP result JSON as an escaped string; unwrap a few
+    // levels so both the compact and the legacy escaped result formats resolve to the same path.
+    var normalized = resultText.replace("\\/", "/")
+    repeat(4) { normalized = normalized.replace("\\\"", "\"").replace("\\\\", "\\") }
+    val raw = GENERATED_IMAGE_PATH.find(normalized)?.groupValues?.get(1)?.replace("\\/", "/") ?: return null
+    if (!raw.startsWith("/root/workspace/generated/") || raw.contains("/../") || raw.endsWith("/..")) return null
+    val name = raw.substringAfterLast('/')
+    return name.takeIf { it.isNotBlank() && it != "." && it != ".." && it.matches(Regex("[A-Za-z0-9._-]+")) }
+}
+
+@Composable
+private fun GeneratedImagePreview(fileName: String) {
+    val context = LocalContext.current
+    var attempted by remember(fileName) { mutableStateOf(false) }
+    val bitmap by produceState<android.graphics.Bitmap?>(initialValue = null, fileName) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val file = File(RuntimePaths.from(context).rootfs, "root/workspace/generated/$fileName")
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(file.absolutePath, bounds)
+                var sample = 1
+                while (bounds.outWidth / sample > 2560 || bounds.outHeight / sample > 2560) sample *= 2
+                BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
+            }.getOrNull()
+        }
+        attempted = true
+    }
+    val image = bitmap
+    if (image != null) {
+        Image(
+            bitmap = image.asImageBitmap(),
+            contentDescription = L10n.t("生成的图片", "生成的圖片", "Generated image"),
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 440.dp)
+                .clip(RoundedCornerShape(12.dp)),
+        )
+    } else {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(180.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color(0xFF1E1E1E)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (attempted) {
+                Icon(
+                    imageVector = Icons.Outlined.Image,
+                    contentDescription = null,
+                    tint = CodexColors.TextSecondary,
+                    modifier = Modifier.size(28.dp),
+                )
+            } else {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(22.dp),
+                    strokeWidth = 2.dp,
+                    color = CodexColors.Accent,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 fun McpToolCallCard(
     item: ChatItem.McpToolCall,
@@ -645,6 +719,7 @@ fun McpToolCallCard(
     val toolLabel = item.actionName?.takeIf { it.isNotBlank() }?.let { "${item.tool} · ${it}" } ?: item.tool.replace('.', ' ').replace('_', ' ')
     val failed = item.status == "failed" || !item.error.isNullOrBlank()
     val inProgress = item.status == "inProgress"
+    val generatedImage = remember(item.resultText) { generatedImageName(item.tool, item.resultText) }
     val error = item.error?.takeIf { it.isNotBlank() }
     val reauthNeedle = error.orEmpty() + "\n" + item.resultText.orEmpty()
     val needsReauth = item.reauthUrl != null ||
@@ -734,6 +809,9 @@ fun McpToolCallCard(
                     modifier = Modifier.size(18.dp),
                     tint = CodexColors.TextMuted,
                 )
+            }
+            if (generatedImage != null && !inProgress) {
+                GeneratedImagePreview(fileName = generatedImage)
             }
             if (inProgress) {
                 val progressLine = item.progress.lastOrNull()

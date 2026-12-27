@@ -44,11 +44,7 @@ fun rememberAccessibilityEnabled(): Boolean {
 
 /** Opens the system Accessibility settings page where the user enables "Codex". */
 fun openAccessibilitySettings(context: android.content.Context) {
-    runCatching {
-        context.startActivity(
-            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-        )
-    }
+    AccessibilityStatus.openSettings(context)
 }
 
 /**

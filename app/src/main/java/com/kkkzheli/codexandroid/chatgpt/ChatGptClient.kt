@@ -7,6 +7,8 @@ import java.io.IOException
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.Proxy
+import java.net.InetSocketAddress
+import java.net.URLEncoder
 import java.net.URL
 import java.util.TimeZone
 import java.util.UUID
@@ -317,6 +319,248 @@ class ChatGptClient(
     suspend fun deleteConversation(id: String) = flowOnIo {
         requestText("/backend-api/conversation/id/$id", "DELETE", null, mapOf("Accept" to "*/*"))
         Unit
+    }
+
+    /**
+     * Generates an image through ChatGPT's web image pipeline (`/backend-api/f/conversation`
+     * with `system_hints: ["picture_v2"]`, which is what ChatGPT's Images 2.6 web UI uses and
+     * works for Free accounts where the Codex images endpoint returns 403). Returns the image
+     * bytes (PNG/JPEG/WebP).
+     */
+    suspend fun generateImageViaWeb(prompt: String): ByteArray = flowOnIo {
+        if (prompt.isBlank()) throw ChatGptApiException(400, "empty_prompt", L10n.t("提示词为空", "提示詞為空", "Prompt is empty"))
+        val creds = requireCredentials()
+        val sentinel = freshSentinelHeaders()
+        val nowSeconds = System.currentTimeMillis() / 1000.0
+        val timezone = TimeZone.getDefault()
+        val timezoneName = timezone.getID()
+        val timezoneOffsetMin = -timezone.getOffset(System.currentTimeMillis()) / 60000
+        val promptId = UUID.randomUUID().toString()
+        val turnTraceId = UUID.randomUUID().toString()
+        val webHeaders = mapOf(
+            "originator" to "Codex Browser",
+            "x-openai-web-frontend" to "codex_webview",
+            "x-openai-codex-window-type" to "browser",
+            "x-oai-mcp-form-version" to "2",
+            "x-oai-turn-trace-id" to turnTraceId,
+            "x-openai-rate-limit-join-workspace" to "1",
+            "x-openai-rejoin-pro-cta" to "1",
+        )
+
+        val prepareBody = buildJsonObject {
+            put("client_prepare_state", "sent")
+            put("action", "next")
+            put("model", "auto")
+            put("parent_message_id", "client-created-root")
+            put("timezone", timezoneName)
+            put("timezone_offset_min", timezoneOffsetMin)
+            put("is_do_not_remember", false)
+            putJsonArray("system_hints") { add("picture_v2") }
+            putJsonArray("local_function_names") { add("local.continue_in_work") }
+            put("client_prepare_dispatch", "debounced")
+            put("client_prepare_source", "composer_editor_state")
+        }.toString()
+        val prepareRaw = requestText(
+            "/backend-api/f/conversation/prepare",
+            "POST",
+            prepareBody,
+            sentinel + webHeaders + mapOf("Accept" to "*/*"),
+        )
+        val conduitToken = runCatching {
+            (json.parseToJsonElement(prepareRaw).jsonObject["conduit_token"] as? JsonPrimitive)?.content
+        }.getOrNull().orEmpty()
+
+        val conversationBody = buildJsonObject {
+            putJsonObject("turn_attribution") { put("turn_trigger", "composer") }
+            put("action", "next")
+            putJsonArray("messages") {
+                addJsonObject {
+                    put("id", promptId)
+                    putJsonObject("author") { put("role", "user") }
+                    put("create_time", nowSeconds)
+                    putJsonObject("content") {
+                        put("content_type", "text")
+                        putJsonArray("parts") { add(prompt) }
+                    }
+                    putJsonObject("metadata") {
+                        putJsonObject("automation_creation_attribution") {
+                            put("origin", "conversation")
+                            put("flow_id", promptId)
+                        }
+                        putJsonArray("system_hints") { add("picture_v2") }
+                    }
+                    put("channel", JsonNull)
+                    put("recipient", "all")
+                    put("status", "finished_successfully")
+                    put("end_turn", JsonNull)
+                    put("update_time", JsonNull)
+                    put("weight", 1)
+                }
+            }
+            put("model", "auto")
+            put("parent_message_id", "client-created-root")
+            put("timezone", timezoneName)
+            put("timezone_offset_min", timezoneOffsetMin)
+            put("is_do_not_remember", false)
+            putJsonArray("system_hints") { add("picture_v2") }
+            putJsonArray("local_function_names") { add("local.continue_in_work") }
+            putJsonArray("supported_encodings") { add("v1") }
+            putJsonArray("genui_state_snapshots") {}
+            put("client_prepare_state", "success")
+            put("stream", true)
+            putJsonObject("client_contextual_info") {
+                put("app_name", "chatgpt.com")
+                put("app_surface", "codex_browser")
+                put("has_web_push_capabilities", true)
+                put("web_push_notification_permission", "default")
+            }
+        }.toString()
+        val streamHeaders = LinkedHashMap<String, String>().apply {
+            putAll(sentinel)
+            putAll(webHeaders)
+            put("Accept", "text/event-stream")
+            put("x-openai-web-sse-compression", "identity")
+            if (conduitToken.isNotBlank()) put("x-conduit-token", conduitToken)
+        }
+        val connection = open(
+            "/backend-api/f/conversation",
+            "POST",
+            conversationBody,
+            streamHeaders,
+            connectTimeoutMs = 20_000,
+            readTimeoutMs = 120_000,
+        )
+        var conversationId: String? = null
+        val pointers = LinkedHashSet<String>()
+        val assistantText = StringBuilder()
+        try {
+            val status = connection.responseCode
+            if (status >= 400) throw errorFrom(connection)
+            val reader = BufferedReader(InputStreamReader(connection.inputStream, Charsets.UTF_8))
+            val data = StringBuilder()
+            var hasData = false
+            fun consume(payload: String) {
+                val trimmed = payload.trim()
+                if (trimmed.isEmpty() || trimmed == "v1") return
+                runCatching { json.parseToJsonElement(trimmed).jsonObject }.getOrNull()?.let { root ->
+                    if (conversationId == null) {
+                        conversationId = (root["conversation_id"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                            ?: ((root["v"] as? JsonObject)?.get("conversation_id") as? JsonPrimitive)?.takeIf { it.isString }?.content
+                    }
+                    if (conversationId == null) {
+                        conversationId = Regex("\"conversation_id\"\\s*:\\s*\"([^\"]+)\"").find(trimmed)?.groupValues?.get(1)
+                    }
+                    val message = root["message"] as? JsonObject
+                    if (message != null) {
+                        val role = ((message["author"] as? JsonObject)?.get("role") as? JsonPrimitive)?.content
+                        if (role == "assistant") {
+                            val parts = (message["content"] as? JsonObject)?.get("parts") as? JsonArray
+                            val text = parts?.joinToString("") { part ->
+                                (part as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
+                            }.orEmpty()
+                            if (text.isNotBlank() && !assistantText.endsWith(text)) assistantText.append(text)
+                        }
+                    }
+                    val op = (root["o"] as? JsonPrimitive)?.content
+                    val path = (root["p"] as? JsonPrimitive)?.content.orEmpty()
+                    val value = (root["v"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                    if (op == "append" && path.startsWith("/message/content/parts/") && value != null) {
+                        assistantText.append(value)
+                    }
+                }
+                ChatGptParsing.findGeneratedImagePointers(trimmed, requireGeneration = true).forEach(pointers::add)
+            }
+            while (true) {
+                coroutineContext.ensureActive()
+                val line = reader.readLine() ?: break
+                when {
+                    line.isEmpty() -> if (hasData) {
+                        consume(data.toString())
+                        data.setLength(0)
+                        hasData = false
+                    }
+                    line.startsWith(":") -> Unit
+                    line.startsWith("data:") -> {
+                        if (hasData) data.append('\n')
+                        data.append(line.removePrefix("data:").removePrefix(" "))
+                        hasData = true
+                    }
+                    else -> Unit
+                }
+            }
+            if (hasData) consume(data.toString())
+        } finally {
+            connection.disconnect()
+        }
+
+        // Some image turns finish asynchronously; poll the conversation for the tool image message.
+        if (pointers.isEmpty() && conversationId != null) {
+            repeat(20) { attempt ->
+                if (pointers.isNotEmpty()) return@repeat
+                if (attempt > 0) kotlinx.coroutines.delay(1_500)
+                runCatching {
+                    val raw = requestText(
+                        "/backend-api/conversations/$conversationId?num_turns=10&include_has_versions=true",
+                        "GET",
+                        headers = webHeaders + mapOf("Accept" to "application/json"),
+                    )
+                    ChatGptParsing.findGeneratedImagePointers(raw, requireGeneration = true).forEach(pointers::add)
+                }
+            }
+        }
+        val pointer = pointers.firstOrNull() ?: run {
+            val reply = assistantText.toString().trim().take(500)
+            val message = if (reply.isNotEmpty()) {
+                L10n.t(
+                    "ChatGPT 没有返回图片，回复内容：$reply",
+                    "ChatGPT 沒有回傳圖片，回覆內容：$reply",
+                    "ChatGPT did not return an image. Reply: $reply",
+                )
+            } else {
+                L10n.t("ChatGPT 没有返回图片（可能需要稍后再试或额度已用完）", "ChatGPT 沒有回傳圖片（可能需要稍後再試或額度已用完）", "ChatGPT returned no image (try again later or your image quota may be used up)")
+            }
+            throw ChatGptApiException(502, "no_image", message)
+        }
+        downloadGeneratedAsset(pointer, conversationId, webHeaders)
+    }
+
+    private fun downloadGeneratedAsset(pointer: String, conversationId: String?, extraHeaders: Map<String, String>): ByteArray {
+        val fileId = ChatGptParsing.assetFileId(pointer)
+            ?: throw ChatGptApiException(502, "bad_pointer", L10n.t("图片资源标识无效", "圖片資源識別無效", "Generated image pointer is invalid"))
+        val encoded = URLEncoder.encode(fileId, "UTF-8")
+        val query = if (conversationId.isNullOrBlank()) "" else "&conversation_id=${URLEncoder.encode(conversationId, "UTF-8")}"
+        val raw = requestText(
+            "/backend-api/files/download/$encoded?download_intent=false&inline=true$query",
+            "GET",
+            headers = extraHeaders + mapOf("Accept" to "*/*"),
+        )
+        val parsed = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull()
+        val downloadUrl = (parsed?.get("download_url") as? JsonPrimitive)?.takeIf { it.isString }?.content
+            ?: (parsed?.get("url") as? JsonPrimitive)?.takeIf { it.isString }?.content
+            ?: throw ChatGptApiException(502, "no_download_url", L10n.t("无法获取生成图片的下载地址", "無法取得生成圖片的下载位址", "Could not get the generated image download URL"))
+        val target = if (downloadUrl.startsWith("http://") || downloadUrl.startsWith("https://")) downloadUrl else baseUrl + downloadUrl
+        val connection = openAbsolute(target, extraHeaders + mapOf("Accept" to "image/*,*/*"))
+        try {
+            val status = connection.responseCode
+            if (status >= 400) throw errorFrom(connection)
+            return connection.inputStream.use { it.readBytes() }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun openAbsolute(url: String, headers: Map<String, String>): HttpURLConnection {
+        val creds = requireCredentials()
+        val target = URL(url)
+        val connection = (if (proxy() != null) target.openConnection(proxy()) else target.openConnection()) as HttpURLConnection
+        connection.requestMethod = "GET"
+        connection.connectTimeout = 30_000
+        connection.readTimeout = 120_000
+        connection.instanceFollowRedirects = false
+        connection.useCaches = false
+        for ((key, value) in baseHeaders(creds)) connection.setRequestProperty(key, value)
+        for ((key, value) in headers) connection.setRequestProperty(key, value)
+        return connection
     }
 
     fun streamConversation(

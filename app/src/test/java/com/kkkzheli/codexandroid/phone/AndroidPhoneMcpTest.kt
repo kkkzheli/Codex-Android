@@ -53,6 +53,7 @@ class AndroidPhoneMcpTest {
             assertTrue(scriptText.contains("\"read_screen\""))
             assertTrue(scriptText.contains("\"type_text\""))
             assertTrue(scriptText.contains("\"open_accessibility_settings\""))
+            assertTrue(scriptText.contains("\"generate_image\""))
             val config = File(codexDir, "config.toml").readText()
             assertTrue(config.contains("command = \"/usr/bin/python3\""))
             assertTrue(config.contains("args = [\"/root/.codex/kzlphoneuse_mcp.py\"]"))

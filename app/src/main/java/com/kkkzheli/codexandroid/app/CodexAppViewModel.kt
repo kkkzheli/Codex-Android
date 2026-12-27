@@ -28,6 +28,7 @@ import com.kkkzheli.codexandroid.runtime.PendingApproval
 import com.kkkzheli.codexandroid.runtime.ProcessRunner
 import com.kkkzheli.codexandroid.runtime.ProotCommand
 import com.kkkzheli.codexandroid.runtime.RuntimeBootstrap
+import com.kkkzheli.codexandroid.phone.ImageCapability
 import com.kkkzheli.codexandroid.phone.PhoneBridgeServer
 import com.kkkzheli.codexandroid.bridge.ProviderBridgeServer
 import com.kkkzheli.codexandroid.providers.CustomModelProvider
@@ -64,7 +65,10 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
     private val _state = MutableStateFlow(AppUiState())
     val state: StateFlow<AppUiState> = _state.asStateFlow()
 
-    private val phoneBridge = PhoneBridgeServer(application)
+    private val phoneBridge = PhoneBridgeServer(
+        application,
+        imageCapability = { ImageCapability.evaluate(_state.value.selectedProvider, _state.value.selectedModel) },
+    )
     private val providerBridge = ProviderBridgeServer(
         proxyUrl = { SystemProxy.detect(getApplication()) },
         logger = { level, message -> AppLog.log(level, "bridge", message) },

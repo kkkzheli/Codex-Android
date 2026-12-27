@@ -33,6 +33,16 @@
 - 新增 `AccessibilityStatus`：解析 `enabled_accessibility_services`（兼容完整/短组件名），并在 `ON_RESUME` 时自动刷新授权状态；用户在系统页开启后返回，弹窗自动消失。
 - kzlphoneuse MCP 新增 `open_accessibility_settings` 工具：模型调用 `accessibility_status` 得到 `enabled=false` 时可直接拉起系统无障碍设置页并提示用户授权。
 - 新增 `AccessibilityStatusTest` 覆盖服务列表解析。
+- 「去开启」优先跳转 Codex 专属无障碍详情页（`android.settings.ACCESSIBILITY_DETAILS_SETTINGS` + 组件 extra，Android 13+ 及部分厂商机型支持），不支持时自动回退系统无障碍列表页。
+
+### Added — GPT Image 2.6 内置生图（含免费账号回退与对话内联显示）
+
+- 修复「不具备生图能力 / 无法调用 gpt-image-2-6」：
+  - 新增 `kzlphoneuse.image_capability` 工具：生图前检查当前文本模型/来源是否具备生图能力（OpenAI GPT 模型可用；DeepSeek 等自定义纯文本模型返回 `supported:false` 并提示切换 GPT 模型），`generate_image` 内部再次校验，避免纯文本模型被要求生图时静默返回文字。
+  - 新增 `kzlphoneuse.generate_image` 工具与 `ImageGenerationClient`：优先调用 ChatGPT 托管的 Codex 图片接口（`/backend-api/codex/images/generations`，默认 `gpt-image-2.6-sunburst`，可选 `gpt-image-2.6-flare`、尺寸、质量、透明背景），生成结果保存到 `/root/workspace/generated/`。
+  - 免费 ChatGPT 账号在 Codex 图片接口会固定返回 403 `Forbidden`（Codex 生图按套餐限制）；遇到 403/404 时自动回退到 ChatGPT 网页端 Images 2.6 生图链路（`/backend-api/f/conversation` + `system_hints:["picture_v2"]`、Sentinel/PoW、conduit token、`image_asset_pointer` 解析与签名下载），真机免费账号实测可成功生成 PNG（约 14 秒 / 685KB）。
+  - 对话窗口内联显示生成图：MCP 工具结果只返回图片路径（此前 base64 会被 Codex app-server 当文本截断），App 在 `kzlphoneuse · generate_image` 工具卡片里直接读取本地文件并渲染大图（兼容旧版转义 JSON 结果），无需点开折叠详情。
+  - 新增 `ImageGenerationClientTest`、`ImageCapabilityTest`、`ChatGptImageParsingTest`、`GeneratedImageNameTest` 覆盖模型别名、能力判定、资产指针解析、路径安全与旧结果兼容。
 
 ## 0.2.4 — 2026-12-26
 

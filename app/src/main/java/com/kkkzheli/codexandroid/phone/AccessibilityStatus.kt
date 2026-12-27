@@ -3,6 +3,7 @@ package com.kkkzheli.codexandroid.phone
 
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.provider.Settings
 
 /** Read-only helpers for checking whether the kzlphoneuse accessibility service is enabled. */
@@ -40,5 +41,19 @@ object AccessibilityStatus {
             Settings.Secure.getString(resolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
         }.getOrNull()
         return isServiceListed(services, serviceComponent(context))
+    }
+
+    /**
+     * Tries to open this service's dedicated accessibility details page first (Android 13+ and
+     * some OEM builds), then falls back to the system accessibility service list.
+     */
+    fun openSettings(context: Context): Boolean {
+        val component = serviceComponent(context)
+        val detail = Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS")
+            .putExtra("android.provider.extra.ACCESSIBILITY_SERVICE_COMPONENT_NAME", component.flattenToString())
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (runCatching { context.startActivity(detail) }.isSuccess) return true
+        val list = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return runCatching { context.startActivity(list) }.isSuccess
     }
 }

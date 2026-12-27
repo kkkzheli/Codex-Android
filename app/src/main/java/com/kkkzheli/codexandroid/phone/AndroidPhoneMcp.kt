@@ -102,6 +102,10 @@ Clipboard / share:
 - `get_clipboard` / `set_clipboard` - read or write the phone clipboard.
 - `share_text` - open the Android share sheet with the given text.
 
+Image generation:
+- `image_capability` - check whether the current text model/provider can generate images (only OpenAI GPT models can; custom text-only providers like DeepSeek cannot). Call this FIRST whenever the user asks to draw/generate an image.
+- `generate_image` - generate a picture with OpenAI's built-in GPT Image 2.6 model (`gpt-image-2.6-sunburst` by default, `gpt-image-2.6-flare` for speed) using the signed-in ChatGPT account. Only call it when `image_capability` returns `supported: true`; it also re-checks and returns a clear error if the current model cannot generate images (in that case tell the user to switch to a GPT model such as gpt-6-luna, do not pretend you drew it). Pass `prompt` (describe the image in detail), optional `size` (e.g. 1024x1024, 1536x1024), `quality`, `background` and `model`. The image is saved under `/root/workspace/generated/` and shown inline in the chat as a tool result card. Never claim you cannot generate images when a GPT model is active.
+
 Important:
 - When the user wants something opened or done on their phone, call the `kzlphoneuse` tool directly; do not just describe steps and do not claim you cannot control the phone.
 - The cloud `browser_use` plugin (`mcp__codex_apps__browser_use_*`) drives a remote cloud browser, NOT the phone. Prefer `kzlphoneuse.open_url` / `search_web` for anything on the user's phone. If the user explicitly asks for Browser Use and the tool returns an authorization error, tell them to open `/mcp` in the app and tap the re-auth button next to `codex_apps`.
@@ -253,6 +257,26 @@ TOOLS = [
         "description": "Open the system Accessibility settings page so the user can enable Codex. Call this when accessibility_status returns enabled=false.",
         "inputSchema": {"type": "object", "properties": {}},
     },
+    {
+        "name": "image_capability",
+        "description": "Check whether the currently selected model/provider can generate images (requires an OpenAI GPT model). Call this before generate_image or when the user asks to draw something.",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "generate_image",
+        "description": "Generate an image with OpenAI's built-in GPT Image 2.6 model (gpt-image-2.6-sunburst, or gpt-image-2.6-flare for speed) using the signed-in ChatGPT account. Requires a GPT model as the current model; check image_capability first. Use this whenever the user asks to draw, paint, or generate a picture. The image is saved into the workspace and returned as an image.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "prompt": {"type": "string", "description": "detailed description of the image to generate"},
+                "model": {"type": "string", "description": "optional: gpt-image-2.6-sunburst (default, quality) or gpt-image-2.6-flare (fast)"},
+                "size": {"type": "string", "description": "optional size, e.g. 1024x1024, 1536x1024, 1024x1536, auto"},
+                "quality": {"type": "string", "description": "optional: auto, low, medium, high, xhigh, max"},
+                "background": {"type": "string", "description": "optional: opaque (default) or transparent"},
+            },
+            "required": ["prompt"],
+        },
+    },
 ]
 
 
@@ -264,7 +288,7 @@ def _bridge_base():
     return base.rstrip("/"), token
 
 
-def _call_bridge(tool, args):
+def _call_bridge(tool, args, timeout=25):
     import http.client
 
     base, token = _bridge_base()
@@ -272,7 +296,7 @@ def _call_bridge(tool, args):
     host = parsed.hostname or "127.0.0.1"
     port = parsed.port or 80
     body = json.dumps(args if isinstance(args, dict) else {}, ensure_ascii=False).encode("utf-8")
-    conn = http.client.HTTPConnection(host, port, timeout=25)
+    conn = http.client.HTTPConnection(host, port, timeout=timeout)
     try:
         conn.request(
             "POST",
@@ -307,7 +331,10 @@ def _handle_tools_call(params):
     if name not in known:
         return {"content": [{"type": "text", "text": "unknown kzlphoneuse tool: %s" % name}], "isError": True}
     try:
-        out = _call_bridge(name, args)
+        timeout = 180 if name == "generate_image" else 25
+        out = _call_bridge(name, args, timeout)
+        if name == "generate_image" and isinstance(out, dict):
+            out.pop("image_base64", None)
         text = json.dumps(out, ensure_ascii=False)
         is_err = isinstance(out, dict) and out.get("ok") is False
         return {"content": [{"type": "text", "text": text}], "isError": is_err}

@@ -72,6 +72,46 @@ fun chatGptModelLabel(slug: String): String {
 object ChatGptParsing {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
+    /**
+     * Finds generated-image asset pointers (`file-service://...` / `sediment://...`) in a
+     * conversation SSE payload or conversation JSON. Accepts only image_asset_pointer parts with
+     * generation metadata (or, as a fallback, any part carrying a pointer when [requireGeneration]
+     * is false) so user-uploaded attachments are never mistaken for generated results.
+     */
+    fun findGeneratedImagePointers(raw: String, requireGeneration: Boolean = false): List<String> = runCatching {
+        findGeneratedImagePointers(json.parseToJsonElement(raw), requireGeneration)
+    }.getOrDefault(emptyList())
+
+    fun findGeneratedImagePointers(element: JsonElement, requireGeneration: Boolean = false): List<String> {
+        val found = ArrayList<String>()
+        fun visit(node: JsonElement) {
+            when (node) {
+                is JsonObject -> {
+                    val contentType = (node["content_type"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                    if (contentType == "image_asset_pointer") {
+                        val pointer = (node["asset_pointer"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                        val generation = (node["metadata"] as? JsonObject)?.get("generation")
+                        val hasGeneration = generation != null && generation !is kotlinx.serialization.json.JsonNull
+                        if (!pointer.isNullOrBlank() && isImagePointer(pointer) && (!requireGeneration || hasGeneration)) {
+                            found.add(pointer)
+                        }
+                    }
+                    node.values.forEach(::visit)
+                }
+                is JsonArray -> node.forEach(::visit)
+                else -> Unit
+            }
+        }
+        visit(element)
+        return found.distinct()
+    }
+
+    fun isImagePointer(pointer: String): Boolean =
+        pointer.startsWith("file-service://") || pointer.startsWith("sediment://")
+
+    fun assetFileId(pointer: String): String? =
+        pointer.substringAfter("://", "").substringBefore('?').ifBlank { null }
+
     private val fallbackModels = listOf(
         ChatGptModelOption("auto", "Auto"),
         ChatGptModelOption("gpt-6", "6"),

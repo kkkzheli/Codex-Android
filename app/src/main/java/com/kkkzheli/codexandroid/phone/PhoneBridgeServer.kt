@@ -30,9 +30,13 @@ import org.json.JSONObject
  * control the phone: open URLs/apps, clipboard, share sheet, settings.
  * Bound to 127.0.0.1 only and guarded by a per-session bearer token.
  */
-class PhoneBridgeServer(private val context: Context) {
+class PhoneBridgeServer(
+    private val context: Context,
+    private val imageCapability: () -> ImageCapability = { ImageCapability.evaluate("openai", null) },
+) {
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val imageClient by lazy { ImageGenerationClient(appContext) }
     private val workers = Executors.newCachedThreadPool { r -> Thread(r, "phone-bridge-worker").apply { isDaemon = true } }
 
     @Volatile private var serverSocket: ServerSocket? = null
@@ -170,6 +174,8 @@ class PhoneBridgeServer(private val context: Context) {
                 "read_screen" -> readScreen(args.optInt("max_nodes", 160))
                 "accessibility_status" -> accessibilityStatus()
                 "open_accessibility_settings" -> openAccessibilitySettings()
+                "image_capability" -> imageCapability().toJson()
+                "generate_image" -> generateImage(args)
                 else -> JSONObject().put("ok", false).put("error", "unknown tool: $tool")
             }
         } catch (t: Throwable) {
@@ -318,11 +324,28 @@ class PhoneBridgeServer(private val context: Context) {
         JSONObject().put("ok", true).put("enabled", AccessibilityStatus.isEnabled(appContext)).put("bound", CodexAccessibilityService.instance != null)
 
     private fun openAccessibilitySettings(): JSONObject = onMain {
-        val launched = startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        val launched = AccessibilityStatus.openSettings(appContext)
         JSONObject()
             .put("ok", launched)
             .put("opened", launched)
-            .put("message", "Opened the system Accessibility settings. Ask the user to enable Codex, then call accessibility_status.")
+            .put("message", "Opened the system accessibility settings for Codex. Ask the user to enable it, then call accessibility_status.")
+    }
+
+    private fun generateImage(args: JSONObject): JSONObject {
+        val capability = imageCapability()
+        if (!capability.supported) {
+            return JSONObject()
+                .put("ok", false)
+                .put("error", capability.reason ?: "current model does not support image generation")
+                .put("capability", capability.toJson())
+        }
+        return imageClient.generate(
+            prompt = args.optString("prompt"),
+            model = args.optString("model").ifBlank { null },
+            size = args.optString("size").ifBlank { null },
+            quality = args.optString("quality").ifBlank { null },
+            background = args.optString("background").ifBlank { null },
+        )
     }
 
     private fun tap(x: Float, y: Float): JSONObject = gesture("tap") { it.tap(x, y) }
