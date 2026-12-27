@@ -2,6 +2,10 @@
 package com.kkkzheli.codexandroid.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -46,33 +50,45 @@ fun AppRoot(state: AppUiState, viewModel: CodexAppViewModel) {
         if (chatGptConversationOpen && !state.canGoBack) viewModel.newChatGpt() else viewModel.back()
     }
 
-    when (state.screen) {
-        Screen.Onboarding -> OnboardingScreen(
-            state = state,
-            onBrowserLogin = viewModel::loginWithBrowser,
-            onDeviceCodeLogin = viewModel::loginWithDeviceCode,
-            onReopenUrl = viewModel::reopenLoginUrl,
-            onRetryBoot = viewModel::recheck,
-            onStartEngine = viewModel::startEngine,
-        )
+    Box(modifier = Modifier.fillMaxSize()) {
+        when (state.screen) {
+            Screen.Onboarding -> OnboardingScreen(
+                state = state,
+                onBrowserLogin = viewModel::loginWithBrowser,
+                onDeviceCodeLogin = viewModel::loginWithDeviceCode,
+                onReopenUrl = viewModel::reopenLoginUrl,
+                onRetryBoot = viewModel::recheck,
+                onStartEngine = viewModel::startEngine,
+            )
 
-        Screen.Threads, is Screen.Session -> CodexShell(state = state, viewModel = viewModel)
+            Screen.Threads, is Screen.Session -> CodexShell(state = state, viewModel = viewModel)
 
-        Screen.Settings -> SettingsScreen(
-            state = state,
-            onBack = { viewModel.back() },
-            onLogout = viewModel::logout,
-            onRetry = viewModel::recheck,
-            onClear = viewModel::clearAndRetry,
-            onStartEngine = viewModel::startEngine,
-            onStopEngine = viewModel::stopEngine,
-            onBrowserLogin = viewModel::loginWithBrowser,
-            onDeviceCodeLogin = viewModel::loginWithDeviceCode,
-            onReopenUrl = viewModel::reopenLoginUrl,
-            onSendTest = viewModel::sendTestMessage,
-            onSaveProvider = viewModel::saveProvider,
-            onDeleteProvider = viewModel::deleteProvider,
-        )
+            Screen.Settings -> SettingsScreen(
+                state = state,
+                onBack = { viewModel.back() },
+                onLogout = viewModel::logout,
+                onRetry = viewModel::recheck,
+                onClear = viewModel::clearAndRetry,
+                onStartEngine = viewModel::startEngine,
+                onStopEngine = viewModel::stopEngine,
+                onBrowserLogin = viewModel::loginWithBrowser,
+                onDeviceCodeLogin = viewModel::loginWithDeviceCode,
+                onReopenUrl = viewModel::reopenLoginUrl,
+                onSendTest = viewModel::sendTestMessage,
+                onSaveProvider = viewModel::saveProvider,
+                onDeleteProvider = viewModel::deleteProvider,
+            )
+        }
+        // Startup transition: covers the chat UI while the runtime/engine is still booting so
+        // the disabled composer never looks frozen.
+        AnimatedVisibility(
+            visible = shouldShowStartupTransition(state),
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(320)),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            StartupTransitionScreen(state)
+        }
     }
 }
 
@@ -228,6 +244,12 @@ private fun CodexShell(state: AppUiState, viewModel: CodexAppViewModel) {
     }
     val accessibilityEnabled = rememberAccessibilityEnabled()
     var accessibilityGuideDismissed by remember { mutableStateOf(false) }
+    var previousAccessibilityEnabled by remember { mutableStateOf(accessibilityEnabled) }
+    LaunchedEffect(accessibilityEnabled) {
+        // If the system revokes accessibility while the app is alive, re-open the guide.
+        if (previousAccessibilityEnabled && !accessibilityEnabled) accessibilityGuideDismissed = false
+        previousAccessibilityEnabled = accessibilityEnabled
+    }
     if (state.loggedIn && !accessibilityEnabled && !accessibilityGuideDismissed) {
         AccessibilityGuideDialog(onDismiss = { accessibilityGuideDismissed = true })
     }
