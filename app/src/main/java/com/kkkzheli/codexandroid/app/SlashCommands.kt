@@ -36,6 +36,9 @@ enum class SlashCommand(
     val title: String get() = L10n.t(zhTitle, twTitle, enTitle)
     val description: String get() = L10n.t(zhDesc, twDesc, enDesc)
 
+    /** The two built-in built-in MCPs are highlighted with a distinct color in slash menus. */
+    val isBuiltInMcp: Boolean get() = this == KZLDIVE || this == KZLPHONEUSE
+
     companion object {
         /** Returns the matching command for an input starting with "/", plus the trailing argument. */
         fun parse(input: String): Pair<SlashCommand, String>? {

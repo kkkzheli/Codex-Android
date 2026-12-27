@@ -5,6 +5,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SlashCommandTest {
@@ -29,6 +30,9 @@ class SlashCommandTest {
         assertEquals(SlashCommand.entries, SlashCommand.matching("/"))
         assertEquals(listOf(SlashCommand.COMPACT), SlashCommand.matching("/com"))
         assertEquals(listOf(SlashCommand.KZLDIVE, SlashCommand.KZLPHONEUSE), SlashCommand.matching("/kz"))
+        assertTrue(SlashCommand.KZLDIVE.isBuiltInMcp)
+        assertTrue(SlashCommand.KZLPHONEUSE.isBuiltInMcp)
+        assertTrue(!SlashCommand.COMPACT.isBuiltInMcp)
         assertEquals(listOf(SlashCommand.KZLPHONEUSE), SlashCommand.matching("/kzlphoneuse 打开设置"))
         assertEquals(listOf(SlashCommand.GOAL), SlashCommand.matching("/goal 发布"))
         assertEquals(emptyList<SlashCommand>(), SlashCommand.matching("/review "))

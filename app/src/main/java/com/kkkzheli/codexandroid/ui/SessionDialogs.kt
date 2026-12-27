@@ -327,6 +327,8 @@ fun SlashCommandPopup(matches: List<SlashCommand>, onPick: (SlashCommand) -> Uni
                 .padding(horizontal = 6.dp, vertical = 4.dp),
         ) {
             matches.forEach { cmd ->
+                val special = cmd.isBuiltInMcp
+                val commandColor = if (special) BuiltInMcpHighlight else CodexColors.AccentSoft
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -339,14 +341,15 @@ fun SlashCommandPopup(matches: List<SlashCommand>, onPick: (SlashCommand) -> Uni
                             text = cmd.command,
                             fontSize = 13.sp,
                             fontFamily = FontFamily.Monospace,
-                            color = CodexColors.AccentSoft,
+                            fontWeight = if (special) FontWeight.SemiBold else FontWeight.Normal,
+                            color = commandColor,
                         )
                         Spacer(Modifier.width(10.dp))
                         Text(
                             text = cmd.title,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
-                            color = CodexColors.TextPrimary,
+                            color = if (special) BuiltInMcpHighlight else CodexColors.TextPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
@@ -368,6 +371,9 @@ fun SlashCommandPopup(matches: List<SlashCommand>, onPick: (SlashCommand) -> Uni
     }
 }
 
+/** Distinct highlight color for the two original built-in MCP slash commands. */
+private val BuiltInMcpHighlight = Color(0xFFC792EA)
+
 @Composable
 fun SlashHelpDialog(onDismiss: () -> Unit) {
     AlertDialog(
@@ -379,16 +385,21 @@ fun SlashHelpDialog(onDismiss: () -> Unit) {
         text = {
             Column(modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
                 SlashCommand.entries.forEach { command ->
+                    val special = command.isBuiltInMcp
                     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
                         Text(
                             text = command.command,
                             fontSize = 13.sp,
                             fontFamily = FontFamily.Monospace,
-                            color = CodexColors.AccentSoft,
+                            color = if (special) BuiltInMcpHighlight else CodexColors.AccentSoft,
                             modifier = Modifier.padding(end = 10.dp),
                         )
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(command.title, fontSize = 14.sp, color = CodexColors.TextPrimary)
+                            Text(
+                                text = command.title,
+                                fontSize = 14.sp,
+                                color = if (special) BuiltInMcpHighlight else CodexColors.TextPrimary,
+                            )
                             Text(command.description, fontSize = 12.sp, color = CodexColors.TextSecondary)
                         }
                     }

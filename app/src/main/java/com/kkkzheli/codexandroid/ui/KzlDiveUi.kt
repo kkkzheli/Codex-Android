@@ -39,7 +39,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -51,6 +55,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kkkzheli.codexandroid.app.L10n
 import com.kkkzheli.codexandroid.dive.KzlDiveService
 import com.kkkzheli.codexandroid.dive.KzlDiveState
+import com.kkkzheli.codexandroid.dive.KzlOverlayCoordinator
 import com.kkkzheli.codexandroid.ui.theme.CodexColors
 
 /**
@@ -78,29 +83,53 @@ fun KzlDiveConsentHost() {
             KzlDiveState.setError("无法打开屏幕录制授权：${error.message ?: error}")
         }
     }
+    var overlayRequestThenProjection by remember { mutableStateOf(false) }
+    var overlayPermissionAsked by remember { mutableStateOf(false) }
+    val overlayRequested by KzlDiveState.overlayRequested.collectAsStateWithLifecycle()
     val overlayLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { _ ->
         if (!Settings.canDrawOverlays(context)) {
             Toast.makeText(
                 context,
                 L10n.t(
-                    "未开启悬浮窗权限，kzldive 进度气泡将不会显示",
-                    "未開啟懸浮窗權限，kzldive 進度氣泡將不會顯示",
-                    "Overlay permission not granted; the kzldive progress bubble will not appear",
+                    "未开启悬浮窗权限，工作进度气泡将不会显示",
+                    "未開啟懸浮窗權限，工作進度氣泡將不會顯示",
+                    "Overlay permission not granted; the work progress bubble will not appear",
                 ),
                 Toast.LENGTH_SHORT,
             ).show()
         }
-        launchProjection()
+        KzlOverlayCoordinator.refresh(context)
+        if (overlayRequestThenProjection) {
+            overlayRequestThenProjection = false
+            launchProjection()
+        }
     }
     val launchOverlayOrProjection: () -> Unit = {
         if (Settings.canDrawOverlays(context)) {
             launchProjection()
         } else {
+            overlayRequestThenProjection = true
             runCatching {
                 overlayLauncher.launch(
                     Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")),
                 )
-            }.onFailure { launchProjection() }
+            }.onFailure {
+                overlayRequestThenProjection = false
+                launchProjection()
+            }
+        }
+    }
+    // kzlphoneuse turns also use the floating work bubble: request overlay permission once when
+    // the first phone-use bubble is needed and kzldive isn't already handling the consent chain.
+    LaunchedEffect(overlayRequested) {
+        if (overlayRequested && !KzlDiveState.active.value && !Settings.canDrawOverlays(context) && !overlayPermissionAsked) {
+            overlayPermissionAsked = true
+            overlayRequestThenProjection = false
+            runCatching {
+                overlayLauncher.launch(
+                    Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")),
+                )
+            }.onFailure { KzlOverlayCoordinator.refresh(context) }
         }
     }
     val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->

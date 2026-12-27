@@ -33,6 +33,7 @@ import com.kkkzheli.codexandroid.phone.ImageCapability
 import com.kkkzheli.codexandroid.phone.PhoneBridgeServer
 import com.kkkzheli.codexandroid.dive.KzlDiveService
 import com.kkkzheli.codexandroid.dive.KzlDiveState
+import com.kkkzheli.codexandroid.dive.KzlOverlayCoordinator
 import com.kkkzheli.codexandroid.bridge.ProviderBridgeServer
 import com.kkkzheli.codexandroid.providers.CustomModelProvider
 import com.kkkzheli.codexandroid.providers.ModelProviders
@@ -97,6 +98,10 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
     private var chatGptListJob: Job? = null
     private var chatGptDetailJob: Job? = null
     private var compactPendingThreadId: String? = null
+    private val phoneUseTurnIds = mutableSetOf<String>()
+    private var pendingPhoneUsePrompt = false
+    private var bypassNaturalTriggers = false
+    private var overlayReminderTurnId: String? = null
     private val chatGptStreamGen = AtomicInteger(0)
     private var usageJob: Job? = null
     private var librarySearchJob: Job? = null
@@ -104,6 +109,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
 
     init {
         AppLog.install(application.filesDir)
+        KzlOverlayCoordinator.start(application)
         val hasSavedLogin = chatGptAuth.read() != null
         if (hasSavedLogin) {
             navigator.reset(Screen.Session(null))
@@ -277,7 +283,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                 }
                 val method = message.string("method")
                 if (method == "turn/completed") refreshUsage()
-                updateKzldiveWorkStatus(_state.value.threadView)
+                updateOverlayWorkStatus(_state.value.threadView)
                 val completedItemType = if (method == "item/completed") {
                     ((message["params"] as? JsonObject)?.get("item") as? JsonObject)?.string("type")
                 } else {
@@ -1228,6 +1234,41 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         val attachments = state.attachments
         if ((text.isEmpty() && attachments.isEmpty()) || state.sending) return
         val session = state.screen as? Screen.Session ?: return
+        if (!bypassNaturalTriggers && attachments.isEmpty()) {
+            when (val trigger = NaturalLanguageTriggers.parse(text)) {
+                is NaturalTrigger.KzldiveStop -> {
+                    if (KzlDiveState.active.value) {
+                        KzlDiveService.stop(getApplication())
+                        _state.update {
+                            it.copy(
+                                input = "",
+                                notice = L10n.t("已停止 kzldive 实时监听", "已停止 kzldive 即時監聽", "kzldive live session stopped"),
+                            )
+                        }
+                    } else {
+                        _state.update {
+                            it.copy(
+                                input = "",
+                                notice = L10n.t("kzldive 当前未在运行", "kzldive 目前未在執行", "kzldive is not running"),
+                            )
+                        }
+                    }
+                    return
+                }
+
+                is NaturalTrigger.KzldiveStart -> {
+                    runKzldiveSlash(trigger.instruction)
+                    return
+                }
+
+                is NaturalTrigger.PhoneUse -> {
+                    runKzlphoneuseSlash(trigger.instruction)
+                    return
+                }
+
+                null -> Unit
+            }
+        }
         val sessionThreadId = session.threadId
         val view = state.threadView
         if (sessionThreadId != null && view == null) return
@@ -1268,6 +1309,10 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             result
                 .onSuccess { turnId ->
                     if (view == null) refreshThreads()
+                    if (pendingPhoneUsePrompt) {
+                        phoneUseTurnIds.add(turnId)
+                        pendingPhoneUsePrompt = false
+                    }
                     _state.update { current ->
                         val tv = current.threadView
                         if (tv != null && currentSessionThreadId() == sessionThreadId) {
@@ -1285,9 +1330,10 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                             current.copy(sending = false, attachments = emptyList())
                         }
                     }
-                    updateKzldiveWorkStatus(_state.value.threadView)
+                    updateOverlayWorkStatus(_state.value.threadView)
                 }
                 .onFailure { failure ->
+                    pendingPhoneUsePrompt = false
                     _state.update {
                         it.copy(
                             sending = false,
@@ -1442,22 +1488,66 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         _state.update { it.copy(mcpDialogOpen = false) }
     }
 
-    private fun updateKzldiveWorkStatus(view: ThreadView?) {
-        if (!KzlDiveState.active.value) return
+    private fun updateOverlayWorkStatus(view: ThreadView?) {
         val activeTurn = view?.activeTurnId?.let { id -> view.turns.firstOrNull { it.id == id } }
         if (activeTurn != null) {
-            KzlDiveState.setWork(summarizeTurnForBubble(activeTurn), true)
+            overlayReminderTurnId = null
+            val phoneUseTurn = activeTurn.id in phoneUseTurnIds ||
+                activeTurn.items.any { it is ChatItem.McpToolCall && it.server == "kzlphoneuse" }
+            val kzldiveActive = KzlDiveState.active.value
+            if (!phoneUseTurn && !kzldiveActive) return
+            if (phoneUseTurn) KzlDiveState.setOverlayRequested(true)
+            val problem = turnProblem(activeTurn)
+            if (problem != null) {
+                KzlDiveState.setWork(problem, false)
+            } else {
+                KzlDiveState.setWork(summarizeTurnForBubble(activeTurn), true)
+            }
             return
         }
-        if (!KzlDiveState.workActive.value) return
-        val seq = KzlDiveState.setWork(
-            L10n.t("✓ 当前任务已完成", "✓ 目前任務已完成", "✓ Current task completed"),
-            false,
-        )
+        val overlayRequested = KzlDiveState.overlayRequested.value
+        if (!KzlDiveState.workActive.value && !overlayRequested) return
+        if (!KzlDiveState.active.value && !overlayRequested) return
+        val lastTurn = view?.turns?.lastOrNull() ?: return
+        if (overlayReminderTurnId == lastTurn.id) return
+        overlayReminderTurnId = lastTurn.id
+        val problem = turnProblem(lastTurn)
+        val text = problem ?: L10n.t("✓ 当前任务已完成", "✓ 目前任務已完成", "✓ Current task completed")
+        KzlDiveState.setOverlayRequested(true)
+        val seq = KzlDiveState.setWork(text, false)
+        val turnId = lastTurn.id
         viewModelScope.launch {
-            delay(4_500L)
+            delay(if (problem != null) 6_000L else 4_500L)
             KzlDiveState.clearWorkIfSeq(seq)
+            phoneUseTurnIds.remove(turnId)
+            if (overlayReminderTurnId == turnId) overlayReminderTurnId = null
         }
+    }
+
+    /** Returns a short user-facing help/attention message when the latest phone-use tool had a problem. */
+    private fun turnProblem(turn: TurnView): String? {
+        val tool = turn.items.lastOrNull { it is ChatItem.McpToolCall } as? ChatItem.McpToolCall ?: return null
+        if (tool.status == "inProgress") return null
+        val result = tool.resultText.orEmpty()
+        val error = tool.error.orEmpty()
+        val combined = "$error $result"
+        val failed = tool.status == "failed" || error.isNotBlank() ||
+            result.contains("\"ok\": false") || result.contains("\"ok\":false")
+        if (tool.server == "kzlphoneuse" && tool.tool == "accessibility_status" && result.contains("\"enabled\": false")) {
+            return L10n.t("需要你的协助：请开启 Codex 无障碍权限", "需要你的協助：請開啟 Codex 無障礙權限", "Need your help: enable Codex accessibility")
+        }
+        if (tool.server == "kzlphoneuse" && tool.tool == "open_accessibility_settings") {
+            return L10n.t("请在系统设置中开启 Codex 无障碍权限", "請在系統設定中開啟 Codex 無障礙權限", "Please enable Codex accessibility in Settings")
+        }
+        if (!failed) return null
+        if (combined.contains("accessibility service not enabled", ignoreCase = true) || combined.contains("无障碍")) {
+            return L10n.t("需要你的协助：请开启 Codex 无障碍权限", "需要你的協助：請開啟 Codex 無障礙權限", "Need your help: enable Codex accessibility")
+        }
+        val detail = Regex("\"error\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"").find(result)
+            ?.groupValues?.get(1)
+            ?: error.ifBlank { result }
+        val brief = detail.replace(Regex("\\s+"), " ").trim().take(26).ifBlank { "请查看对话" }
+        return L10n.t("遇到问题：$brief，请指示", "遇到問題：$brief，請指示", "Issue: $brief — please advise")
     }
 
     private fun summarizeTurnForBubble(turn: TurnView): String {
@@ -1473,6 +1563,16 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             }
             if (server == "kzlphoneuse" && name == "generate_image") {
                 return L10n.t("正在生成图片…", "正在產生圖片…", "Generating an image…")
+            }
+            if (server == "kzlphoneuse") {
+                return when (name) {
+                    "accessibility_status" -> L10n.t("正在检查无障碍权限…", "正在檢查無障礙權限…", "Checking accessibility permission…")
+                    "open_accessibility_settings" -> L10n.t("正在打开无障碍设置…", "正在開啟無障礙設定…", "Opening accessibility settings…")
+                    "read_screen" -> L10n.t("正在读取屏幕内容…", "正在讀取畫面內容…", "Reading the screen…")
+                    "tap", "long_press", "swipe", "type_text", "back", "recents", "open_app", "open_url" ->
+                        L10n.t("正在操作手机：$name", "正在操作手機：$name", "Operating phone: $name")
+                    else -> L10n.t("正在执行 kzlphoneuse · $name", "正在執行 kzlphoneuse · $name", "Running kzlphoneuse · $name")
+                }
             }
             return L10n.t("正在执行 $server · $name", "正在執行 $server · $name", "Running $server · $name")
         }
@@ -1684,7 +1784,16 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             if (arg.isNotBlank()) append(" " + arg)
         }
         _state.update { it.copy(input = prompt) }
-        send()
+        sendProgrammatic()
+    }
+
+    private fun sendProgrammatic() {
+        bypassNaturalTriggers = true
+        try {
+            send()
+        } finally {
+            bypassNaturalTriggers = false
+        }
     }
 
     private fun runKzlphoneuseSlash(arg: String) {
@@ -1697,8 +1806,9 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             "請使用 kzlphoneuse 手機操控 MCP 完成：$arg（先呼叫 accessibility_status 檢查無障礙；如未開啟請呼叫 open_accessibility_settings 引導我授權，然後再用 read_screen/tap/swipe/type_text 等工具操作）",
             "Use the kzlphoneuse phone-control MCP to: $arg (first call accessibility_status; if disabled, call open_accessibility_settings to guide me to enable it, then use read_screen/tap/swipe/type_text to act)",
         )
+        pendingPhoneUsePrompt = true
         _state.update { it.copy(input = prompt) }
-        send()
+        sendProgrammatic()
     }
 
     fun setThreadGoal(objective: String) {

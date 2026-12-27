@@ -24,7 +24,6 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
-import android.os.Looper
 import android.util.DisplayMetrics
 import android.view.WindowManager
 import androidx.core.app.NotificationCompat
@@ -47,10 +46,8 @@ import kotlin.math.sqrt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -64,9 +61,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 class KzlDiveService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val mainHandler = Handler(Looper.getMainLooper())
-    private var overlay: KzlDiveOverlay? = null
-    private var overlayCollector: Job? = null
     private val auth by lazy { ChatGptAuth(File(RuntimePaths.from(applicationContext).rootfs, "root/.codex/auth.json")) }
     private val diveDir by lazy { File(RuntimePaths.from(applicationContext).rootfs, "root/workspace/kzldive").apply { mkdirs() } }
     private val latestFrameFile by lazy { File(diveDir, "latest.jpg") }
@@ -175,32 +169,7 @@ class KzlDiveService : Service() {
         recording = true
         KzlDiveState.setActive(true)
         startAudioLoop()
-        startOverlay()
-    }
-
-    private fun startOverlay() {
-        if (overlay == null) overlay = KzlDiveOverlay(applicationContext)
-        mainHandler.post { overlay?.show() }
-        overlayCollector?.cancel()
-        overlayCollector = scope.launch {
-            combine(KzlDiveState.active, KzlDiveState.workSummary, KzlDiveState.workActive) { active, summary, working ->
-                Triple(active, summary, working)
-            }.collect { (active, summary, working) ->
-                mainHandler.post {
-                    val bubble = overlay ?: return@post
-                    if (!active) {
-                        bubble.hide()
-                        return@post
-                    }
-                    bubble.show()
-                    val text = when {
-                        summary.isNotBlank() -> summary
-                        else -> kzlDiveListeningText()
-                    }
-                    bubble.update(text, working)
-                }
-            }
-        }
+        KzlOverlayCoordinator.start(applicationContext)
     }
 
     private fun captureFrame(reader: ImageReader) {
@@ -436,17 +405,11 @@ class KzlDiveService : Service() {
         KzlDiveState.audioActive = false
         KzlDiveState.setActive(false)
         KzlDiveState.resetWork()
-        overlayCollector?.cancel()
-        overlayCollector = null
-        val bubble = overlay
-        overlay = null
-        mainHandler.post {
-            if (bubble != null) {
-                bubble.show()
-                bubble.update(L10n.t("✓ 当前任务已完成", "✓ 目前任務已完成", "✓ Current task completed"), false)
-                mainHandler.postDelayed({ bubble.hide() }, 4000L)
-            }
-        }
+        KzlOverlayCoordinator.showTransientCompletion(
+            applicationContext,
+            L10n.t("✓ 当前任务已完成", "✓ 目前任務已完成", "✓ Current task completed"),
+            4000L,
+        )
         runCatching { scope.cancel() }
         runCatching { audioRecord?.stop() }
         runCatching { audioThread?.join(600) }

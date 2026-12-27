@@ -38,6 +38,11 @@ object KzlDiveState {
     private val _workActive = MutableStateFlow(false)
     val workActive: StateFlow<Boolean> = _workActive.asStateFlow()
 
+    /** True while the overlay bubble should be visible even when kzldive itself is not running
+     *  (e.g. a kzlphoneuse phone-control turn or its completion/problem reminder). */
+    private val _overlayRequested = MutableStateFlow(false)
+    val overlayRequested: StateFlow<Boolean> = _overlayRequested.asStateFlow()
+
     private var workSeq: Long = 0L
 
     fun setWork(summary: String, active: Boolean): Long = synchronized(lock) {
@@ -47,11 +52,16 @@ object KzlDiveState {
         workSeq
     }
 
+    fun setOverlayRequested(value: Boolean) {
+        _overlayRequested.value = value
+    }
+
     fun clearWorkIfSeq(seq: Long) {
         synchronized(lock) {
             if (workSeq == seq) {
                 _workSummary.value = ""
                 _workActive.value = false
+                _overlayRequested.value = false
             }
         }
     }
@@ -61,6 +71,7 @@ object KzlDiveState {
             workSeq += 1
             _workSummary.value = ""
             _workActive.value = false
+            _overlayRequested.value = false
         }
     }
 

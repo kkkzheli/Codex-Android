@@ -81,6 +81,15 @@
 - **启动过渡页恢复**：已登录启动时若运行环境/引擎仍在准备，会全屏显示构建环境过渡页（Codex 标志 + 旋转进度环 +「正在准备运行环境」+ 已完成步骤与当前步骤流光 + 提示语），引擎就绪后淡出进入会话，避免输入框暂不可用时看起来像卡死。
 - **无障碍防掉权限增强**：无障碍引导弹窗新增「后台保活」按钮，点击申请忽略电池优化（设备已豁免时打开应用信息页，便于设置自启动/省电策略）；应用存活期间若系统撤销无障碍，会自动重新弹出引导；Manifest 增加 `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`。
 
+### Changed — 内置 MCP 高亮、kzlphoneuse 浮动气泡与自然语言触发
+
+- **内置 MCP 紫色高亮**：`/kzldive` 与 `/kzlphoneuse` 在斜杠命令面板和 `/help` 中使用紫色（`#C792EA`）命令名与标题高亮，面板行不加背景框，用途说明保持灰色小字。
+- **kzlphoneuse 同款悬浮窗气泡**：把悬浮气泡抽成 `KzlOverlayCoordinator`，由 kzldive 与 kzlphoneuse 共用；kzlphoneuse 工作回合（无需开启 kzldive）也会显示右上角进度气泡（波动竖条动画 + 简短任务概要，如「正在检查无障碍权限…」「正在操作手机：tap」「正在读取屏幕内容…」），结束时显示「✓ 当前任务已完成」约 4.5 秒。首次需要 kzlphoneuse 气泡且未授权悬浮窗时自动请求一次悬浮窗权限；kzldive 停止时仍显示完成提醒。
+- **遇到问题向用户请示**：kzlphoneuse 无障碍未开启、`accessibility_status` 返回 `enabled:false`、`open_accessibility_settings` 或工具返回失败时，气泡显示「需要你的协助：请开启 Codex 无障碍权限」「请在系统设置中开启 Codex 无障碍权限」或「遇到问题：…，请指示」，并停留约 6 秒；实测无障碍关闭时发送自然语言「use my phone to go home」，气泡正确显示「需要你的协助：请开启 Codex 无障碍权限」。
+- **自然语言触发两个内置 MCP**：无需输入完整斜杠命令，普通聊天句子也会被 `NaturalLanguageTriggers` 识别并走对应内置 MCP 流程：`开启/启动/进入实时监听`、`开启 kzldive`、`start live listening` 等触发 kzldive；`停止/关闭实时监听`、`stop live listening` 停止；`帮我操作手机：…`、`用手机打开设置`、`帮我点击屏幕上的…`、`use/control my phone`、`kzlphoneuse` 等触发 kzlphoneuse。程序内部生成的提示词加 bypass 标记避免递归触发。
+- 真机验证：`/kz` 面板中两个内置 MCP 呈紫色高亮且无背景框；发送自然语言「use my phone to go home」自动转为 kzlphoneuse 任务，悬浮气泡显示「需要你的协助：请开启 Codex 无障碍权限」并带波动动画，同时系统自动打开无障碍设置页。
+- 新增 `NaturalLanguageTriggersTest`，更新 `KzlDiveStateTest`（overlayRequested）与 `SlashCommandTest`（isBuiltInMcp）。
+
 ## 0.2.4 — 2026-12-26
 
 **修复屏幕上的模型元数据警告、bubblewrap 报错、模型目录刷新超时与桥接思考事件顺序错误；新增 11 个主流厂商一键模板与 Anthropic Messages / OpenAI 兼容 Chat 本机桥接；各厂商推理强度档位与默认值按官方文档逐一匹配并移除「关闭」档；模型 ID 支持一键联网查询并自动填入；模型菜单彻底区分「模型类型」与「模型来源」，自定义模型支持推理强度；修复自定义厂商线程不显示在历史列表的问题。** `versionCode 6`，`versionName 0.2.4`。
