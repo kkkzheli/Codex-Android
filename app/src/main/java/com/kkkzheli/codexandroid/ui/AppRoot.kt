@@ -56,6 +56,7 @@ fun AppRoot(state: AppUiState, viewModel: CodexAppViewModel) {
                 state = state,
                 onBrowserLogin = viewModel::loginWithBrowser,
                 onDeviceCodeLogin = viewModel::loginWithDeviceCode,
+                onSkipLogin = viewModel::skipLogin,
                 onReopenUrl = viewModel::reopenLoginUrl,
                 onRetryBoot = viewModel::recheck,
                 onStartEngine = viewModel::startEngine,
@@ -67,6 +68,7 @@ fun AppRoot(state: AppUiState, viewModel: CodexAppViewModel) {
                 state = state,
                 onBack = { viewModel.back() },
                 onLogout = viewModel::logout,
+                onOpenLogin = viewModel::openSignIn,
                 onRetry = viewModel::recheck,
                 onClear = viewModel::clearAndRetry,
                 onStartEngine = viewModel::startEngine,
@@ -75,6 +77,13 @@ fun AppRoot(state: AppUiState, viewModel: CodexAppViewModel) {
                 onDeviceCodeLogin = viewModel::loginWithDeviceCode,
                 onReopenUrl = viewModel::reopenLoginUrl,
                 onSendTest = viewModel::sendTestMessage,
+                onSaveProvider = viewModel::saveProvider,
+                onDeleteProvider = viewModel::deleteProvider,
+            )
+
+            Screen.Providers -> ProviderSettingsScreen(
+                state = state,
+                onBack = { viewModel.back() },
                 onSaveProvider = viewModel::saveProvider,
                 onDeleteProvider = viewModel::deleteProvider,
             )

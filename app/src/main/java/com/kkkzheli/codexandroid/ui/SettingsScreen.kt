@@ -57,6 +57,7 @@ fun SettingsScreen(
     state: AppUiState,
     onBack: () -> Unit,
     onLogout: () -> Unit,
+    onOpenLogin: () -> Unit = {},
     onRetry: () -> Unit,
     onClear: () -> Unit,
     onStartEngine: () -> Unit,
@@ -144,11 +145,24 @@ fun SettingsScreen(
                                 else R.string.settings_account_value_logged_out,
                             ),
                         )
-                        SettingsRow(
-                            title = stringResource(R.string.settings_logout),
-                            titleColor = if (state.loggedIn) CodexColors.Danger else CodexColors.TextMuted,
-                            onClick = if (state.loggedIn) ({ showLogout = true }) else null,
-                        )
+                        if (state.loggedIn) {
+                            SettingsRow(
+                                title = stringResource(R.string.settings_logout),
+                                titleColor = CodexColors.Danger,
+                                onClick = { showLogout = true },
+                            )
+                        } else {
+                            SettingsRow(
+                                title = L10n.t("登录 ChatGPT / OpenAI", "登入 ChatGPT / OpenAI", "Sign in to ChatGPT / OpenAI"),
+                                description = L10n.t(
+                                    "登录后可使用 OpenAI 官方模型、ChatGPT 模式、语音转写与账号用量",
+                                    "登入後可使用 OpenAI 官方模型、ChatGPT 模式、語音轉寫與帳號用量",
+                                    "Sign in to use official OpenAI models, ChatGPT mode, voice transcription and account usage",
+                                ),
+                                showChevron = true,
+                                onClick = onOpenLogin,
+                            )
+                        }
 
                         Spacer(Modifier.height(24.dp))
                         SettingsSectionLabel(stringResource(R.string.settings_section_app))

@@ -48,6 +48,7 @@ fun OnboardingScreen(
     state: AppUiState,
     onBrowserLogin: () -> Unit,
     onDeviceCodeLogin: () -> Unit,
+    onSkipLogin: () -> Unit,
     onReopenUrl: () -> Unit,
     onRetryBoot: () -> Unit,
     onStartEngine: () -> Unit,
@@ -91,6 +92,7 @@ fun OnboardingScreen(
                     state = state,
                     onBrowserLogin = onBrowserLogin,
                     onDeviceCodeLogin = onDeviceCodeLogin,
+                    onSkipLogin = onSkipLogin,
                     onReopenUrl = onReopenUrl,
                 )
             }
@@ -192,6 +194,7 @@ private fun LoginSection(
     state: AppUiState,
     onBrowserLogin: () -> Unit,
     onDeviceCodeLogin: () -> Unit,
+    onSkipLogin: () -> Unit,
     onReopenUrl: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -208,6 +211,20 @@ private fun LoginSection(
             )
             Text(
                 text = stringResource(R.string.onboarding_login_desc),
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
+                color = CodexColors.TextMuted,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(4.dp))
+            OutlinedPillButton(
+                text = stringResource(R.string.onboarding_skip_login),
+                onClick = onSkipLogin,
+                enabled = !state.loginPending,
+            )
+            Text(
+                text = stringResource(R.string.onboarding_skip_desc),
                 fontSize = 12.sp,
                 lineHeight = 18.sp,
                 color = CodexColors.TextMuted,

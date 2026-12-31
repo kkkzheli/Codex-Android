@@ -18,9 +18,11 @@
     <string name="onboarding_login_desc">使用你的 ChatGPT 帳號登入。登入憑據僅保存在本機執行環境中，不會寫入應用程式資料或日誌。</string>
     <string name="onboarding_login_browser">登入 ChatGPT</string>
     <string name="onboarding_login_device">使用裝置碼登入</string>
+    <string name="onboarding_skip_login">跳過登入，使用其他模型</string>
+    <string name="onboarding_skip_desc">不登入 ChatGPT / OpenAI，直接使用 DeepSeek、Claude、Gemini 等自訂模型來源。</string>
     <string name="onboarding_device_code_label">驗證碼</string>
     <string name="onboarding_reopen_login">重新開啟登入頁面</string>
-    <string name="onboarding_waiting_engine">引擎就緒後即可登入</string>
+    <string name="onboarding_waiting_engine">引擎就緒後即可登入或跳過登入</string>
     <string name="threads_title">Codex</string>
     <string name="threads_settings">設定</string>
     <string name="threads_refresh">重新整理</string>

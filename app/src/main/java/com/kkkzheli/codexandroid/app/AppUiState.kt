@@ -44,6 +44,8 @@ data class AppUiState(
     val accountLabel: String = L10n.t("未登录", "未登入", "Signed out"),
     val accountPlanType: String? = null,
     val loggedIn: Boolean = false,
+    /** User chose to skip ChatGPT sign-in and use only custom model providers. */
+    val skipLogin: Boolean = false,
     val loginPending: Boolean = false,
     val loginHint: String? = null,
     val loginUrl: String? = null,

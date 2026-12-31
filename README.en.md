@@ -8,14 +8,14 @@
 
 A native Android app (Kotlin + Jetpack Compose + Material 3) that runs the **official OpenAI Codex engine** locally on the phone via PRoot (Codex CLI 0.180.0 `app-server`), with a built-in desktop-style chat, model and usage UI and a direct connection to OpenAI cloud for live model catalog, account profile, quota, and usage.
 
-Current version **v0.2.7**: **model call logs and cost estimates** — a per-request log (model, provider, reasoning effort, fresh input / cache read / cache write / output with reasoning subset, real consumed tokens, duration, estimated speed) with a bundled 285-model price table splitting input / output / cache read-write costs; DeepSeek V4+ Flash/Pro uses 2× official peak rates (Mon–Fri 09:00–12:00 and 14:00–18:00 Beijing time, excluding statutory holidays) and 50% off-peak rates with peak/off-peak badges; the Finance dialog adds request / model / provider views, cost and cache-hit summaries, per-request breakdowns, and keeps up to 500 entries. **GitHub update checks and in-app installs** — checks the latest release, new main pushes (Atom feed fallback under API rate limits) and the npm engine version on start, foreground and every 10 minutes without requiring ChatGPT login; a new release can be downloaded directly from GitHub in-app (HTTPS GitHub hosts only, APK validation, progress UI) and handed to the system installer via FileProvider. Carries over v0.2.6's cloud model catalog sync and silent provider switching, plus v0.2.5's token monitoring rewrite, accessibility phone-control MCPs and system overlay.
+Current version **v0.2.8**: **skip sign-in on the login screen to use other models** — enter sessions without signing in to ChatGPT / OpenAI and use configured DeepSeek, Claude, Gemini and other custom model sources directly; the skip choice is saved locally so relaunches go straight to sessions; when no custom source exists yet, the app opens Model Routing to add one, ChatGPT mode is disabled while signed out, and Settings offers an entry back to sign-in. GitHub commit updates in the update dialog show only the commit subject and no longer notify about older commits already included in the current build. Carries over v0.2.7's model call logs and cost estimates (DeepSeek peak/off-peak pricing, 285-model price table, Finance summaries), GitHub update checks and in-app installs, v0.2.6's cloud model catalog sync and silent provider switching, and v0.2.5's token monitoring rewrite, accessibility phone-control MCPs and system overlay.
 
 ## Feature Overview
 
 | Module | Capabilities |
 |---|---|
 | Runtime | Embedded Debian 13 (trixie) tool rootfs inside the APK (git, python3, curl, wget, openssl, nano, jq, less, file, procps, patch, bzip2, xz, zip/unzip, ca-certificates), PRoot 5.1.107.105, Codex 0.180.0 arm64, and Mozilla CA certificates; auto-bootstraps on first launch, preserves login state and workspace across upgrades; when signed in, shows a build-environment transition page (progress ring + step list + shimmer) and fades out once the engine is ready to avoid looking stuck |
-| Sign-in | Complete ChatGPT sign-in inside the phone (browser OAuth callback; device-code fallback); credentials are stored only in the app-private rootfs |
+| Sign-in | Complete ChatGPT sign-in inside the phone (browser OAuth callback; device-code fallback); the login screen also offers **skip sign-in** to use custom model providers directly without signing in; credentials are stored only in the app-private rootfs |
 | Network | Automatically reads the Android system Wi-Fi HTTP proxy and passes it to the engine (`HTTPS_PROXY`); no proxy input in the app, and no network addresses are embedded in the APK |
 | ChatGPT Mode | Chat / Work segments; live SSE streaming replies; live model catalog (Auto / 6 Instant / 6 Thinking, etc., names issued by the server); thinking process (shimmering "Thinking" → expandable reasoning content); reply actions (copy / read aloud / thumbs up / thumbs down / share); file attachments; voice input (record → ChatGPT backend transcription without the system speech service); plus menu (add photos and files); thread title menu (rename / share / delete); conversation info; **temporary chat** (multi-turn, not saved to history) |
 | Image-wait UX | Drawing requests show a shimmering "Creating image…" placeholder card; ordinary waits use desktop-style blue pulsing dots |
@@ -57,13 +57,13 @@ Current version **v0.2.7**: **model call logs and cost estimates** — a per-req
 Requires Android 10 (API 29) or newer and an arm64 device.
 
 ```powershell
-adb install -r Codex-Android-0.2.7.apk
+adb install -r Codex-Android-0.2.8.apk
 ```
 
-- Debug build: `Codex-Android-0.2.7-debug.apk` (uses a different signature from release; uninstall first before switching between them).
+- Debug build: `Codex-Android-0.2.8-debug.apk` (uses a different signature from release; uninstall first before switching between them).
 - On first launch the runtime is extracted automatically (needs ~700 MB free space and tens of seconds); later launches are fast.
 - If your network needs a proxy to reach OpenAI: configure an **HTTP proxy in Android Wi-Fi settings**; the app reads the system proxy automatically and passes it to the engine.
-- Choose "Sign in with ChatGPT" on the login page to finish signing in; "More → Check for updates" in the sidebar checks for new versions anytime.
+- Choose "Sign in with ChatGPT" on the login page to finish signing in, or "Skip sign-in and use other models" to configure and use custom model providers directly; "More → Check for updates" in the sidebar checks for new versions anytime.
 
 ## Building
 

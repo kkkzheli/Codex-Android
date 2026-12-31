@@ -157,10 +157,15 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         KzlOverlayCoordinator.start(application)
         KzlDiveState.onEmergencyStop = emergencyStopCallback
         val hasSavedLogin = chatGptAuth.read() != null
-        if (hasSavedLogin) {
+        val skipLogin = !hasSavedLogin && prefs.getBoolean(KEY_SKIP_LOGIN, false)
+        if (LoginFlowPolicy.shouldEnterWithoutLogin(hasSavedLogin, skipLogin)) {
             navigator.reset(Screen.Session(null))
-            _state.update { it.copy(screen = navigator.current, canGoBack = false) }
-            AppLog.log("INFO", "app", "Found saved login credentials; opening session directly")
+            _state.update { it.copy(screen = navigator.current, canGoBack = false, skipLogin = skipLogin) }
+            if (hasSavedLogin) {
+                AppLog.log("INFO", "app", "Found saved login credentials; opening session directly")
+            } else {
+                AppLog.log("INFO", "app", "Skipped ChatGPT sign-in mode enabled; opening session directly")
+            }
         } else {
             AppLog.log("INFO", "app", "No saved login credentials; showing onboarding")
         }
@@ -208,9 +213,13 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                 )
             }
         }
-        val savedMode = AppMode.fromStored(prefs.getString(KEY_APP_MODE, null))
+        val savedModeRaw = AppMode.fromStored(prefs.getString(KEY_APP_MODE, null))
+        val savedMode = if (skipLogin) AppMode.CODEX else savedModeRaw
         val savedChatGptModel = prefs.getString(KEY_CHATGPT_MODEL, null) ?: "auto"
         val savedRequestLogs = RequestLogStore.decode(prefs.getString(KEY_REQUEST_LOGS, null))
+        if (skipLogin && savedModeRaw != AppMode.CODEX) {
+            prefs.edit().putString(KEY_APP_MODE, AppMode.CODEX.stored).apply()
+        }
         if (savedMode != AppMode.CODEX || savedChatGptModel != "auto" || savedRequestLogs.isNotEmpty()) {
             _state.update {
                 it.copy(
@@ -642,6 +651,10 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             val read = runCatching { engine.account() }
             val account = read.getOrNull()
             val loggedIn = read.isSuccess && account != null
+            if (loggedIn && _state.value.skipLogin) {
+                prefs.edit().remove(KEY_SKIP_LOGIN).apply()
+                _state.update { it.copy(skipLogin = false) }
+            }
             _state.update { it.copy(accountLabel = describeAccount(account), accountPlanType = account?.string("planType"), loggedIn = loggedIn) }
             if (loggedIn) refreshUsage()
             if (loggedIn) checkForUpdatesOnStart()
@@ -650,7 +663,10 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                 syncNavigation()
                 refreshThreads()
                 if (_state.value.appMode == AppMode.CHATGPT) refreshChatGpt()
-            } else if (!loggedIn && read.isSuccess && navigator.current != Screen.Onboarding) {
+            } else if (
+                navigator.current != Screen.Onboarding &&
+                LoginFlowPolicy.shouldReturnToOnboarding(read.isSuccess, loggedIn, _state.value.skipLogin)
+            ) {
                 navigator.reset(Screen.Onboarding)
                 syncNavigation()
             }
@@ -874,6 +890,59 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         refreshProviderBalances()
     }
 
+    fun skipLogin() {
+        if (_state.value.loggedIn) return
+        val current = _state.value
+        prefs.edit()
+            .putBoolean(KEY_SKIP_LOGIN, true)
+            .putString(KEY_APP_MODE, AppMode.CODEX.stored)
+            .apply()
+        pendingLoginId = null
+        _state.update {
+            it.copy(
+                skipLogin = true,
+                appMode = AppMode.CODEX,
+                loginPending = false,
+                loginHint = null,
+                loginUrl = null,
+                deviceCode = null,
+            )
+        }
+        navigator.reset(Screen.Session(null))
+        val providerIds = current.providers.map { it.id }
+        val target = LoginFlowPolicy.preferredCustomProviderId(providerIds, current.selectedProvider)
+        if (target == null) {
+            navigator.push(Screen.Providers)
+            syncNavigation()
+            _state.update {
+                it.copy(
+                    notice = L10n.t(
+                        "已跳过 ChatGPT 登录，请先添加一个模型来源",
+                        "已跳過 ChatGPT 登入，請先新增一個模型來源",
+                        "ChatGPT sign-in skipped. Add a model provider to get started.",
+                    ),
+                )
+            }
+        } else {
+            syncNavigation()
+            if (target != current.selectedProvider) {
+                selectProvider(target)
+            } else {
+                refreshModels()
+            }
+            refreshThreads()
+            refreshProviderBalances()
+        }
+        AppLog.log("INFO", "app", "Skipped ChatGPT sign-in; custom model mode enabled (provider=${target ?: "none"})")
+    }
+
+    fun openSignIn() {
+        prefs.edit().putBoolean(KEY_SKIP_LOGIN, false).apply()
+        _state.update { it.copy(skipLogin = false) }
+        navigator.reset(Screen.Onboarding)
+        syncNavigation()
+    }
+
     fun loginWithBrowser() {
         if (!_state.value.engineReady) return
         viewModelScope.launch {
@@ -949,6 +1018,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
 
     fun logout() {
         stopLoop(showNotice = false)
+        prefs.edit().remove(KEY_SKIP_LOGIN).apply()
         chatGptStreamGen.incrementAndGet()
         chatGptStreamJob?.cancel()
         chatGptListJob?.cancel()
@@ -962,6 +1032,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                     accountLabel = L10n.t("未登录", "未登入", "Signed out"),
                     accountPlanType = null,
                     loggedIn = false,
+                    skipLogin = false,
                     loginPending = false,
                     loginHint = null,
                     loginUrl = null,
@@ -1540,7 +1611,13 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         } else {
             current.providers + provider
         }
-        val active = if (draft.editingId != null && current.selectedProvider == draft.editingId) desiredId else current.selectedProvider
+        val active = LoginFlowPolicy.activeProviderAfterSave(
+            currentSelected = current.selectedProvider,
+            editingId = draft.editingId,
+            desiredId = desiredId,
+            customProviderIds = updated.map { it.id },
+            preferCustom = current.skipLogin || !current.loggedIn,
+        )
         _state.update { it.copy(providers = updated, selectedProvider = active) }
         prefs.edit()
             .putString(KEY_PROVIDERS, ModelProviders.encode(updated))
@@ -1795,6 +1872,18 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
 
     fun setAppMode(mode: AppMode) {
         if (_state.value.appMode == mode) return
+        if (mode == AppMode.CHATGPT && !LoginFlowPolicy.canEnableChatGptMode(_state.value.loggedIn)) {
+            _state.update {
+                it.copy(
+                    notice = L10n.t(
+                        "请先登录 ChatGPT 后再使用该模式",
+                        "請先登入 ChatGPT 後再使用該模式",
+                        "Sign in to ChatGPT before using this mode",
+                    ),
+                )
+            }
+            return
+        }
         prefs.edit().putString(KEY_APP_MODE, mode.stored).apply()
         _state.update { it.copy(appMode = mode) }
         if (mode == AppMode.CHATGPT) refreshChatGpt() else refreshThreads()
@@ -3684,6 +3773,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         const val KEY_PROVIDERS = "custom_model_providers"
         const val KEY_PROVIDER = "selected_provider"
         const val KEY_RUN_MODE = "run_mode"
+        const val KEY_SKIP_LOGIN = "skip_login"
         const val KEY_APP_MODE = "app_mode"
         const val KEY_CHATGPT_MODEL = "chatgpt_model"
         const val KEY_TURN_METRICS = "turn_metrics"

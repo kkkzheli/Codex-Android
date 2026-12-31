@@ -18,9 +18,11 @@
     <string name="onboarding_login_desc">Sign in with your ChatGPT account. Credentials are stored only in the on-device runtime and are never written to app data or logs.</string>
     <string name="onboarding_login_browser">Sign in to ChatGPT</string>
     <string name="onboarding_login_device">Sign in with device code</string>
+    <string name="onboarding_skip_login">Skip sign-in and use other models</string>
+    <string name="onboarding_skip_desc">Use custom model sources such as DeepSeek, Claude or Gemini without signing in to ChatGPT / OpenAI.</string>
     <string name="onboarding_device_code_label">Verification code</string>
     <string name="onboarding_reopen_login">Reopen sign-in page</string>
-    <string name="onboarding_waiting_engine">Sign-in is available once the engine is ready</string>
+    <string name="onboarding_waiting_engine">Sign-in or skipping sign-in is available once the engine is ready</string>
     <string name="threads_title">Codex</string>
     <string name="threads_settings">Settings</string>
     <string name="threads_refresh">Refresh</string>

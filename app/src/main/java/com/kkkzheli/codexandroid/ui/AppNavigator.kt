@@ -6,6 +6,7 @@ sealed interface Screen {
     data object Threads : Screen
     data class Session(val threadId: String?) : Screen
     data object Settings : Screen
+    data object Providers : Screen
 }
 
 class AppNavigator(initial: Screen = Screen.Onboarding) {
