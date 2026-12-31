@@ -24,7 +24,7 @@ class UpdateCheckerTest {
         val raw = """
             {"tag_name":"v0.3.0","draft":false,"html_url":"https://github.com/kkkzheli/Codex-Android/releases/tag/v0.3.0",
              "body":"- 新功能 A\n- 修复 B",
-             "assets":[{"name":"Codex-Android-0.3.0-release.apk","browser_download_url":"https://example.com/app.apk"}]}
+             "assets":[{"name":"Codex-Android-0.3.0.apk","browser_download_url":"https://example.com/app.apk"}]}
         """.trimIndent()
         val update = UpdateChecker.parseGitHubRelease(raw, "0.2.0")!!
         assertEquals("0.3.0", update.version)
@@ -119,6 +119,17 @@ class UpdateCheckerTest {
         assertEquals("https://github.com/kkkzheli/Codex-Android/commit/75b577a9924efa7274dcabbb8b055b6adae07b15", commit.htmlUrl)
         assertNull(UpdateChecker.parseLatestCommitAtom("<feed></feed>"))
         assertNull(UpdateChecker.parseLatestCommitAtom("not xml"))
+    }
+
+    @Test
+    fun commit_update_ignores_commits_already_included_in_build_even_after_upgrade() {
+        assertFalse(UpdateChecker.shouldNotifyCommit("new", "old", buildTimeMs = 2_000L, commitDateMs = 1_500L))
+        assertTrue(UpdateChecker.shouldNotifyCommit("new", "old", buildTimeMs = 1_000L, commitDateMs = 1_500L))
+        assertFalse(UpdateChecker.shouldNotifyCommit("same", "same", buildTimeMs = 1_000L, commitDateMs = 1_500L))
+        assertTrue(UpdateChecker.shouldNotifyCommit("new", null, buildTimeMs = 1_000L, commitDateMs = 1_500L))
+        assertFalse(UpdateChecker.shouldNotifyCommit("new", null, buildTimeMs = 2_000L, commitDateMs = 1_500L))
+        assertFalse(UpdateChecker.shouldNotifyCommit("new", null, buildTimeMs = null, commitDateMs = 1_500L))
+        assertTrue(UpdateChecker.shouldNotifyCommit("new", "old", buildTimeMs = null, commitDateMs = 1_500L))
     }
 
     @Test

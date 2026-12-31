@@ -212,6 +212,17 @@ object UpdateChecker {
         }
     }
 
+    fun shouldNotifyCommit(
+        latestSha: String,
+        lastNotifiedSha: String?,
+        buildTimeMs: Long?,
+        commitDateMs: Long,
+    ): Boolean {
+        if (latestSha == lastNotifiedSha) return false
+        if (buildTimeMs != null && buildTimeMs > 0L) return commitDateMs > buildTimeMs
+        return lastNotifiedSha != null
+    }
+
     suspend fun check(
         proxy: Proxy?,
         currentAppVersion: String,
@@ -238,9 +249,7 @@ object UpdateChecker {
             }
         }.getOrNull()
         val commitUpdate = commit?.takeIf { latest ->
-            if (latest.sha == lastNotifiedCommitSha) return@takeIf false
-            if (lastNotifiedCommitSha != null) return@takeIf true
-            buildTimeMs != null && buildTimeMs > 0L && latest.dateMs > buildTimeMs
+            shouldNotifyCommit(latest.sha, lastNotifiedCommitSha, buildTimeMs, latest.dateMs)
         }
         val codexUpdate = runCatching {
             val raw = get(NPM_CODEX_LATEST, proxy, "application/json") ?: return@runCatching null
