@@ -3,9 +3,9 @@
 
 本项目所有值得记录的变更都写在这里。格式参考 Keep a Changelog，版本号遵循设计文档 §5.10（`0.x.y`，`versionCode` 单调递增）。
 
-## 未发布
+## 0.2.7 — 2026-12-31
 
-**无障碍保活与按需索取；斜杠命令补齐（`/loop` `/skills` `/init` `/fork` `/diff` `/permissions` `/approvals` `/apps` `/copy` `/feedback` `/plugins` `/resume` 等）；技能面板（查看/安装/创建 skill）；自定义模型供应商启动时联网同步模型列表，并显示各厂商余额 / 套餐剩余额度与到期时间；新增 逐次请求风格模型调用日志与费用估算（含 DeepSeek 峰谷计价、缓存输入构成、估算速度）；检查更新新增 GitHub main 推送检测、Atom 回退与 GitHub APK 应用内直接下载/安装。**
+**新增 逐次请求风格模型调用日志与费用估算（含 DeepSeek 峰谷计价、缓存输入构成、估算速度）；检查更新新增 GitHub main 推送检测、Atom 回退与 GitHub APK 应用内直接下载/安装。** `versionCode 9`，`versionName 0.2.7`。
 
 ### Added — 模型调用日志与费用估算
 

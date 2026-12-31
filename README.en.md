@@ -8,7 +8,7 @@
 
 A native Android app (Kotlin + Jetpack Compose + Material 3) that runs the **official OpenAI Codex engine** locally on the phone via PRoot (Codex CLI 0.180.0 `app-server`), with a built-in UI recreating the **ChatGPT / Codex desktop** experience and a direct connection to OpenAI cloud for live model catalog, account profile, quota, and usage.
 
-Current version **v0.2.6**: **the model list now syncs live with the OpenAI cloud account / subscription plan** — the model picker reads the cloud catalog returned by the engine `model/list` (plan-scoped: free / plus / pro) instead of a hardcoded list; it refreshes on sign-in / sign-out, app foreground, every 5 minutes (matching the engine's 300s catalog TTL), on `account/updated` / `model/rerouted` notifications, and when a send/turn error says the model is unavailable or not included in the plan; the model popup gains a ⟳ manual refresh button and a status line like "plan free · cloud synced 20:08"; ChatGPT mode refreshes its model list independently. Fixed switching the model source (ChatGPT/OpenAI ↔ custom provider) re-showing the full-screen startup transition — the engine now restarts silently without flashing an empty model list. README now has a full English translation `README.en.md` with a `简体中文 | English` switch at the top of both files. Carries over v0.2.5's token monitoring rewrite, inline attachment cards, recording waveform, kzlphoneuse / kzldive phone control, GPT Image 2.6 generation, system overlay and per-turn time / token metrics, plus v0.2.4's 11 provider templates, local bridges and one-click model fill.
+Current version **v0.2.7**: **model call logs and cost estimates** — a per-request per-request log (model, provider, reasoning effort, fresh input / cache read / cache write / output with reasoning subset, real consumed tokens, duration, estimated speed) with a bundled 285-model price table splitting input / output / cache read-write costs; DeepSeek V4+ Flash/Pro uses 2× official peak rates (Mon–Fri 09:00–12:00 and 14:00–18:00 Beijing time, excluding statutory holidays) and 50% off-peak rates with peak/off-peak badges; the Finance dialog adds request / model / provider views, cost and cache-hit summaries, per-request breakdowns, and keeps up to 500 entries. **GitHub update checks and in-app installs** — checks the latest release, new main pushes (Atom feed fallback under API rate limits) and the npm engine version on start, foreground and every 10 minutes without requiring ChatGPT login; a new release can be downloaded directly from GitHub in-app (HTTPS GitHub hosts only, APK validation, progress UI) and handed to the system installer via FileProvider. Carries over v0.2.6's cloud model catalog sync and silent provider switching, plus v0.2.5's token monitoring rewrite, accessibility phone-control MCPs and system overlay.
 
 ## Feature Overview
 
@@ -57,10 +57,10 @@ Current version **v0.2.6**: **the model list now syncs live with the OpenAI clou
 Requires Android 10 (API 29) or newer and an arm64 device.
 
 ```powershell
-adb install -r Codex-Android-0.2.6-release.apk
+adb install -r Codex-Android-0.2.7-release.apk
 ```
 
-- Debug build: `Codex-Android-0.2.6-debug.apk` (uses a different signature from release; uninstall first before switching between them).
+- Debug build: `Codex-Android-0.2.7-debug.apk` (uses a different signature from release; uninstall first before switching between them).
 - On first launch the runtime is extracted automatically (needs ~700 MB free space and tens of seconds); later launches are fast.
 - If your network needs a proxy to reach OpenAI: configure an **HTTP proxy in Android Wi-Fi settings**; the app reads the system proxy automatically and passes it to the engine.
 - Choose "Sign in with ChatGPT" on the login page to finish signing in; "More → Check for updates" in the sidebar checks for new versions anytime.

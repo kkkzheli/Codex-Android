@@ -8,7 +8,7 @@
 
 一个原生 Android 应用（Kotlin + Jetpack Compose + Material 3）：在手机本地通过 PRoot 运行**官方 OpenAI Codex 引擎**（Codex CLI 0.180.0 `app-server`），同时内置一套桌面风格 **ChatGPT / Codex 桌面端**的界面，直接连接 OpenAI 云端获取实时模型目录、账户资料、额度与用量。
 
-当前版本 **v0.2.6**：**模型列表跟随 OpenAI 云端账号 / 订阅套餐实时同步**——模型选择器改为读取引擎 `model/list` 返回的云端目录，不再写死：登录 / 登出、回到前台、每 5 分钟（对齐引擎 300s 缓存 TTL）、`account/updated` / `model/rerouted` 通知以及「模型不可用 / 套餐不含」报错都会自动刷新；模型弹窗新增 ⟳ 手动刷新与「套餐 · 已同步云端 HH:mm」状态行；ChatGPT 模式模型列表独立刷新。修复切换模型来源（ChatGPT/OpenAI ↔ 自定义厂商）时重新弹出全屏启动过渡界面——改为静默重启且不再闪现空模型列表。README 新增英文版 `README.en.md`，中英文首页顶部均有 `简体中文 / English` 切换链接。延续 v0.2.5 的 Token 监测重做、附件内联卡片、录音波形、kzlphoneuse / kzldive 手机操控、GPT Image 2.6 生图、系统悬浮窗与每轮时间 / Token 统计，以及 v0.2.4 的 11 个厂商模板、本机桥接与一键填入模型。
+当前版本 **v0.2.7**：**模型调用日志与费用估算**——新增 逐次请求风格逐次请求日志（模型、供应商、推理强度、新增输入 / 缓存读 / 缓存写 / 输出与推理子集、真实消耗 Token、耗时、估算速度），内置 285 个模型价格表并拆分输入 / 输出 / 缓存读写费用；DeepSeek V4+ Flash/Pro 按官方高峰（北京时间周一至周五 09:00–12:00、14:00–18:00，排除法定节假日）2 倍、空闲 5 折计价并显示高峰 / 空闲标签；「财务」弹窗提供请求数 / 费用 / 缓存命中率 / 平均速度汇总、请求 / 模型 / 供应商三个视图与单条费用明细，最多保存 500 条。**GitHub 更新检测与应用内安装**——启动、回前台与每 10 分钟检查最新 Release、main 新推送（限流时回退 Atom 订阅源）与 npm 引擎版本，不再依赖 ChatGPT 登录；新 Release 可在应用内直接从 GitHub 下载 APK（仅 HTTPS GitHub 域名、校验 APK、进度显示），经 FileProvider 调起系统安装器。延续 v0.2.6 的云端模型目录同步与静默切换模型来源，以及 v0.2.5 的 Token 监测重做、无障碍手机操控 MCP、系统悬浮窗等能力。
 
 ## 功能一览
 
@@ -57,10 +57,10 @@
 需要 Android 10（API 29）及以上、arm64 设备。
 
 ```powershell
-adb install -r Codex-Android-0.2.6-release.apk
+adb install -r Codex-Android-0.2.7-release.apk
 ```
 
-- Debug 包：`Codex-Android-0.2.6-debug.apk`（与 release 包签名不同，二者互相覆盖安装前需先卸载）。
+- Debug 包：`Codex-Android-0.2.7-debug.apk`（与 release 包签名不同，二者互相覆盖安装前需先卸载）。
 - 首次打开会自动解压运行环境（需要约 700 MB 可用空间与数十秒），之后启动很快。
 - 若网络需要代理才能访问 OpenAI：在手机 **Wi-Fi 设置中配置 HTTP 代理**即可，应用会自动读取系统代理并传给引擎。
 - 在登录页选择「登录 ChatGPT」完成登录后即可使用；侧边栏「更多 → 检查更新」可随时检查新版本。
