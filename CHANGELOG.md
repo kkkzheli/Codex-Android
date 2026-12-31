@@ -5,7 +5,22 @@
 
 ## 未发布
 
-**无障碍保活与按需索取；斜杠命令补齐（`/loop` `/skills` `/init` `/fork` `/diff` `/permissions` `/approvals` `/apps` `/copy` `/feedback` `/plugins` `/resume` 等）；技能面板（查看/安装/创建 skill）；自定义模型供应商启动时联网同步模型列表，并显示各厂商余额 / 套餐剩余额度与到期时间。**
+**无障碍保活与按需索取；斜杠命令补齐（`/loop` `/skills` `/init` `/fork` `/diff` `/permissions` `/approvals` `/apps` `/copy` `/feedback` `/plugins` `/resume` 等）；技能面板（查看/安装/创建 skill）；自定义模型供应商启动时联网同步模型列表，并显示各厂商余额 / 套餐剩余额度与到期时间；新增 逐次请求风格模型调用日志与费用估算（含 DeepSeek 峰谷计价、缓存输入构成、估算速度）；检查更新新增 GitHub main 推送检测、Atom 回退与 GitHub APK 应用内直接下载/安装。**
+
+### Added — 模型调用日志与费用估算
+
+- 每次 Codex 模型请求（`thread/tokenUsage/updated` 的 `last` 用量）自动记录一条日志：模型名、供应商、推理强度、新增输入 / 缓存读 / 缓存写 / 输出（含推理子集）、真实消耗 Token、请求耗时与估算输出速度（tok/s，输出 ≥ 200 且耗时 ≥ 1 秒时计算，按回合/工具事件间隔估算并明确标注为估算）、时间与线程。
+- 内置 模型价格表（285 个模型，包含 Claude / GPT / DeepSeek / Gemini / GLM / Kimi 等）与多级匹配回退（精确 → 去掉供应商前缀 → 去掉 `-pro/-flash/-high` 等变体后缀 → 去掉日期后缀 → 关键词）；按百万 Token 单价拆分输入、输出、缓存读、缓存写四项估算费用（USD）。
+- DeepSeek 峰谷计价：按官方规则识别 `deepseek-v4+` / `deepseek-flash` / `deepseek-pro` 系列，已知官方及中转地址（`api.deepseek.com`、`aliyuncs.com` 等）在高峰时段（北京时间周一至周五 09:00–12:00、14:00–18:00，排除 2026–2027 法定节假日）按 2 倍、空闲时段按官方价 5 折计价；每条日志标注「高峰 / 空闲」，详情展示时段说明与当前生效单价。
+- 「剩余用量 / 财务」弹窗新增「模型调用日志」入口：汇总请求数、估算总费用、缓存命中率、真实消耗 Token、平均速度；支持「请求日志 / 模型 / 供应商」三个标签与点击聚合行筛选；单条详情展示 Token 用量构成（缓存输入占比、推理输出占比）、费用明细与单价、耗时、估算速度与价格表匹配项；日志持久化最多 500 条，支持一键清空。
+- 内置价格表数据与峰谷逻辑参考第三方开源项目（MIT），已补充到 `THIRD_PARTY_NOTICES.md`；费用仅为估算，不是供应商实际账单。
+
+### Added — GitHub 更新检测与 APK 应用内下载安装
+
+- 检查更新不再只查 Release 且不再依赖 ChatGPT 登录：应用启动、回到前台与每 10 分钟自动检查 GitHub `kkkzheli/Codex-Android` 最新 Release、GitHub `main` 最新提交（识别新推送）及 npm `@openai/codex` 引擎版本；手动「检查更新」始终显示结果。
+- GitHub API 匿名限流（403）时自动回退到 `releases.atom` 与 `commits/main.atom` 订阅源，仍能检测新提交与新版本，并按 Release 资产命名规则生成 APK 直链。
+- 检测到新 Release 时可在应用内直接下载 APK：仅允许 HTTPS GitHub 域名、逐跳校验重定向、校验 ZIP/APK 文件头与最小体积、支持进度显示与后台下载；下载完成后通过 FileProvider 调起系统安装器，未授予「安装未知应用」权限时先跳转授权页并在返回前台后自动继续安装。
+- 新推送但尚未发布 Release 时，「更新」弹窗展示提交 SHA、时间与提交说明，并可跳转 GitHub 查看；已忽略的 Release 版本不会每 10 分钟重复弹窗，手动检查仍可再次看到。
 
 ### Added — 自定义供应商模型同步与余额
 

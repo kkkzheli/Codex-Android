@@ -358,6 +358,7 @@ fun UsageDialog(
     onUpgrade: () -> Unit,
     onLearnMore: () -> Unit,
     onRefreshProviderBalances: () -> Unit = {},
+    onOpenRequestLogs: () -> Unit = {},
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -388,6 +389,39 @@ fun UsageDialog(
                 )
                 Spacer(Modifier.height(6.dp))
                 TokenStatsSection(state)
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(CodexColors.Card)
+                        .clickable { onOpenRequestLogs() }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = L10n.t("模型调用日志", "模型呼叫日誌", "Model call logs"),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = CodexColors.TextPrimary,
+                        )
+                        Text(
+                            text = L10n.t(
+                                "逐次请求的 Token、缓存、速度、峰谷计费与费用明细",
+                                "逐次請求的 Token、快取、速度、峰谷計費與費用明細",
+                                "Per-request tokens, cache, speed, peak/off-peak pricing and cost breakdown",
+                            ),
+                            fontSize = 11.sp,
+                            color = CodexColors.TextMuted,
+                        )
+                    }
+                    Text(
+                        text = L10n.t("${state.requestLogs.size} 条 ›", "${state.requestLogs.size} 筆 ›", "${state.requestLogs.size} ›"),
+                        fontSize = 13.sp,
+                        color = CodexColors.AccentSoft,
+                    )
+                }
                 if (state.providers.isNotEmpty()) {
                     HorizontalDivider(color = CodexColors.Divider, modifier = Modifier.padding(vertical = 10.dp))
                     ProviderBalanceSection(state = state, onRefresh = onRefreshProviderBalances)

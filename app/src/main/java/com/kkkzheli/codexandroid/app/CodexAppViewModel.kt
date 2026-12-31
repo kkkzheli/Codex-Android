@@ -8,6 +8,11 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.os.SystemClock
+import android.provider.Settings
+import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.kkkzheli.codexandroid.BuildConfig
@@ -54,6 +59,8 @@ import com.kkkzheli.codexandroid.skills.SkillInstaller
 import com.kkkzheli.codexandroid.ui.AppNavigator
 import com.kkkzheli.codexandroid.ui.Screen
 import com.kkkzheli.codexandroid.ui.accessModeTitle
+import com.kkkzheli.codexandroid.usage.RequestLogBuilder
+import com.kkkzheli.codexandroid.usage.RequestLogStore
 import com.kkkzheli.codexandroid.usage.UsageParsing
 import java.io.File
 import java.io.IOException
@@ -134,8 +141,16 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
     private var modelsAutoRefreshJob: Job? = null
     private var loopJob: Job? = null
     private var providerBalancesJob: Job? = null
+    private var updatePollJob: Job? = null
+    private var updateDownloadJob: Job? = null
+    private var installAfterUnknownSources = false
+    private var requestTimerStartMs: Long = 0L
+    private var requestTimerTurnId: String? = null
+    private var requestTimerThreadId: String? = null
+    private var lastRequestLogSignature: String? = null
     @Volatile private var lastProviderBalancesAt: Long = 0L
     @Volatile private var lastAutoModelsRefreshAt: Long = 0L
+    @Volatile private var lastUpdateCheckAt: Long = 0L
 
     init {
         AppLog.install(application.filesDir)
@@ -195,15 +210,40 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         }
         val savedMode = AppMode.fromStored(prefs.getString(KEY_APP_MODE, null))
         val savedChatGptModel = prefs.getString(KEY_CHATGPT_MODEL, null) ?: "auto"
-        if (savedMode != AppMode.CODEX || savedChatGptModel != "auto") {
-            _state.update { it.copy(appMode = savedMode, chatGptModel = savedChatGptModel) }
+        val savedRequestLogs = RequestLogStore.decode(prefs.getString(KEY_REQUEST_LOGS, null))
+        if (savedMode != AppMode.CODEX || savedChatGptModel != "auto" || savedRequestLogs.isNotEmpty()) {
+            _state.update {
+                it.copy(
+                    appMode = savedMode,
+                    chatGptModel = savedChatGptModel,
+                    requestLogs = savedRequestLogs,
+                )
+            }
         }
         bootstrapAndCheck()
         startModelsAutoRefresh()
+        startUpdateAutoRefresh()
+        checkForUpdatesOnStart()
     }
 
     private fun handleNotification(message: JsonObject) {
-        when (message.string("method")) {
+        val method = message.string("method")
+        if (method == "turn/started") {
+            val params = message["params"] as? JsonObject
+            val turnId = (params?.get("turn") as? JsonObject)?.string("id")
+            requestTimerStartMs = System.currentTimeMillis()
+            requestTimerTurnId = turnId
+            requestTimerThreadId = params?.string("threadId")
+        } else if (method == "item/completed") {
+            val itemType = ((message["params"] as? JsonObject)?.get("item") as? JsonObject)?.string("type")
+            if (itemType == "commandExecution" || itemType == "mcpToolCall" || itemType == "dynamicToolCall" ||
+                itemType == "webSearch" || itemType == "fileChange"
+            ) {
+                // The next model request starts after the tool call finishes; reset the speed timer.
+                requestTimerStartMs = System.currentTimeMillis()
+            }
+        }
+        when (method) {
             "account/login/completed" -> {
                 val params = message["params"] as? JsonObject ?: return
                 val loginId = params.string("loginId")
@@ -251,6 +291,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                 val usage = UsageParsing.parseThreadTokenUsage(params) ?: return
                 val threadId = params.string("threadId")
                 AppLog.log("INFO", "usage", "tokenUsage/updated thread=$threadId context=${usage.contextTokens} last=${usage.lastTotalTokens} total=${usage.totalTokens} window=${usage.contextWindow}")
+                captureRequestLog(params, usage)
                 val activeThreadId = _state.value.threadView?.threadId ?: currentSessionThreadId()
                 if (threadId == null || threadId == activeThreadId) {
                     _state.update { current ->
@@ -701,6 +742,8 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
 
     /** Called when the app returns to the foreground: plan changes made elsewhere land here. */
     fun onAppForegrounded() {
+        resumeInstallAfterUnknownSources()
+        checkForUpdatesThrottled()
         if (!_state.value.engineReady) {
             if (_state.value.providers.isNotEmpty()) refreshProviderBalancesThrottled()
             return
@@ -2081,6 +2124,70 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         prefs.edit().putString(KEY_TURN_METRICS, TurnMetricsStore.encode(trimmed)).apply()
     }
 
+    private fun captureRequestLog(params: JsonObject, usage: com.kkkzheli.codexandroid.usage.ThreadTokenUsage) {
+        if (usage.lastTotalTokens <= 0L && usage.lastInputTokens <= 0L && usage.lastOutputTokens <= 0L) return
+        val threadId = params.string("threadId")
+        val turnId = params.string("turnId")
+        val totalForSignature = usage.totalTokens
+        val signature = "${threadId ?: ""}|${turnId ?: ""}|$totalForSignature|${usage.lastTotalTokens}|${usage.lastOutputTokens}"
+        if (signature == lastRequestLogSignature) return
+        lastRequestLogSignature = signature
+
+        val now = System.currentTimeMillis()
+        val timerMatches = requestTimerStartMs > 0L &&
+            (requestTimerThreadId == null || threadId == null || requestTimerThreadId == threadId) &&
+            (requestTimerTurnId == null || turnId == null || requestTimerTurnId == turnId)
+        val startedAt = if (timerMatches) requestTimerStartMs else now
+        val durationMs = (now - startedAt).coerceIn(0L, 30L * 60L * 1000L)
+        requestTimerStartMs = now
+        requestTimerTurnId = turnId
+        requestTimerThreadId = threadId
+
+        val current = _state.value
+        val providerId = current.selectedProvider
+        val provider = current.providers.firstOrNull { it.id == providerId }
+        val providerName = provider?.name?.takeIf { it.isNotBlank() }
+            ?: if (providerId == ModelProviders.OPENAI) "OpenAI" else providerId
+        val model = current.selectedModel?.takeIf { it.isNotBlank() }
+            ?: current.models.firstOrNull { it.isDefault }?.model
+            ?: current.models.firstOrNull { it.model.isNotBlank() }?.model
+            ?: ""
+        if (model.isBlank()) return
+        val effort = current.selectedEffort?.takeIf { it.isNotBlank() } ?: provider?.defaultEffort
+        val baseUrl = provider?.baseUrl ?: if (providerId == ModelProviders.OPENAI) "https://api.openai.com" else ""
+        val entry = RequestLogBuilder.build(
+            createdAtMs = now,
+            requestStartedAtMs = startedAt.takeIf { it > 0L } ?: now,
+            threadId = threadId,
+            turnId = turnId,
+            providerId = providerId,
+            providerName = providerName,
+            model = model,
+            reasoningEffort = effort,
+            inputTokens = usage.lastInputTokens,
+            cachedInputTokens = usage.lastCachedInputTokens,
+            cacheWriteInputTokens = usage.lastCacheWriteInputTokens,
+            outputTokens = usage.lastOutputTokens,
+            reasoningOutputTokens = usage.lastReasoningOutputTokens,
+            totalTokens = usage.lastTotalTokens,
+            durationMs = durationMs.takeIf { it > 0L },
+            baseUrl = baseUrl,
+        )
+        val updatedLogs = RequestLogStore.append(current.requestLogs, entry)
+        _state.update { it.copy(requestLogs = updatedLogs) }
+        viewModelScope.launch(Dispatchers.IO) {
+            prefs.edit().putString(KEY_REQUEST_LOGS, RequestLogStore.encode(updatedLogs)).apply()
+        }
+        AppLog.log(
+            "INFO",
+            "usage",
+            "request log model=${entry.model} provider=$providerName effort=${effort ?: "-"} " +
+                "in=${entry.inputTokens} cacheRead=${entry.cachedInputTokens} cacheWrite=${entry.cacheWriteInputTokens} " +
+                "out=${entry.outputTokens} reasoning=${entry.reasoningOutputTokens} " +
+                "tier=${entry.pricingTier ?: "-"} priced=${entry.priced} costUsd=${"%.6f".format(java.util.Locale.US, entry.totalCostUsd)}",
+        )
+    }
+
     private fun refreshCurrentThreadUsage() {
         val threadId = _state.value.threadView?.threadId ?: currentSessionThreadId() ?: return
         if (engine.state.value !is CodexEngine.State.Ready) return
@@ -2814,28 +2921,224 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         _state.update { it.copy(moreDialogOpen = false) }
     }
 
+    fun openRequestLogDialog() {
+        _state.update { it.copy(usageDialogOpen = false, requestLogDialogOpen = true) }
+    }
+
+    fun closeRequestLogDialog() {
+        _state.update { it.copy(requestLogDialogOpen = false) }
+    }
+
+    fun clearRequestLogs() {
+        _state.update { it.copy(requestLogs = emptyList()) }
+        prefs.edit().remove(KEY_REQUEST_LOGS).apply()
+    }
+
     fun dismissUpdateDialog() {
-        _state.update { it.copy(updateDialogOpen = false) }
+        val current = _state.value
+        val editor = prefs.edit()
+        current.pendingCommitUpdate?.sha?.let { editor.putString(KEY_LAST_COMMIT_SHA, it) }
+        current.pendingAppUpdate?.version?.let { editor.putString(KEY_DISMISSED_RELEASE_VERSION, it) }
+        editor.apply()
+        _state.update { it.copy(updateDialogOpen = false, pendingCommitUpdate = null) }
     }
 
     fun checkForUpdates(manual: Boolean = false) {
         if (_state.value.updateChecking) return
+        lastUpdateCheckAt = System.currentTimeMillis()
         viewModelScope.launch {
             _state.update { it.copy(updateChecking = true, updateMessage = null) }
             val result = runCatching {
-                UpdateChecker.check(systemProxy(), BuildConfig.VERSION_NAME)
+                UpdateChecker.check(
+                    proxy = systemProxy(),
+                    currentAppVersion = BuildConfig.VERSION_NAME,
+                    lastNotifiedCommitSha = prefs.getString(KEY_LAST_COMMIT_SHA, null),
+                    buildTimeMs = BuildConfig.BUILD_TIME_MS,
+                )
             }.getOrDefault(UpdateCheckResult())
-            val hasUpdate = result.appUpdate != null || result.latestCodexVersion != null
+            val dismissedVersion = if (manual) null else prefs.getString(KEY_DISMISSED_RELEASE_VERSION, null)
+            val appUpdate = result.appUpdate?.takeIf { it.version != dismissedVersion }
+            val commitUpdate = result.commitUpdate
+            val hasUpdate = appUpdate != null || result.latestCodexVersion != null || commitUpdate != null
             val upToDateText = getApplication<Application>().getString(R.string.more_up_to_date, BuildConfig.VERSION_NAME)
-            _state.update {
-                it.copy(
+            _state.update { current ->
+                val changedVersion = appUpdate != null && current.pendingAppUpdate?.version != appUpdate.version
+                current.copy(
                     updateChecking = false,
-                    pendingAppUpdate = result.appUpdate,
+                    pendingAppUpdate = appUpdate ?: current.pendingAppUpdate,
                     pendingCodexUpdate = result.latestCodexVersion,
-                    updateDialogOpen = hasUpdate || it.updateDialogOpen,
-                    updateMessage = if (!hasUpdate && manual) upToDateText else null,
+                    pendingCommitUpdate = commitUpdate ?: current.pendingCommitUpdate,
+                    updateDialogOpen = hasUpdate || current.updateDialogOpen,
+                    updateMessage = when {
+                        hasUpdate -> null
+                        manual -> upToDateText
+                        else -> current.updateMessage
+                    },
+                    updateDownloadedApk = if (changedVersion) null else current.updateDownloadedApk,
+                    updateDownloadError = if (changedVersion) null else current.updateDownloadError,
                 )
             }
+            if (appUpdate != null) {
+                AppLog.log("INFO", "update", "GitHub release update available: v${appUpdate.version}")
+            }
+            if (commitUpdate != null) {
+                AppLog.log("INFO", "update", "New push on GitHub main: ${commitUpdate.shortSha} ${commitUpdate.message.take(80)}")
+            } else if (manual || appUpdate == null) {
+                AppLog.log(
+                    "INFO",
+                    "update",
+                    "Update check: app=${BuildConfig.VERSION_NAME} latestCommit=${result.latestCommitSha?.take(7) ?: "?"} appUpdate=${appUpdate?.version ?: "none"} codexUpdate=${result.latestCodexVersion ?: "none"}",
+                )
+            }
+        }
+    }
+
+    private fun checkForUpdatesThrottled() {
+        if (System.currentTimeMillis() - lastUpdateCheckAt < UPDATE_CHECK_INTERVAL_MS) return
+        checkForUpdates(manual = false)
+    }
+
+    private fun startUpdateAutoRefresh() {
+        if (updatePollJob?.isActive == true) return
+        updatePollJob = viewModelScope.launch {
+            while (isActive) {
+                delay(UPDATE_CHECK_INTERVAL_MS)
+                if (!_state.value.updateChecking && !_state.value.updateDownloading) {
+                    checkForUpdates(manual = false)
+                }
+            }
+        }
+    }
+
+    /** Downloads the newer GitHub release APK in-app; falls back to the browser for non-APK links. */
+    fun downloadAppUpdate() {
+        val update = _state.value.pendingAppUpdate ?: return
+        val url = update.downloadUrl
+        if (!UpdateChecker.isApkDownloadUrl(url)) {
+            if (!url.isNullOrBlank()) {
+                openUrl(url, L10n.t("无法打开下载页面", "無法開啟下載頁面", "Could not open the download page"))
+            } else {
+                _state.update { it.copy(updateDownloadError = L10n.t("未找到可下载的 APK", "找不到可下載的 APK", "No downloadable APK was found")) }
+            }
+            return
+        }
+        if (_state.value.updateDownloading) return
+        updateDownloadJob?.cancel()
+        updateDownloadJob = viewModelScope.launch {
+            val app = getApplication<Application>()
+            val dir = File(app.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: app.filesDir, "updates")
+            val dest = File(dir, "Codex-Android-${update.version}.apk")
+            _state.update {
+                it.copy(
+                    updateDownloading = true,
+                    updateDownloadedBytes = 0L,
+                    updateDownloadTotalBytes = 0L,
+                    updateDownloadedApk = null,
+                    updateDownloadError = null,
+                )
+            }
+            var lastPush = 0L
+            runCatching {
+                UpdateDownloader.download(systemProxy(), url!!, dest) { downloaded, total ->
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - lastPush >= 250 || downloaded == total) {
+                        lastPush = now
+                        _state.update {
+                            it.copy(
+                                updateDownloadedBytes = downloaded,
+                                updateDownloadTotalBytes = total ?: 0L,
+                            )
+                        }
+                    }
+                }
+            }.onSuccess { file ->
+                _state.update {
+                    it.copy(
+                        updateDownloading = false,
+                        updateDownloadedApk = file.absolutePath,
+                        updateDownloadedBytes = file.length(),
+                        updateDownloadTotalBytes = file.length(),
+                        updateDownloadError = null,
+                    )
+                }
+                AppLog.log("INFO", "update", "Downloaded update APK ${file.name} (${file.length()} bytes)")
+            }.onFailure { failure ->
+                if (failure is CancellationException) throw failure
+                val message = describeUpdateDownloadError(failure)
+                _state.update { it.copy(updateDownloading = false, updateDownloadError = message) }
+                AppLog.log("WARN", "update", "Update APK download failed: ${failure.message ?: failure}")
+            }
+        }
+    }
+
+    fun installDownloadedUpdate() {
+        val path = _state.value.updateDownloadedApk ?: return
+        val file = File(path)
+        val invalid = UpdateDownloader.validateApkFile(file)
+        if (invalid != null) {
+            _state.update {
+                it.copy(
+                    updateDownloadedApk = null,
+                    updateDownloadError = L10n.t("下载的安装包无效，请重新下载", "下載的安裝包無效，請重新下載", "The downloaded APK is invalid; download it again"),
+                )
+            }
+            return
+        }
+        val app = getApplication<Application>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !app.packageManager.canRequestPackageInstalls()) {
+            installAfterUnknownSources = true
+            _state.update {
+                it.copy(updateMessage = L10n.t(
+                    "请允许安装未知应用，返回后会自动继续安装",
+                    "請允許安裝未知應用，返回後會自動繼續安裝",
+                    "Allow installs from this app, then return to continue the installation",
+                ))
+            }
+            runCatching {
+                app.startActivity(
+                    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${app.packageName}"))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }.onFailure { failure ->
+                _state.update { it.copy(updateDownloadError = failure.message ?: failure.toString()) }
+            }
+            return
+        }
+        val uri = FileProvider.getUriForFile(app, "${app.packageName}.fileprovider", file)
+        val intent = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(uri, "application/vnd.android.package-archive")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        runCatching { app.startActivity(intent) }
+            .onSuccess {
+                installAfterUnknownSources = false
+                _state.update { it.copy(updateMessage = null) }
+            }
+            .onFailure { failure ->
+                _state.update { it.copy(updateDownloadError = failure.message ?: failure.toString()) }
+            }
+    }
+
+    private fun resumeInstallAfterUnknownSources() {
+        if (!installAfterUnknownSources) return
+        val path = _state.value.updateDownloadedApk ?: return
+        val app = getApplication<Application>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !app.packageManager.canRequestPackageInstalls()) return
+        if (!File(path).isFile) return
+        installDownloadedUpdate()
+    }
+
+    private fun describeUpdateDownloadError(failure: Throwable): String {
+        val code = failure.message.orEmpty()
+        return when {
+            code == "not_apk_url" -> L10n.t("该版本没有可直连下载的 APK", "該版本沒有可直連下載的 APK", "This release has no direct APK download")
+            code == "too_small" || code == "not_apk" -> L10n.t("下载的文件不是有效 APK", "下載的檔案不是有效 APK", "The downloaded file is not a valid APK")
+            code.startsWith("http_") -> L10n.t("下载失败（$code）", "下載失敗（$code）", "Download failed ($code)")
+            code == "untrusted_url" -> L10n.t("下载地址不是 GitHub 链接", "下載位址不是 GitHub 連結", "The download URL is not a GitHub link")
+            else -> L10n.t(
+                "下载失败：${failure.message ?: failure}",
+                "下載失敗：${failure.message ?: failure}",
+                "Download failed: ${failure.message ?: failure}",
+            )
         }
     }
 
@@ -3358,6 +3661,8 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
     override fun onCleared() {
         loopJob?.cancel()
         loopJob = null
+        updatePollJob?.cancel()
+        updateDownloadJob?.cancel()
         if (KzlDiveState.onEmergencyStop === emergencyStopCallback) KzlDiveState.onEmergencyStop = null
         engine.stop()
         phoneBridge.stop()
@@ -3382,5 +3687,9 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         const val KEY_APP_MODE = "app_mode"
         const val KEY_CHATGPT_MODEL = "chatgpt_model"
         const val KEY_TURN_METRICS = "turn_metrics"
+        const val KEY_REQUEST_LOGS = "request_logs_v1"
+        const val KEY_LAST_COMMIT_SHA = "update_last_commit_sha"
+        const val KEY_DISMISSED_RELEASE_VERSION = "update_dismissed_release_version"
+        const val UPDATE_CHECK_INTERVAL_MS = 10L * 60L * 1000L
     }
 }

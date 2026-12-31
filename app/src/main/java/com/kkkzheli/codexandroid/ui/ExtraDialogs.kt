@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
@@ -40,7 +41,12 @@ import com.kkkzheli.codexandroid.BuildConfig
 import com.kkkzheli.codexandroid.R
 import com.kkkzheli.codexandroid.app.AppUiState
 import com.kkkzheli.codexandroid.app.CodeReviewTarget
+import com.kkkzheli.codexandroid.app.L10n
+import com.kkkzheli.codexandroid.app.UpdateChecker
 import com.kkkzheli.codexandroid.ui.theme.CodexColors
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 private const val CODEX_DOCS_URL = "https://developers.openai.com/codex/"
 
@@ -411,10 +417,14 @@ fun MoreDialog(
 fun UpdateDialog(
     state: AppUiState,
     onDismiss: () -> Unit,
-    onDownload: (String) -> Unit,
+    onDownload: () -> Unit,
+    onInstall: () -> Unit,
+    onOpenUrl: (String) -> Unit,
 ) {
     val appUpdate = state.pendingAppUpdate
     val codexUpdate = state.pendingCodexUpdate
+    val commitUpdate = state.pendingCommitUpdate
+    val hasDownloaded = !state.updateDownloadedApk.isNullOrBlank()
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = CodexColors.Menu,
@@ -433,19 +443,153 @@ fun UpdateDialog(
                     if (appUpdate.notes.isNotBlank()) {
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = appUpdate.notes.take(1200),
+                            text = appUpdate.notes.take(1600),
                             fontSize = 13.sp,
                             lineHeight = 19.sp,
                             color = CodexColors.TextSecondary,
                         )
                     }
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = L10n.t(
+                            "将直接从 GitHub 下载 APK 并在应用内安装。",
+                            "將直接從 GitHub 下載 APK 並在應用內安裝。",
+                            "The APK will be downloaded directly from GitHub and installed in-app.",
+                        ),
+                        fontSize = 12.sp,
+                        color = CodexColors.TextMuted,
+                    )
+                    if (state.updateDownloading) {
+                        Spacer(Modifier.height(10.dp))
+                        val total = state.updateDownloadTotalBytes
+                        val done = state.updateDownloadedBytes
+                        val progress = if (total > 0L) (done.toFloat() / total.toFloat()).coerceIn(0f, 1f) else null
+                        if (progress != null) {
+                            LinearProgressIndicator(
+                                progress = { progress },
+                                modifier = Modifier.fillMaxWidth(),
+                                color = CodexColors.AccentSoft,
+                                trackColor = CodexColors.Divider,
+                            )
+                        } else {
+                            LinearProgressIndicator(
+                                modifier = Modifier.fillMaxWidth(),
+                                color = CodexColors.AccentSoft,
+                                trackColor = CodexColors.Divider,
+                            )
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        val percent = progress?.let { "${(it * 100).toInt()}% · " } ?: ""
+                        val sizeText = if (total > 0L) {
+                            "${formatUpdateBytes(done)} / ${formatUpdateBytes(total)}"
+                        } else {
+                            formatUpdateBytes(done)
+                        }
+                        Text(
+                            text = L10n.t("正在下载：$percent$sizeText", "正在下載：$percent$sizeText", "Downloading: $percent$sizeText"),
+                            fontSize = 12.sp,
+                            color = CodexColors.TextSecondary,
+                        )
+                    }
+                    if (hasDownloaded && !state.updateDownloading) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = L10n.t(
+                                "APK 已下载完成（${formatUpdateBytes(state.updateDownloadedBytes)}），点击“安装”继续。",
+                                "APK 已下載完成（${formatUpdateBytes(state.updateDownloadedBytes)}），點擊「安裝」繼續。",
+                                "APK downloaded (${formatUpdateBytes(state.updateDownloadedBytes)}). Tap Install to continue.",
+                            ),
+                            fontSize = 12.sp,
+                            color = CodexColors.AccentSoft,
+                        )
+                    }
+                    state.updateDownloadError?.let { error ->
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = error,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                            color = CodexColors.Danger,
+                        )
+                    }
+                    if (appUpdate.htmlUrl != null) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = L10n.t("在浏览器查看发布页", "在瀏覽器檢視發佈頁", "View release page in browser"),
+                            fontSize = 12.sp,
+                            color = CodexColors.AccentSoft,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { onOpenUrl(appUpdate.htmlUrl!!) }
+                                .padding(vertical = 4.dp),
+                        )
+                    }
+                }
+                if (commitUpdate != null) {
+                    if (appUpdate != null) {
+                        HorizontalDivider(color = CodexColors.Divider, modifier = Modifier.padding(vertical = 10.dp))
+                    }
+                    Text(
+                        text = L10n.t(
+                            "GitHub 仓库有新推送（main）",
+                            "GitHub 儲存庫有新推送（main）",
+                            "New push to GitHub main",
+                        ),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = CodexColors.TextPrimary,
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = L10n.t(
+                            "${commitUpdate.shortSha} · ${formatUpdateTime(commitUpdate.dateMs)}",
+                            "${commitUpdate.shortSha} · ${formatUpdateTime(commitUpdate.dateMs)}",
+                            "${commitUpdate.shortSha} · ${formatUpdateTime(commitUpdate.dateMs)}",
+                        ),
+                        fontSize = 11.sp,
+                        color = CodexColors.TextMuted,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = commitUpdate.message,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        color = CodexColors.TextSecondary,
+                        maxLines = 5,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = L10n.t(
+                            "新提交尚无安装包，发布 Release 后才会出现“下载更新”。可先在 GitHub 查看提交内容。",
+                            "新提交尚無安裝包，發佈 Release 後才會出現「下載更新」。可先在 GitHub 檢視提交內容。",
+                            "A new commit has no APK yet; Download update appears once a Release is published. You can view the commit on GitHub meanwhile.",
+                        ),
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp,
+                        color = CodexColors.TextMuted,
+                        modifier = Modifier.padding(top = 5.dp),
+                    )
+                    if (!commitUpdate.htmlUrl.isNullOrBlank()) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = L10n.t("在 GitHub 查看提交 ›", "在 GitHub 檢視提交 ›", "View commit on GitHub ›"),
+                            fontSize = 12.sp,
+                            color = CodexColors.AccentSoft,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { onOpenUrl(commitUpdate.htmlUrl) }
+                                .padding(vertical = 4.dp),
+                        )
+                    }
                 }
                 if (codexUpdate != null) {
+                    if (appUpdate != null || commitUpdate != null) {
+                        Spacer(Modifier.height(10.dp))
+                    }
                     Text(
                         text = stringResource(
                             R.string.update_codex_line,
-                            com.kkkzheli.codexandroid.app.UpdateChecker.CODEX_ENGINE_VERSION,
+                            UpdateChecker.CODEX_ENGINE_VERSION,
                             codexUpdate,
                         ),
                         fontSize = 14.sp,
@@ -460,32 +604,51 @@ fun UpdateDialog(
                         color = CodexColors.TextSecondary,
                     )
                 }
-                if (appUpdate == null && codexUpdate == null) {
+                if (appUpdate == null && codexUpdate == null && commitUpdate == null) {
                     Text(stringResource(R.string.more_up_to_date, BuildConfig.VERSION_NAME), fontSize = 13.sp)
                 }
             }
         },
         confirmButton = {
-            val url = appUpdate?.downloadUrl
-            if (url != null) {
-                TextButton(
-                    onClick = {
-                        onDownload(url)
-                        onDismiss()
-                    },
-                ) {
-                    Text(stringResource(R.string.update_download), color = CodexColors.AccentSoft)
+            when {
+                appUpdate != null && hasDownloaded && !state.updateDownloading -> {
+                    TextButton(onClick = onInstall) {
+                        Text(L10n.t("安装", "安裝", "Install"), color = CodexColors.AccentSoft)
+                    }
                 }
-            } else {
-                TextButton(onClick = onDismiss) {
-                    Text(stringResource(R.string.common_ok), color = CodexColors.AccentSoft)
+
+                appUpdate != null && state.updateDownloading -> {
+                    TextButton(onClick = onDismiss) {
+                        Text(L10n.t("后台下载", "背景下載", "Download in background"), color = CodexColors.TextSecondary)
+                    }
+                }
+
+                appUpdate != null && !appUpdate.downloadUrl.isNullOrBlank() -> {
+                    TextButton(onClick = onDownload) {
+                        Text(L10n.t("下载并安装", "下載並安裝", "Download & install"), color = CodexColors.AccentSoft)
+                    }
+                }
+
+                commitUpdate != null && !commitUpdate.htmlUrl.isNullOrBlank() -> {
+                    TextButton(onClick = { onOpenUrl(commitUpdate.htmlUrl) }) {
+                        Text(L10n.t("查看提交", "檢視提交", "View commit"), color = CodexColors.AccentSoft)
+                    }
+                }
+
+                else -> {
+                    TextButton(onClick = onDismiss) {
+                        Text(stringResource(R.string.common_ok), color = CodexColors.AccentSoft)
+                    }
                 }
             }
         },
-        dismissButton = if (appUpdate?.downloadUrl != null) {
+        dismissButton = if (appUpdate != null || codexUpdate != null || commitUpdate != null) {
             {
                 TextButton(onClick = onDismiss) {
-                    Text(stringResource(R.string.update_later), color = CodexColors.TextSecondary)
+                    Text(
+                        if (state.updateDownloading) L10n.t("隐藏", "隱藏", "Hide") else stringResource(R.string.update_later),
+                        color = CodexColors.TextSecondary,
+                    )
                 }
             }
         } else {
@@ -493,6 +656,15 @@ fun UpdateDialog(
         },
     )
 }
+
+private fun formatUpdateBytes(bytes: Long): String = when {
+    bytes >= 1024L * 1024L -> String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+    bytes >= 1024L -> String.format(Locale.US, "%.1f KB", bytes / 1024.0)
+    else -> "$bytes B"
+}
+
+private fun formatUpdateTime(ms: Long): String =
+    if (ms <= 0L) "" else SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(ms))
 
 @Composable
 private fun MoreRow(label: String, enabled: Boolean = true, danger: Boolean = false, onClick: () -> Unit) {

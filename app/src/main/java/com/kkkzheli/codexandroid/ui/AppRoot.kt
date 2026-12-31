@@ -164,6 +164,14 @@ private fun CodexShell(state: AppUiState, viewModel: CodexAppViewModel) {
             onUpgrade = { openExternalUrl(context, CHATGPT_PRICING_URL) },
             onLearnMore = { openExternalUrl(context, CODEX_USAGE_HELP_URL) },
             onRefreshProviderBalances = { viewModel.refreshProviderBalances() },
+            onOpenRequestLogs = viewModel::openRequestLogDialog,
+        )
+    }
+    if (state.requestLogDialogOpen) {
+        RequestLogDialog(
+            state = state,
+            onDismiss = viewModel::closeRequestLogDialog,
+            onClear = viewModel::clearRequestLogs,
         )
     }
     if (state.profileDialogOpen) {
@@ -213,7 +221,9 @@ private fun CodexShell(state: AppUiState, viewModel: CodexAppViewModel) {
         UpdateDialog(
             state = state,
             onDismiss = viewModel::dismissUpdateDialog,
-            onDownload = { url -> openExternalUrl(context, url) },
+            onDownload = viewModel::downloadAppUpdate,
+            onInstall = viewModel::installDownloadedUpdate,
+            onOpenUrl = { url -> openExternalUrl(context, url) },
         )
     }
     if (state.contextDialogOpen) {

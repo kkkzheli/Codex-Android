@@ -32,6 +32,7 @@ android {
 
         buildConfigField("String", "APP_AUTHOR", "\"kkkzheli\"")
         buildConfigField("String", "EXPECTED_CERT_SHA256", "\"\"")
+        buildConfigField("long", "BUILD_TIME_MS", "${System.currentTimeMillis()}L")
 
         ndk {
             abiFilters += "arm64-v8a"

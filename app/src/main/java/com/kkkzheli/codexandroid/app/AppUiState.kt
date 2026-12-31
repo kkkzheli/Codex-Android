@@ -17,6 +17,7 @@ import com.kkkzheli.codexandroid.runtime.PendingApproval
 import com.kkkzheli.codexandroid.ui.Screen
 import com.kkkzheli.codexandroid.usage.AccountProfile
 import com.kkkzheli.codexandroid.usage.ThreadTokenUsage
+import com.kkkzheli.codexandroid.usage.RequestLogEntry
 import com.kkkzheli.codexandroid.usage.TokenUsageSummary
 import com.kkkzheli.codexandroid.usage.UsageSnapshot
 
@@ -121,6 +122,8 @@ data class AppUiState(
     val pluginsLoading: Boolean = false,
     val pluginsError: String? = null,
     val usageDialogOpen: Boolean = false,
+    val requestLogDialogOpen: Boolean = false,
+    val requestLogs: List<RequestLogEntry> = emptyList(),
     val reviewDialogOpen: Boolean = false,
     val pluginsDialogOpen: Boolean = false,
     val libraryDialogOpen: Boolean = false,
@@ -130,8 +133,14 @@ data class AppUiState(
     val updateChecking: Boolean = false,
     val pendingAppUpdate: AppUpdate? = null,
     val pendingCodexUpdate: String? = null,
+    val pendingCommitUpdate: CommitUpdate? = null,
     val updateDialogOpen: Boolean = false,
     val updateMessage: String? = null,
+    val updateDownloading: Boolean = false,
+    val updateDownloadedBytes: Long = 0L,
+    val updateDownloadTotalBytes: Long = 0L,
+    val updateDownloadedApk: String? = null,
+    val updateDownloadError: String? = null,
     // Context usage / status / MCP / slash help dialogs
     val contextDialogOpen: Boolean = false,
     val statusDialogOpen: Boolean = false,

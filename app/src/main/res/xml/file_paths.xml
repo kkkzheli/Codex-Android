@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- © 2026 kkkzheli — Codex for Android (kkkzheli) -->
+<paths>
+    <external-files-path name="updates" path="Download/" />
+    <files-path name="internal_updates" path="updates/" />
+</paths>
