@@ -19,6 +19,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.Brush
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.outlined.Paid
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.TrackChanges
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -58,6 +60,9 @@ import com.kkkzheli.codexandroid.app.L10n
 import com.kkkzheli.codexandroid.protocol.RunMode
 import com.kkkzheli.codexandroid.providers.ModelProviders
 import com.kkkzheli.codexandroid.ui.theme.CodexColors
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.roundToInt
 
 @Composable
@@ -141,6 +146,7 @@ fun ModelEffortPopup(
     onSelectEffort: (String) -> Unit,
     onSelectServiceTier: (String?) -> Unit = {},
     onSelectProvider: (String) -> Unit = {},
+    onRefreshModels: () -> Unit = {},
 ) {
     var page by remember { mutableStateOf(ModelPopupPage.Effort) }
     val activeProvider = state.selectedProvider.takeIf { it == ModelProviders.OPENAI || state.providers.any { provider -> provider.id == it } }
@@ -439,7 +445,34 @@ fun ModelEffortPopup(
                             .clickable { page = ModelPopupPage.Providers }
                             .padding(horizontal = 4.dp, vertical = 2.dp),
                     )
+                    Spacer(Modifier.width(6.dp))
+                    if (state.modelsRefreshing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(13.dp),
+                            strokeWidth = 2.dp,
+                            color = CodexColors.AccentSoft,
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = L10n.t("同步云端模型列表", "同步雲端模型清單", "Sync cloud model list"),
+                            tint = CodexColors.AccentSoft,
+                            modifier = Modifier
+                                .size(15.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { onRefreshModels() }
+                                .padding(2.dp),
+                        )
+                    }
                 }
+                Text(
+                    text = modelsSyncLabel(state),
+                    fontSize = 10.sp,
+                    color = CodexColors.TextMuted,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 if (providerModels.isEmpty()) {
                     Text(
                         text = stringResource(R.string.composer_model_empty),
@@ -485,6 +518,33 @@ fun ModelEffortPopup(
             }
         }
     }
+}
+
+/**
+ * One-line sync status under the model list title: what the picker mirrors (the OpenAI cloud
+ * catalog scoped to the signed-in plan) and when it was last refreshed.
+ */
+private fun modelsSyncLabel(state: AppUiState): String {
+    if (state.modelsRefreshing) {
+        return L10n.t(
+            "正在从 OpenAI 云端同步模型列表…",
+            "正在從 OpenAI 雲端同步模型清單…",
+            "Syncing the model list from the OpenAI cloud…",
+        )
+    }
+    val parts = mutableListOf<String>()
+    state.accountPlanType?.trim()?.takeIf { it.isNotEmpty() }?.let { plan ->
+        parts += L10n.t("套餐 $plan", "訂閱方案 $plan", "plan $plan")
+    }
+    if (state.modelsUpdatedAt > 0L) {
+        val time = runCatching {
+            SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(state.modelsUpdatedAt))
+        }.getOrNull()
+        parts += L10n.t("已同步云端 $time", "已同步雲端 $time", "cloud synced $time")
+    } else {
+        parts += L10n.t("点 ⟳ 同步云端", "點 ⟳ 同步雲端", "tap ⟳ to sync")
+    }
+    return parts.joinToString(" · ")
 }
 
 @Composable

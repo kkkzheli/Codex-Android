@@ -45,6 +45,8 @@ data class AppUiState(
     val deviceCode: DeviceCodeInfo? = null,
     val models: List<ModelInfo> = emptyList(),
     val modelsSummary: String? = null,
+    val modelsRefreshing: Boolean = false,
+    val modelsUpdatedAt: Long = 0L,
     val selectedModel: String? = null,
     val selectedEffort: String? = null,
     val selectedServiceTier: String? = null,

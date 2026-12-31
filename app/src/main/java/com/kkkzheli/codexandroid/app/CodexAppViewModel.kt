@@ -37,6 +37,7 @@ import com.kkkzheli.codexandroid.dive.KzlOverlayCoordinator
 import com.kkkzheli.codexandroid.bridge.ProviderBridgeServer
 import com.kkkzheli.codexandroid.providers.CustomModelProvider
 import com.kkkzheli.codexandroid.providers.ModelProviders
+import com.kkkzheli.codexandroid.providers.ModelSyncRules
 import com.kkkzheli.codexandroid.providers.ProviderDraft
 import com.kkkzheli.codexandroid.providers.ProviderFormat
 import com.kkkzheli.codexandroid.runtime.RuntimePaths
@@ -58,6 +59,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -112,6 +114,9 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
     private var usageJob: Job? = null
     private var librarySearchJob: Job? = null
     private var autoUpdateChecked = false
+    private var modelsRefreshJob: Job? = null
+    private var modelsAutoRefreshJob: Job? = null
+    @Volatile private var lastAutoModelsRefreshAt: Long = 0L
 
     init {
         AppLog.install(application.filesDir)
@@ -175,6 +180,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             _state.update { it.copy(appMode = savedMode, chatGptModel = savedChatGptModel) }
         }
         bootstrapAndCheck()
+        startModelsAutoRefresh()
     }
 
     private fun handleNotification(message: JsonObject) {
@@ -207,9 +213,18 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             }
 
             "account/updated" -> {
-                if (!_state.value.loggedIn && _state.value.engineReady) {
+                // Plan/workspace changes arrive here while signed in (e.g. an upgrade made on
+                // another device); the model catalog is plan-scoped, so refresh both.
+                if (_state.value.engineReady) {
                     refreshAccount()
+                    refreshModelsThrottled()
+                    if (_state.value.appMode == AppMode.CHATGPT) refreshChatGptModelsOnly()
                 }
+            }
+
+            "model/rerouted" -> {
+                AppLog.log("WARN", "model", "Engine rerouted the turn; refreshing cloud model catalog")
+                refreshModelsThrottled()
             }
 
             "thread/tokenUsage/updated" -> {
@@ -298,7 +313,14 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                     if (updated === view) current else current.copy(threadView = updated)
                 }
                 val method = message.string("method")
-                if (method == "turn/completed") refreshUsage()
+                if (method == "turn/completed") {
+                    refreshUsage()
+                    // A turn that failed because the selected model left the account's plan (or
+                    // was retired server-side) means the picker is stale — sync it.
+                    val turnError = ((message["params"] as? JsonObject)?.get("turn") as? JsonObject)
+                        ?.let { turn -> (turn["error"] as? JsonObject)?.string("message") }
+                    if (ModelSyncRules.errorSuggestsModelListRefresh(turnError)) refreshModelsThrottled()
+                }
                 if (method == "turn/started" || method == "turn/completed") {
                     persistTurnMetrics(_state.value.threadView)
                 }
@@ -548,59 +570,112 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun refreshModels() {
+    /**
+     * Re-reads the plan-scoped model catalog from the app-server. The catalog mirrors the
+     * OpenAI cloud (subscription tier, model renames/additions/removals), so this is called on
+     * engine start, sign-in/out, app foreground, account updates and model-availability errors —
+     * never from a hardcoded list. [force] bypasses the notification throttle; concurrent calls
+     * coalesce into the running one.
+     */
+    fun refreshModels(force: Boolean = true) {
         if (engine.state.value !is CodexEngine.State.Ready) return
-        viewModelScope.launch {
-            val providers = _state.value.providers
-            val baseModels = runCatching { engine.listModels() }.getOrNull().orEmpty().filter { !it.hidden }
-            val merged = baseModels.toMutableList()
-            for (provider in providers) {
-                // app-server 0.180 ignores modelProvider on model/list and returns the OpenAI
-                // catalog, so custom providers use the model IDs configured by the user.
-                merged += ModelProviders.syntheticModels(provider).mapIndexed { index, model ->
-                    if (index == 0) model.copy(isDefault = true) else model
+        if (modelsRefreshJob?.isActive == true) return
+        val now = System.currentTimeMillis()
+        if (!force && !ModelSyncRules.shouldAutoRefresh(lastAutoModelsRefreshAt, now)) return
+        lastAutoModelsRefreshAt = now
+        modelsRefreshJob = viewModelScope.launch {
+            _state.update { it.copy(modelsRefreshing = true) }
+            try {
+                val providers = _state.value.providers
+                val baseModels = runCatching { engine.listModels() }.getOrNull().orEmpty().filter { !it.hidden }
+                val merged = baseModels.toMutableList()
+                for (provider in providers) {
+                    // app-server 0.180 ignores modelProvider on model/list and returns the OpenAI
+                    // catalog, so custom providers use the model IDs configured by the user.
+                    merged += ModelProviders.syntheticModels(provider).mapIndexed { index, model ->
+                        if (index == 0) model.copy(isDefault = true) else model
+                    }
                 }
+                _state.update { current ->
+                    val configuredProvider = current.selectedProvider.takeIf { pid ->
+                        pid == ModelProviders.OPENAI || current.providers.any { it.id == pid }
+                    } ?: ModelProviders.OPENAI
+                    val scoped = merged.filter { it.providerId == configuredProvider.takeIf { it != ModelProviders.OPENAI } }
+                    val activeProvider = if (configuredProvider != ModelProviders.OPENAI && scoped.isEmpty()) ModelProviders.OPENAI else configuredProvider
+                    val providerKey = activeProvider.takeIf { it != ModelProviders.OPENAI }
+                    val list = if (providerKey != null) merged.filter { it.providerId == providerKey } else merged.filter { it.providerId == null }
+                    val default = list.firstOrNull { it.isDefault } ?: list.firstOrNull()
+                    val keepSaved = current.selectedModel?.takeIf { id -> list.any { it.model == id || it.id == id } }
+                    val selected = keepSaved ?: default?.model
+                    val selectedInfo = list.firstOrNull { it.model == selected || it.id == selected }
+                    val savedEffort = current.selectedEffort
+                    val customWithoutEffort = selectedInfo != null && selectedInfo.providerId != null &&
+                        selectedInfo.supportedReasoningEfforts.isEmpty()
+                    val effort = when {
+                        customWithoutEffort -> null
+                        selectedInfo == null -> savedEffort
+                        savedEffort != null && (selectedInfo.supportedReasoningEfforts.isEmpty() || savedEffort in selectedInfo.supportedReasoningEfforts) -> savedEffort
+                        selectedInfo.defaultReasoningEffort.isNotBlank() -> selectedInfo.defaultReasoningEffort
+                        else -> null
+                    }
+                    val tierIds = selectedInfo?.serviceTiers.orEmpty().map { it.id }
+                    val savedTier = current.selectedServiceTier
+                    val tier = when {
+                        savedTier == null -> null
+                        savedTier in tierIds -> savedTier
+                        else -> selectedInfo?.defaultServiceTier?.takeIf { it in tierIds }
+                    }
+                    current.copy(
+                        models = merged,
+                        modelsSummary = when {
+                            default == null -> L10n.t("未获取到可用模型", "未取得可用模型", "No available models found")
+                            else -> L10n.t("${default.displayName}（${default.model}），可用 ${list.size} 个", "${default.displayName}（${default.model}），可用 ${list.size} 個", "${default.displayName} (${default.model}), ${list.size} available")
+                        },
+                        modelsRefreshing = false,
+                        modelsUpdatedAt = System.currentTimeMillis(),
+                        selectedModel = selected,
+                        selectedEffort = effort,
+                        selectedProvider = activeProvider,
+                        selectedServiceTier = tier,
+                    )
+                }
+            } catch (t: CancellationException) {
+                throw t
+            } catch (t: Throwable) {
+                AppLog.log("WARN", "model", "Model catalog refresh failed: ${t.message ?: t}")
+                _state.update { it.copy(modelsRefreshing = false) }
             }
-            _state.update { current ->
-                val configuredProvider = current.selectedProvider.takeIf { pid ->
-                    pid == ModelProviders.OPENAI || current.providers.any { it.id == pid }
-                } ?: ModelProviders.OPENAI
-                val scoped = merged.filter { it.providerId == configuredProvider.takeIf { it != ModelProviders.OPENAI } }
-                val activeProvider = if (configuredProvider != ModelProviders.OPENAI && scoped.isEmpty()) ModelProviders.OPENAI else configuredProvider
-                val providerKey = activeProvider.takeIf { it != ModelProviders.OPENAI }
-                val list = if (providerKey != null) merged.filter { it.providerId == providerKey } else merged.filter { it.providerId == null }
-                val default = list.firstOrNull { it.isDefault } ?: list.firstOrNull()
-                val keepSaved = current.selectedModel?.takeIf { id -> list.any { it.model == id || it.id == id } }
-                val selected = keepSaved ?: default?.model
-                val selectedInfo = list.firstOrNull { it.model == selected || it.id == selected }
-                val savedEffort = current.selectedEffort
-                val customWithoutEffort = selectedInfo != null && selectedInfo.providerId != null &&
-                    selectedInfo.supportedReasoningEfforts.isEmpty()
-                val effort = when {
-                    customWithoutEffort -> null
-                    selectedInfo == null -> savedEffort
-                    savedEffort != null && (selectedInfo.supportedReasoningEfforts.isEmpty() || savedEffort in selectedInfo.supportedReasoningEfforts) -> savedEffort
-                    selectedInfo.defaultReasoningEffort.isNotBlank() -> selectedInfo.defaultReasoningEffort
-                    else -> null
-                }
-                val tierIds = selectedInfo?.serviceTiers.orEmpty().map { it.id }
-                val savedTier = current.selectedServiceTier
-                val tier = when {
-                    savedTier == null -> null
-                    savedTier in tierIds -> savedTier
-                    else -> selectedInfo?.defaultServiceTier?.takeIf { it in tierIds }
-                }
-                current.copy(
-                    models = merged,
-                    modelsSummary = when {
-                        default == null -> L10n.t("未获取到可用模型", "未取得可用模型", "No available models found")
-                        else -> L10n.t("${default.displayName}（${default.model}），可用 ${list.size} 个", "${default.displayName}（${default.model}），可用 ${list.size} 個", "${default.displayName} (${default.model}), ${list.size} available")
-                    },
-                    selectedModel = selected,
-                    selectedEffort = effort,
-                    selectedProvider = activeProvider,
-                    selectedServiceTier = tier,
-                )
+        }
+    }
+
+    /** Throttled variant for notification/error/periodic triggers. */
+    fun refreshModelsThrottled() {
+        refreshModels(force = false)
+    }
+
+    /** Called when the app returns to the foreground: plan changes made elsewhere land here. */
+    fun onAppForegrounded() {
+        if (!_state.value.engineReady) return
+        AppLog.log("INFO", "model", "App foregrounded; syncing account and cloud model catalog")
+        refreshAccount()
+        refreshModels()
+        if (_state.value.appMode == AppMode.CHATGPT) refreshChatGptModelsOnly()
+    }
+
+    /**
+     * Every engine TTL (~5 minutes) while the ViewModel lives, re-sync the account and the
+     * cloud model catalog so plan upgrades and server-side model changes show up without
+     * restarting the engine or re-logging in.
+     */
+    private fun startModelsAutoRefresh() {
+        if (modelsAutoRefreshJob?.isActive == true) return
+        modelsAutoRefreshJob = viewModelScope.launch {
+            while (isActive) {
+                delay(ModelSyncRules.AUTO_REFRESH_INTERVAL_MS)
+                if (!_state.value.engineReady) continue
+                refreshAccount()
+                refreshModelsThrottled()
+                if (_state.value.appMode == AppMode.CHATGPT) refreshChatGptModelsOnly()
             }
         }
     }
@@ -738,6 +813,9 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                     mcpAuthPending = null,
                 )
             }
+            // The catalog is plan-scoped; after signing out the picker must drop to the
+            // signed-out list instead of keeping the logged-in models.
+            refreshModels()
             navigator.reset(Screen.Onboarding)
             syncNavigation()
         }
@@ -1443,13 +1521,15 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                     updateOverlayWorkStatus(_state.value.threadView)
                 }
                 .onFailure { failure ->
+                    val failureMessage = failure.message ?: failure.toString()
                     _state.update {
                         it.copy(
                             sending = false,
-                            threadError = L10n.t("发送失败：${failure.message ?: failure}", "傳送失敗：${failure.message ?: failure}", "Send failed: ${failure.message ?: failure}"),
+                            threadError = L10n.t("发送失败：$failureMessage", "傳送失敗：$failureMessage", "Send failed: $failureMessage"),
                             input = if (it.input.isEmpty()) text else it.input,
                         )
                     }
+                    if (ModelSyncRules.errorSuggestsModelListRefresh(failureMessage)) refreshModelsThrottled()
                 }
         }
     }
@@ -1546,18 +1626,29 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                     }
                 }
             if (listResult.isSuccess) {
-                runCatching { chatGptClient.getModels() }
-                    .onSuccess { models ->
-                        if (models.isNotEmpty()) {
-                            _state.update { current ->
-                                val selected = current.chatGptModel.takeIf { slug -> models.any { it.slug == slug } }
-                                    ?: models.first().slug
-                                current.copy(chatGptModels = models, chatGptModel = selected)
-                            }
-                        }
-                    }
+                refreshChatGptModelsOnly()
             }
             refreshUsage()
+        }
+    }
+
+    /**
+     * Fetches only the ChatGPT cloud model list (`/backend-api/models`) and merges it into the
+     * picker — used by plan-change triggers (account/updated, foreground, periodic) without
+     * reloading the whole conversation list.
+     */
+    private fun refreshChatGptModelsOnly() {
+        viewModelScope.launch {
+            runCatching { chatGptClient.getModels() }
+                .onSuccess { models ->
+                    if (models.isNotEmpty()) {
+                        _state.update { current ->
+                            val selected = current.chatGptModel.takeIf { slug -> models.any { it.slug == slug } }
+                                ?: models.first().slug
+                            current.copy(chatGptModels = models, chatGptModel = selected)
+                        }
+                    }
+                }
         }
     }
 

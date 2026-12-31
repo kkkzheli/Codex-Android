@@ -389,6 +389,7 @@ private fun SessionPane(
         onSelectEffort = viewModel::selectEffort,
         onSelectServiceTier = viewModel::selectServiceTier,
         onSelectProvider = viewModel::selectProvider,
+        onRefreshModels = { viewModel.refreshModels() },
         onSelectRunMode = viewModel::selectRunMode,
         onRename = viewModel::renameCurrentThread,
         onArchive = viewModel::archiveCurrentThread,

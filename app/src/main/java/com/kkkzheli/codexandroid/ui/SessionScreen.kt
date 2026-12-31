@@ -132,6 +132,7 @@ fun SessionScreen(
     onSelectEffort: (String) -> Unit,
     onSelectServiceTier: (String?) -> Unit = {},
     onSelectProvider: (String) -> Unit = {},
+    onRefreshModels: () -> Unit = {},
     onSelectRunMode: (RunMode) -> Unit,
     onRename: (String) -> Unit,
     onArchive: () -> Unit,
@@ -435,6 +436,7 @@ fun SessionScreen(
                             onSelectEffort = onSelectEffort,
                             onSelectServiceTier = onSelectServiceTier,
                             onSelectProvider = onSelectProvider,
+                            onRefreshModels = onRefreshModels,
                         )
                     }
 
