@@ -68,6 +68,7 @@ class UpdateCheckerTest {
         assertEquals("abcdef1234567890", commit.sha)
         assertEquals("abcdef1", commit.shortSha)
         assertEquals("feat: add call logs\n\nbody", commit.message)
+        assertEquals("feat: add call logs", commit.summary)
         assertEquals(Instant.parse("2026-12-31T01:02:03Z").toEpochMilli(), commit.dateMs)
         assertEquals("https://github.com/kkkzheli/Codex-Android/commit/abcdef1234567890", commit.htmlUrl)
 

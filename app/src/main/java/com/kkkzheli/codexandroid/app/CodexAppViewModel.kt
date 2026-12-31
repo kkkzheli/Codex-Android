@@ -2982,7 +2982,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                 AppLog.log("INFO", "update", "GitHub release update available: v${appUpdate.version}")
             }
             if (commitUpdate != null) {
-                AppLog.log("INFO", "update", "New push on GitHub main: ${commitUpdate.shortSha} ${commitUpdate.message.take(80)}")
+                AppLog.log("INFO", "update", "New push on GitHub main: ${commitUpdate.shortSha} ${commitUpdate.summary.take(80)}")
             } else if (manual || appUpdate == null) {
                 AppLog.log(
                     "INFO",

@@ -27,6 +27,7 @@ data class CommitUpdate(
     val htmlUrl: String,
 ) {
     val shortSha: String get() = sha.take(7)
+    val summary: String get() = message.lineSequence().firstOrNull()?.trim().orEmpty().ifBlank { message.trim() }
 }
 
 data class UpdateCheckResult(

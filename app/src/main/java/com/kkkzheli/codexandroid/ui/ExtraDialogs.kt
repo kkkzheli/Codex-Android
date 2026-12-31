@@ -551,7 +551,7 @@ fun UpdateDialog(
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = commitUpdate.message,
+                        text = commitUpdate.summary,
                         fontSize = 13.sp,
                         lineHeight = 18.sp,
                         color = CodexColors.TextSecondary,
