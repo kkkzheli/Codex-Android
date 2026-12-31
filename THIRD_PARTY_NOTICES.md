@@ -55,7 +55,7 @@
 
 - OpenAI、OpenAI 结形标志、Codex 名称与图标为 **OpenAI 的商标**。
 - 本项目的启动图标由官方 Codex Windows 应用包内的白色 OpenAI 结形图标素材生成（`scripts/make_icons.py`），用于该**非官方个人应用**的图标展示，不表示 OpenAI 的赞助、认可或关联。
-- 本项目在 README 与关于信息中明确声明：**非官方应用，与 OpenAI 无关联；OpenAI、Codex 名称与图标归 OpenAI 所有。** OpenAI 品牌规范（<https://openai.com/policies/brand-guidelines/>）。
+- 本项目在 README 与关于信息中明确声明：**非官方应用，与 OpenAI 无关联；OpenAI、Codex 名称与图标归 OpenAI 所有。**
 
 ## 9. 主要构建与运行依赖（未内嵌源码，随 APK 引入的目标代码）
 
@@ -67,9 +67,9 @@
 | KaTeX（assets/katex，见第 7 节） | 0.19.2 | MIT |
 | JUnit | 4.13.2 | EPL-1.0 |
 
-## 10. 模型价格表与 DeepSeek 峰谷计价数据
+## 10. 模型价格表第三方数据
 
-- 内置价格表中的部分模型定价数据来自 <https://github.com/farion1231/cc-switch>。
+- 内置价格表（`usage/ModelPricingData.kt`）中的部分模型定价数据来自 <https://github.com/farion1231/cc-switch>。
 - 许可证：**MIT**
 - 版权声明与许可原文：
 

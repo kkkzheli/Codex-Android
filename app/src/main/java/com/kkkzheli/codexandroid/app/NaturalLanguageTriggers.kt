@@ -1,7 +1,7 @@
 // © 2026 kkkzheli — Codex for Android (kkkzheli)
 package com.kkkzheli.codexandroid.app
 
-/** Natural-language shortcuts for the two built-in built-in MCPs (no slash needed). */
+/** Natural-language shortcuts for the two built-in MCPs (no slash needed). */
 sealed interface NaturalTrigger {
     data class KzldiveStart(val instruction: String) : NaturalTrigger
     data object KzldiveStop : NaturalTrigger

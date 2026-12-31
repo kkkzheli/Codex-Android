@@ -415,7 +415,7 @@ fun SlashCommandPopup(matches: List<SlashCommand>, onPick: (SlashCommand) -> Uni
     }
 }
 
-/** Distinct highlight color for the two original built-in MCP slash commands. */
+/** Distinct highlight color for the two built-in MCP slash commands. */
 private val BuiltInMcpHighlight = Color(0xFFC792EA)
 
 @Composable

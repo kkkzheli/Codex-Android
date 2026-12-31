@@ -4,7 +4,7 @@ package com.kkkzheli.codexandroid.dive
 import java.io.File
 
 /**
- * Installs the built-in `kzldive` MCP server (realtime realtime voice + screen loop)
+ * Installs the built-in `kzldive` MCP server (realtime voice + screen loop)
  * into the rootfs Codex home:
  *  - /root/.codex/kzldive_mcp.py  (stdlib-only stdio MCP server forwarding to PhoneBridgeServer)
  *  - /root/.codex/config.toml     (managed [mcp_servers.kzldive] section)
@@ -75,9 +75,9 @@ object KzlDiveMcp {
     val AGENTS_GUIDANCE: String = """
 ## Realtime phone control (kzldive MCP server + kzlphoneuse)
 
-`kzldive` is a realtime realtime loop: a foreground service continuously listens to the
+`kzldive` is a realtime loop: a foreground service continuously listens to the
 microphone and the screen. Use it when the user asks to start realtime listening / hands-free /
-voice-controlled phone operation ("实时监听", "实时操控", "realtime", "kzldive", "语音操作手机").
+voice-controlled phone operation ("实时监听", "实时操控", "kzldive", "语音操作手机").
 
 Lifecycle:
 1. Call `kzldive.start_session`. The app shows the system screen-capture consent dialog; the

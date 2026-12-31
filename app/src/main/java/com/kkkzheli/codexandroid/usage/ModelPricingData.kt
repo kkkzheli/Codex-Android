@@ -2,9 +2,8 @@
 package com.kkkzheli.codexandroid.usage
 
 /**
- * Default USD-per-million-token price table. Values ported from 第三方
- * (MIT License, third-party price data project) model_pricing seeds and synced catalog;
- * prices are estimates for usage logs, not provider invoices.
+ * Default USD-per-million-token price table for usage cost estimates.
+ * Third-party data attribution and license text: see THIRD_PARTY_NOTICES.md.
  */
 internal object ModelPricingData {
     val TSV: String = """

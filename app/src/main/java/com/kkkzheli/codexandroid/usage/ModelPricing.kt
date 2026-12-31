@@ -36,7 +36,7 @@ enum class PeakSchedule {
 }
 
 /**
- * DeepSeek peak / off-peak billing based on public price data (MIT):
+ * DeepSeek peak / off-peak billing:
  * peak hours are 2× off-peak; only DeepSeek V4+ Flash/Pro models are time-tiered.
  * https://api-docs.deepseek.com/quick_start/pricing
  */
@@ -141,7 +141,7 @@ object PeakPricing {
         return schedule?.let { tierAt(it, epochSec) }
     }
 
-    /** Host/path match mirroring known provider lookup. */
+    /** Host/path match for known provider addresses. */
     fun scheduleFor(baseUrl: String?): PeakSchedule? {
         val url = baseUrl?.trim().orEmpty()
         if (url.isEmpty()) return null
@@ -202,7 +202,7 @@ data class RequestCost(
     val totalCostUsd: Double,
 )
 
-/** Multi-pass model price lookup with multi-pass fallbacks. */
+/** Multi-pass model price lookup with fallback matching. */
 object PricingCatalog {
     private val byId: Map<String, ModelPrice> by lazy {
         ModelPricingData.TSV.lineSequence()
@@ -278,7 +278,7 @@ object PricingCatalog {
 }
 
 object UsageCostFormat {
-    /** USD estimate with display precision: larger values 2dp, tiny values keep 4-6dp. */
+    /** USD estimate precision: larger values 2dp, tiny values keep 4-6dp. */
     fun usd(value: Double): String {
         val v = value.coerceAtLeast(0.0)
         return when {

@@ -167,7 +167,7 @@ object UpdateChecker {
         if (!Regex("""\d+(\.\d+)+""").matches(tag)) return null
         if (compareVersions(tag, currentVersion) <= 0) return null
         val notes = atomTag(first, "content")?.let { htmlToPlainText(it) }.orEmpty().take(1600)
-        val apkUrl = "https://github.com/$REPO/releases/download/v$tag/Codex-Android-$tag-release.apk"
+        val apkUrl = "https://github.com/$REPO/releases/download/v$tag/Codex-Android-$tag.apk"
         AppUpdate(
             version = tag,
             notes = notes,

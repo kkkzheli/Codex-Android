@@ -5,15 +5,15 @@
 
 ## 0.2.7 — 2026-12-31
 
-**新增 逐次请求风格模型调用日志与费用估算（含 DeepSeek 峰谷计价、缓存输入构成、估算速度）；检查更新新增 GitHub main 推送检测、Atom 回退与 GitHub APK 应用内直接下载/安装。** `versionCode 9`，`versionName 0.2.7`。
+**新增模型调用日志与费用估算（含 DeepSeek 峰谷计价、缓存输入构成、估算速度）；检查更新新增 GitHub main 推送检测、Atom 回退与 GitHub APK 应用内直接下载/安装。** `versionCode 9`，`versionName 0.2.7`。
 
 ### Added — 模型调用日志与费用估算
 
 - 每次 Codex 模型请求（`thread/tokenUsage/updated` 的 `last` 用量）自动记录一条日志：模型名、供应商、推理强度、新增输入 / 缓存读 / 缓存写 / 输出（含推理子集）、真实消耗 Token、请求耗时与估算输出速度（tok/s，输出 ≥ 200 且耗时 ≥ 1 秒时计算，按回合/工具事件间隔估算并明确标注为估算）、时间与线程。
-- 内置 模型价格表（285 个模型，包含 Claude / GPT / DeepSeek / Gemini / GLM / Kimi 等）与多级匹配回退（精确 → 去掉供应商前缀 → 去掉 `-pro/-flash/-high` 等变体后缀 → 去掉日期后缀 → 关键词）；按百万 Token 单价拆分输入、输出、缓存读、缓存写四项估算费用（USD）。
-- DeepSeek 峰谷计价：按官方规则识别 `deepseek-v4+` / `deepseek-flash` / `deepseek-pro` 系列，已知官方及中转地址（`api.deepseek.com`、`aliyuncs.com` 等）在高峰时段（北京时间周一至周五 09:00–12:00、14:00–18:00，排除 2026–2027 法定节假日）按 2 倍、空闲时段按官方价 5 折计价；每条日志标注「高峰 / 空闲」，详情展示时段说明与当前生效单价。
+- 内置 285 个模型价格表（包含 Claude / GPT / DeepSeek / Gemini / GLM / Kimi 等）与多级匹配回退（精确 → 去掉供应商前缀 → 去掉 `-pro/-flash/-high` 等变体后缀 → 去掉日期后缀 → 关键词）；按百万 Token 单价拆分输入、输出、缓存读、缓存写四项估算费用（USD）。
+- DeepSeek 峰谷计价：识别 `deepseek-v4+` / `deepseek-flash` / `deepseek-pro` 系列，已知官方及中转地址（`api.deepseek.com`、`aliyuncs.com` 等）在高峰时段（北京时间周一至周五 09:00–12:00、14:00–18:00，排除 2026–2027 法定节假日）按 2 倍、空闲时段按官方价 5 折计价；每条日志标注「高峰 / 空闲」，详情展示时段说明与当前生效单价。
 - 「剩余用量 / 财务」弹窗新增「模型调用日志」入口：汇总请求数、估算总费用、缓存命中率、真实消耗 Token、平均速度；支持「请求日志 / 模型 / 供应商」三个标签与点击聚合行筛选；单条详情展示 Token 用量构成（缓存输入占比、推理输出占比）、费用明细与单价、耗时、估算速度与价格表匹配项；日志持久化最多 500 条，支持一键清空。
-- 内置价格表数据与峰谷逻辑参考第三方开源项目（MIT），已补充到 `THIRD_PARTY_NOTICES.md`；费用仅为估算，不是供应商实际账单。
+- 费用仅为估算，不是供应商实际账单；第三方数据许可声明见 `THIRD_PARTY_NOTICES.md`。
 
 ### Added — GitHub 更新检测与 APK 应用内下载安装
 
@@ -69,7 +69,7 @@
 - 修复每轮 Token 差值在未预置累计基线时（加载的非首轮线程）首个事件丢失的问题：改用「累计 − 本次请求」推导基线，并同步计算缓存/推理差值。
 - **自定义厂商启用 `-c features.apps=false`**：自定义（第三方）模型来源下自动关闭 ChatGPT 云端 Apps（`codex_apps`，原会注入约 330 个工具定义、约 190K Token 的固定提示前缀），真机 DeepSeek 新对话首请求由 `190,370` Token / 占 950K 窗口 20% 降至约 `14,525` Token / 占 1M 窗口 1%；切换到 ChatGPT 官方来源时自动恢复并重启引擎生效。
 
-### Fixed — 对抗测试发现的问题
+### Fixed — 发现的问题修复
 
 - 切换到新对话/其他线程时，若存在由悬浮窗跟踪的 kzlphoneuse/kzldive 回合，会先中断该旧回合并清理悬浮窗请求再切换，避免旧回合继续在后台操控手机而悬浮窗不再更新（真机验证：切到新聊天后日志记录停止并中断，旧线程不再产生请求）。
 - 紧急停止改为优先中断当前可见回合，否则回退到跟踪中的悬浮窗回合，避免切换对话后无法停止旧任务或误停新对话的回合；`remember` 改为 `rememberSaveable` 保留悬浮窗授权→录屏授权链路。
@@ -140,7 +140,7 @@
   - 对话窗口内联显示生成图：MCP 工具结果只返回图片路径（此前 base64 会被 Codex app-server 当文本截断），App 在 `kzlphoneuse · generate_image` 工具卡片里直接读取本地文件并渲染大图（兼容旧版转义 JSON 结果），无需点开折叠详情。
   - 新增 `ImageGenerationClientTest`、`ImageCapabilityTest`、`ChatGptImageParsingTest`、`GeneratedImageNameTest` 覆盖模型别名、能力判定、资产指针解析、路径安全与旧结果兼容。
 
-### Added — kzldive v2 实时监听 + 屏幕流 + 实时操控（）
+### Added — kzldive v2 实时监听 + 屏幕流 + 实时操控
 
 - 新增前台服务 `KzlDiveService`：通过 MediaProjection 持续捕获屏幕（约 2.5 fps、最长边 720px JPEG，原子写入 `/root/workspace/kzldive/latest.jpg`）并持续监听麦克风（16kHz PCM、能量 VAD 自适应噪声底、0.7 秒静音断句、最长 15 秒），每段语音经 ChatGPT `/backend-api/transcribe` 转写后写入实时事件流。
 - 新增 `KzlDiveState` 事件/帧状态机：语音转写 `voice` 事件、转写失败 `voice_error` 事件、最新帧序号/时间、错误与语音活跃状态；支持按事件 id 长轮询（`waitForEvent`）。
@@ -169,7 +169,7 @@
 ### Changed — 压缩真实性、斜杠 MCP 命令、悬浮窗气泡、思考默认折叠
 
 - **压缩不再提前显示「已压缩」**：`contextCompaction` 条目新增进行中 / 完成 / 失败状态；`item/started` 时显示「正在压缩上下文…」进度卡片（流光文字 + 百分比进度条 + 动态推进，直到 92% 等待真正完成），只有 `item/completed`、压缩轮 `turn/completed` 或 `thread/compacted` 之后才切换为「上下文已压缩」，失败时显示「上下文压缩失败」；「正在压缩上下文…」顶部提示也只在真实完成事件后清除。
-- **斜杠命令新增两个内置内置 MCP**：`/kzldive` 与 `/kzlphoneuse`（面板与 `/help` 中显示，灰色两行小字说明用途）。`/kzldive` 直接发送启动实时监听的指令（再次执行可停止当前实时监听）；`/kzlphoneuse 任务描述` 发送无障碍手机操控指令（未授权时模型会调用 `open_accessibility_settings` 引导授权）。
+- **斜杠命令新增两个内置 MCP**：`/kzldive` 与 `/kzlphoneuse`（面板与 `/help` 中显示，灰色两行小字说明用途）。`/kzldive` 直接发送启动实时监听的指令（再次执行可停止当前实时监听）；`/kzlphoneuse 任务描述` 发送无障碍手机操控指令（未授权时模型会调用 `open_accessibility_settings` 引导授权）。
 - **kzldive 悬浮窗进度气泡**：开启 kzldive 时自动检查并跳转系统「显示在其他应用的上层」授权页（未授权返回会 Toast 提示）；授权后屏幕右上角显示深色圆角气泡，工作中显示波动的竖条动画与简短的当前任务概要（例如「kzldive 正在监听语音指令…」「正在执行 kzlphoneuse · tap」「正在生成图片…」，不包含思考过程），任务完成或停止监听时气泡显示「✓ 当前任务已完成」约 4 秒后消失/恢复监听文案。
 - **思考过程默认折叠 + 桌面同款波光动画**：Codex 模式思考卡片与 ChatGPT 模式思考行默认折叠，隐藏思考内容，点击标题行才展开；思考中只显示星芒图标 +「正在思考…」流光波光动画（与桌面 Codex 相同的 ShimmerText 扫光效果），完成后显示「思考过程」可展开查看。
 - 真机验证：`/kz` 弹窗正确展示两个命令与灰色说明；`/kzldive` 执行后自动弹出悬浮窗权限页 → 返回后弹出录屏授权 → 悬浮窗气泡显示实时任务概要与波动动画；停止监听后气泡显示「✓ 当前任务已完成」；压缩过程中显示「正在压缩上下文… 16%」进度卡片且思考默认折叠显示「正在思考…」，完成后才显示「上下文已压缩」。
@@ -266,7 +266,7 @@
 ### Testing
 
 - 单元测试 270 个全部通过（新增 `ProviderTemplatesTest`、`ProviderModelFetcherTest`、`EngineLogLevelTest`、`BridgeTestSupport`、`AnthropicBridgeTest`、`ChatCompletionsBridgeTest`、`ProviderBridgeServerTest`，并扩展 `ModelProvidersTest`、`DesktopCopyTest`、`ProotCommandTest`、`ThreadApiTest`；覆盖模板完整性 / 各厂商官方档位 / 校验 / 迁移、模型列表地址与鉴权头、OpenAI / Anthropic / 智谱 / DashScope / OpenRouter 返回解析、Anthropic 分页、非对话模型过滤与填充优先级、错误脱敏、静态目录生成与写入 / 清理、配置顺序与桥接地址、Anthropic 与 Chat 请求映射、思考签名与 redacted thinking 往返、工具与 MCP namespace、推理强度映射、SSE 翻译与事件顺序、回环代理旁路、鉴权失败与上游 4xx/5xx 转发、线程列表 `modelProviders: []` 等）。
-- 真机验证（华为 测试机，Android 10，debug 覆盖安装）：冷启动日志无模型元数据警告、无 bubblewrap ERROR、无模型刷新超时 ERROR；模型路由页 14 个模板全部可见；添加 Anthropic 桥接来源（本机 mock 上游）后完成完整对话，思考链与回复正常渲染且日志无 `ReasoningSummaryPartAdded without active item`；再添加 OpenAI 兼容 Chat 桥接来源完成完整对话，请求命中 `/v1/chat/completions`（Bearer 鉴权、`reasoning_effort` 正确、无 `parallel_tool_calls` / `stream_options`），思考链与回复正常渲染；验证菜单「模型类型 / 模型来源」分离、底栏模型名跟随、推理强度滑块可用；修复后侧边栏历史立即显示自定义来源线程；新增「一键填入」后使用本机 mock 上游验证联网查询并回填模型 ID（`mock-chat, mock-chat-pro`，过滤 embedding / image / tts）、保存后卡片与静态目录正确；DeepSeek 卡片显示「推理：低 / 高 / 最高（默认 高）」；已删除全部测试厂商与测试线程、恢复 DeepSeek 来源，移除临时 `adb reverse` 端口与 mock 上游。
+- 真机验证（Android 10 测试机，debug 覆盖安装）：冷启动日志无模型元数据警告、无 bubblewrap ERROR、无模型刷新超时 ERROR；模型路由页 14 个模板全部可见；添加 Anthropic 桥接来源（本机 mock 上游）后完成完整对话，思考链与回复正常渲染且日志无 `ReasoningSummaryPartAdded without active item`；再添加 OpenAI 兼容 Chat 桥接来源完成完整对话，请求命中 `/v1/chat/completions`（Bearer 鉴权、`reasoning_effort` 正确、无 `parallel_tool_calls` / `stream_options`），思考链与回复正常渲染；验证菜单「模型类型 / 模型来源」分离、底栏模型名跟随、推理强度滑块可用；修复后侧边栏历史立即显示自定义来源线程；新增「一键填入」后使用本机 mock 上游验证联网查询并回填模型 ID（`mock-chat, mock-chat-pro`，过滤 embedding / image / tts）、保存后卡片与静态目录正确；DeepSeek 卡片显示「推理：低 / 高 / 最高（默认 高）」；已删除全部测试厂商与测试线程、恢复 DeepSeek 来源，移除临时 `adb reverse` 端口与 mock 上游。
 
 ## 0.2.3 — 2026-12-26
 
@@ -291,7 +291,7 @@
 ### Testing
 
 - 单元测试增至 236 个，全部通过（新增全部日期计数、严重级别与时段筛选测试）。
-- 真机验证（华为 测试机，Android 10，升级安装 v0.2.3 debug 覆盖 0.2.2）：日志页显示当日共 11834 条（警告 132、错误 75），日期芯片「错 75」、顶部错误标注条、中文级别徽标正常；「仅错误」筛选只显示错误；选择「上午 6–12」后共 6336 条（警告 10、错误 28）；打开日历弹窗选择 2026-12-25 后显示选中日期芯片与空状态提示；应用冷启动无闪退、无异常。
+- 真机验证（Android 10 测试机，升级安装 v0.2.3 debug 覆盖 0.2.2）：日志页显示当日共 11834 条（警告 132、错误 75），日期芯片「错 75」、顶部错误标注条、中文级别徽标正常；「仅错误」筛选只显示错误；选择「上午 6–12」后共 6336 条（警告 10、错误 28）；打开日历弹窗选择 2026-12-25 后显示选中日期芯片与空状态提示；应用冷启动无闪退、无异常。
 
 ## 0.2.2 — 2026-12-26
 
@@ -348,7 +348,7 @@
 ### Testing
 
 - 单元测试增至 234 个，全部通过（新增 JSON-RPC 超长行丢弃、`plugin/installed`、`serviceTiers` 解析、速度档位/厂商参数透传、厂商配置合并与校验、日志分级/按日读写/ANSI 清理、思考链去重与流式保留等测试）。
-- 真机自动测试（华为 测试机，Android 10，升级安装 v0.2.2 debug，保留登录态与工作区）：冷启动连续截屏与 logcat 监控 93 秒，进程存活、无 `FATAL EXCEPTION` / `OutOfMemoryError`；从 1 秒到 93 秒各帧均无登录按钮闪现；设置页、模型路由页（DeepSeek 示例正确填入名称/ID/Base URL/模型 ID）、运行日志页（今日 3007 条、警告 17、错误 19，仅警告与错误筛选正常，WARN 橙色/ERROR 红色高亮，ANSI 控制符已清除）、历史思考卡片（3 条默认展开）与流式「思考中」占位卡片均正常。真机探测确认当前账号 `model/list` 返回 2 个可见模型且 `serviceTiers` 为空、`default_reasoning_summary = none`，探测用临时配置与脚本已还原并清理。
+- 真机自动测试（Android 10 测试机，升级安装 v0.2.2 debug，保留登录态与工作区）：冷启动连续截屏与 logcat 监控 93 秒，进程存活、无 `FATAL EXCEPTION` / `OutOfMemoryError`；从 1 秒到 93 秒各帧均无登录按钮闪现；设置页、模型路由页（DeepSeek 示例正确填入名称/ID/Base URL/模型 ID）、运行日志页（今日 3007 条、警告 17、错误 19，仅警告与错误筛选正常，WARN 橙色/ERROR 红色高亮，ANSI 控制符已清除）、历史思考卡片（3 条默认展开）与流式「思考中」占位卡片均正常。真机探测确认当前账号 `model/list` 返回 2 个可见模型且 `serviceTiers` 为空、`default_reasoning_summary = none`，探测用临时配置与脚本已还原并清理。
 
 ## 0.2.1 — 2026-12-26
 
@@ -377,14 +377,14 @@
 
 - 新录音器 `VoiceRecorder` 使用 `AudioRecord` 录制 16 kHz 单声道 16-bit PCM 并封装为 WAV（最长 2 分钟）；新增 `RECORD_AUDIO` 权限与运行时申请流程。
 - 转写走 ChatGPT 后端 `POST /backend-api/transcribe`（复用现有 ChatGPT 登录态与系统代理），识别结果自动追加到输入框；录音中麦克风图标与发送按钮变为红色圆形停止按钮，转写中显示进度指示。
-- 适用于没有 Google 语音服务、系统无可用 `RecognizerIntent` 的设备（如本机华为 部分系统 10）。
+- 适用于没有 Google 语音服务、系统无可用 `RecognizerIntent` 的设备（如部分 Android 10 设备）。
 
 ### Changed — 插件与加号菜单
 
 - Codex / ChatGPT 工作模式加号菜单中的插件改为从引擎 `plugin/list` 动态读取“已安装且启用”的插件（引擎就绪后自动加载），不再硬编码 Canva / Browser Use / Google Calendar / Outlook Email / Hugging Face 等未安装的占位项。
 - ChatGPT 模式加号菜单移除无实际功能的“创建图片 / 深度研究 / 网络搜索”占位项，仅保留“添加照片和文件”。
 
-### Added — 代码高亮、生图动画与 MCP 交互卡片（桌面桌面风格）
+### Added — 代码高亮、生图动画与 MCP 交互卡片
 
 - **代码语法高亮**（`CodeSyntax`，无第三方依赖）：代码块按语言着色关键字、字符串、数字、注释、函数名、类型、注解与变量；覆盖 Kotlin、Java、JavaScript/TypeScript、Python、C/C++/Objective-C、C#、Go、Rust、Swift、Dart、Ruby、PHP、Shell、PowerShell、SQL、JSON、YAML/TOML/INI、XML/HTML、CSS/SCSS、Lua、R、Scala、Haskell、Dockerfile、Makefile 与 diff（增删行着色）；未知语言仍高亮字符串、数字与注释。
 - **图片生成卡片动画**：Codex 模式的 `imageGeneration` 进行中显示桌面同款流光扫光占位面板（绘图图标 + 「正在生成图片…」流光文字），完成后图片淡入并缩放出现；折叠/展开使用 `animateContentSize` 过渡。
@@ -398,14 +398,14 @@
 
 ## 0.2.0 — 2026-12-26
 
-**桌面端桌面风格 + 实时 OpenAI 云端同步 + 多语言 + 发布签名。** 内嵌 Codex 引擎 0.180.0；Debian 根文件系统升级为带常用开发工具的 `trixie` 版本（git、python3、curl、wget、openssl、nano、jq、less、file、procps、patch、bzip2、xz、zip/unzip、ca-certificates），并修复了 toybox tar 在 部分系统 上解压硬链接失败的问题。`versionCode 2`，`versionName 0.2.0`。
+**桌面风格界面 + 实时 OpenAI 云端同步 + 多语言 + 发布签名。** 内嵌 Codex 引擎 0.180.0；Debian 根文件系统升级为带常用开发工具的 `trixie` 版本（git、python3、curl、wget、openssl、nano、jq、less、file、procps、patch、bzip2、xz、zip/unzip、ca-certificates），并修复了 toybox tar 在 部分系统 上解压硬链接失败的问题。`versionCode 2`，`versionName 0.2.0`。
 
-### Added — 桌面端界面桌面风格（ChatGPT 桌面 + Codex 桌面）
+### Added — 桌面风格界面
 
 - **侧边栏**：ChatGPT / Codex 模式切换（带副标题说明）；导航项「新聊天 / 资料库 / 代码审查（Codex 模式）/ 插件 / 财务 / 更多」全部为真实功能；「项目」按工作区分组线程、「最近」列表、搜索框、展开/收起、置顶分组；账户行显示真实头像与昵称，账户菜单含「剩余用量 / 个人资料 / 个性化 / 设置 / 升级至 Plus / 了解更多 / 退出登录」。
 - **ChatGPT 模式**：顶部分段「聊天 | 工作」；标题下拉菜单（重命名 / 分享对话 / 删除）；对话信息弹窗（消息数量、当前模型、重命名）；分享（系统分享面板）、复制、朗读（TTS）、赞/踩（反馈提示）、更多；输入框加号菜单（添加照片和文件 / 创建图片 / 深度研究 / 网络搜索）；语音输入（系统语音识别）；文件选择并把文本内容作为附件发送；空聊天欢迎语与占位文案与桌面一致。
 - **临时聊天（Incognito）**：首次进入的说明弹窗（继续按钮 + 30 天保留提示）、标题「临时聊天」、顶部副标题、输入框下方脚注；请求携带 `history_and_training_disabled`，不进入历史记录；**支持多轮追问**（使用服务端返回的临时 `conversation_id` + 上一条 `parent_message_id`，修复了追问 HTTP 400 `message_id_is_root_node_id`）。
-- **思考过程（桌面桌面风格）**：解析 SSE `thoughts` 与 `reasoning_recap`，流式显示「正在思考」流光渐变文字（CSS 式 2 秒渐变扫光，无旋转图标），完成后变为可展开的「思考了 Ns / 思考过程」行，展开查看真实思考内容；历史对话同样解析并展示思考摘要（挂在紧随其后的助手回复上）。
+- **思考过程**：解析 SSE `thoughts` 与 `reasoning_recap`，流式显示「正在思考」流光渐变文字（CSS 式 2 秒渐变扫光，无旋转图标），完成后变为可展开的「思考了 Ns / 思考过程」行，展开查看真实思考内容；历史对话同样解析并展示思考摘要（挂在紧随其后的助手回复上）。
 - **等待动画**：普通等待为桌面同款蓝色脉动圆点（#2C67C5）；**绘图请求**（如“创建/生成/画…图片/image/picture…”）在回复开始前显示带流光扫光的图片生成占位卡片「正在创建图片…」。
 - **LaTeX / KaTeX**：内嵌 KaTeX 0.19.2（JS/CSS/20 个 woff2 字体，MIT），WebView 渲染 `$$…$$` / `\[…\]` 独立公式与 `$…$` / `\(…\)` 行内公式；流式输出期间回退为纯文本，完成后再异步测量高度并渲染；支持行内公式与粗体/行内代码混排。
 - **内容渲染**：Markdown 列表、表格、代码块（复制按钮）、行内代码、粗体等。
@@ -458,7 +458,7 @@
 ### Fixed
 
 - 临时聊天追问 HTTP 400 `message_id_is_root_node_id`（见上）。
-- 新 Debian 工具 rootfs 在 部分系统 上解压失败：`toybox tar` 无法创建硬链接（`link(2)` EPERM）。重新打包 rootfs 时把硬链接实体化为普通文件；新资产 SHA-256 `5bdeca80…6da257`，`BootstrapMarker.REVISION = codex-0.180.0-debian-trixie-tools-3`。
+- 新 Debian 工具 rootfs 在部分系统上解压失败：`toybox tar` 无法创建硬链接（`link(2)` EPERM）。重新打包 rootfs 时把硬链接实体化为普通文件；新资产 SHA-256 `5bdeca80…6da257`，`BootstrapMarker.REVISION = codex-0.180.0-debian-trixie-tools-3`。
 - ChatGPT 对话详情中思考摘要与回复错位：现在把待处理思考/recap 精确附加到紧随其后的助手文本消息。
 - SSE `error` / `detail` 对象格式解析（`{"detail":{"message","code"}}`）。
 - 模型目录只显示内置列表：现在每次刷新都重新拉取服务器目录。
@@ -485,7 +485,7 @@
 ### 验证
 
 - 单元测试 41 个全部通过（新增 `TurnReducerTest` 3、`CodexEngineLifecycleTest` 2、`ResolvConfTest` 3、`RootfsPreserveTest` 2）。
-- 真机复验（Android 测试机）：冷启动 `am start -W` TotalTime 1052 ms，引擎就绪 2211 ms，账号显示 `ChatGPT · free`，流式测试回合返回 `CODEX_ANDROID_OK`（16 字符，`turn.status=completed`）。
+- 真机复验（Android 10 测试机）：冷启动 `am start -W` TotalTime 1052 ms，引擎就绪 2211 ms，账号显示 `ChatGPT · free`，流式测试回合返回 `CODEX_ANDROID_OK`（16 字符，`turn.status=completed`）。
 
 ## 0.1.0 — 2026-12-26
 
@@ -527,7 +527,7 @@
 
 - 仅提供 Phase 0 诊断页，**尚无完整会话 UI**（线程列表、流式对话界面、推理/工具调用/审批交互、Markdown 渲染、图片附件等均未实现）。
 - 工作区文件浏览/编辑、git 状态与 diff、PTY 终端、工具链（git/Node/Python）安装均未实现；工作目录固定为 rootfs 内 `/root/workspace`，未接入外部存储。
-- 无前台服务/保活：应用切到后台后，系统（尤其 部分系统）可能冻结或回收进程，引擎会断开；回到应用需重启引擎。
+- 无前台服务/保活：应用切到后台后，部分系统可能冻结或回收进程，引擎会断开；回到应用需重启引擎。
 - 审批 UI 未实现：Phase 0 会以错误响应拒绝所有服务端审批/交互请求（例如要求运行命令、文件修改确认），因此只能完成无需审批的最小对话。
 - 未实现应用内代理设置；应用只自动沿用 Android 系统的 WiFi HTTP 代理。若使用系统级 VPN、全局透明代理或系统不暴露代理信息，引擎可能无法联网（后续阶段视需要补充）。
 - 设备码登录流程已实现 UI 与协议调用，但尚未在真机上完成端到端验证（浏览器登录已验证）。
@@ -537,12 +537,11 @@
 ### 验证
 
 - 单元测试：`./gradlew.bat :app:testDebugUnitTest` 全部通过（31 个 JVM 测试用例：`JsonRpcClientTest` 9、`ProotCommandTest` 6、`AppServerClientTest` 5、`TurnReducerTest` 4、`BootstrapMarkerTest` 2、`CaCertificatesTest` 2、`SystemProxyTest` 2、`StartGenerationTest` 1）。
-- 真机：Android 测试机，Android 10（API 29），arm64，1080×2310，SELinux Enforcing，Wi-Fi 系统 HTTP 代理指向本机 系统代理。
+- 真机：Android 10（API 29），arm64，1080×2310，SELinux Enforcing，系统 HTTP 代理指向本地代理端口。
   - 首次引导：解压 Debian + Codex 成功，`PRoot 自检完成`（`exit=0 / PROOT_OK / 0 / aarch64 / CODEX_BIN_OK`），runtime 目录约 525 MB。
   - 登录：应用内点击“浏览器登录”→ 手机默认浏览器打开 `auth.openai.com/log-in` 并完成 ChatGPT 登录 → 本地回调 `127.0.0.1:1455/auth/callback` → `account/login/completed` 成功 → 账号显示 `ChatGPT · free`。
   - 流式回合：新线程使用默认模型 `gpt-6-luna`，提示词“请只回复：CODEX_ANDROID_OK”，流式返回并完成，回复 `CODEX_ANDROID_OK`（16 字符，`turn.status=completed`）。
   - 冷启动（先强杀应用再启动）：`am start -W` TotalTime 1013–1064 ms；引擎就绪 2370–2610 ms；登录态保留，账号自动显示 `ChatGPT · free`，模型列表 `GPT-6-Luna（gpt-6-luna），可用 2 个`；再次发送测试消息成功。
   - 应用内重启引擎：166–816 ms（含 `initialize` 与 `account/read`）。
   - 引擎 stderr 中的 `bubblewrap not on PATH` 为提示性警告（Codex 会使用内置 bwrap），不影响 `danger-full-access` 运行。
-  - 截图：`docs/screenshots/0.1.0/phase0-runtime.png`、`phase0-turn.png`、`launcher-icon.png`（均已确认不含邮箱、token、个人路径）。
 - 应用安装后桌面图标显示正常（黑底白色 OpenAI 结形标志，名称 `Codex`）。

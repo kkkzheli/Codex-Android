@@ -6,7 +6,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlin.math.roundToInt
 
-/** One captured model request, for the request log. */
+/** One captured model request for the request log. */
 @Serializable
 data class RequestLogEntry(
     val id: String,
@@ -58,7 +58,7 @@ data class RequestLogEntry(
 }
 
 object RequestLogBuilder {
-    /** Speed estimate thresholds matched to estimated-speed thresholds. */
+    /** Speed estimate thresholds for stable tok/s output. */
     const val MIN_OUTPUT_TOKENS_FOR_SPEED = 200L
     const val MIN_DURATION_MS_FOR_SPEED = 1_000L
     const val MAX_PLAUSIBLE_TPS = 10_000.0

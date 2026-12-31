@@ -139,7 +139,7 @@ class UpdateCheckerTest {
         assertEquals("0.2.7", update.version)
         assertTrue(update.notes.contains("Notes"))
         assertEquals(
-            "https://github.com/kkkzheli/Codex-Android/releases/download/v0.2.7/Codex-Android-0.2.7-release.apk",
+            "https://github.com/kkkzheli/Codex-Android/releases/download/v0.2.7/Codex-Android-0.2.7.apk",
             update.downloadUrl,
         )
         assertTrue(UpdateChecker.isApkDownloadUrl(update.downloadUrl))
