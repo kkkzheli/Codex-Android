@@ -2,6 +2,8 @@
 package com.kkkzheli.codexandroid.app
 
 import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
@@ -19,6 +21,7 @@ import com.kkkzheli.codexandroid.logs.AppLog
 import com.kkkzheli.codexandroid.protocol.ChatItem
 import com.kkkzheli.codexandroid.protocol.ModelInfo
 import com.kkkzheli.codexandroid.protocol.RunMode
+import com.kkkzheli.codexandroid.protocol.SkillInfo
 import com.kkkzheli.codexandroid.protocol.ThreadEventReducer
 import com.kkkzheli.codexandroid.protocol.ThreadView
 import com.kkkzheli.codexandroid.protocol.TurnView
@@ -29,6 +32,7 @@ import com.kkkzheli.codexandroid.runtime.PendingApproval
 import com.kkkzheli.codexandroid.runtime.ProcessRunner
 import com.kkkzheli.codexandroid.runtime.ProotCommand
 import com.kkkzheli.codexandroid.runtime.RuntimeBootstrap
+import com.kkkzheli.codexandroid.phone.AccessibilityStatus
 import com.kkkzheli.codexandroid.phone.ImageCapability
 import com.kkkzheli.codexandroid.phone.PhoneBridgeServer
 import com.kkkzheli.codexandroid.dive.KzlDiveService
@@ -38,22 +42,34 @@ import com.kkkzheli.codexandroid.bridge.ProviderBridgeServer
 import com.kkkzheli.codexandroid.providers.CustomModelProvider
 import com.kkkzheli.codexandroid.providers.ModelProviders
 import com.kkkzheli.codexandroid.providers.ModelSyncRules
+import com.kkkzheli.codexandroid.providers.ProviderBalance
+import com.kkkzheli.codexandroid.providers.ProviderBalanceFetcher
+import com.kkkzheli.codexandroid.providers.ProviderBalanceKind
 import com.kkkzheli.codexandroid.providers.ProviderDraft
 import com.kkkzheli.codexandroid.providers.ProviderFormat
+import com.kkkzheli.codexandroid.providers.ProviderModelFetcher
 import com.kkkzheli.codexandroid.runtime.RuntimePaths
 import com.kkkzheli.codexandroid.runtime.SystemProxy
+import com.kkkzheli.codexandroid.skills.SkillInstaller
 import com.kkkzheli.codexandroid.ui.AppNavigator
 import com.kkkzheli.codexandroid.ui.Screen
+import com.kkkzheli.codexandroid.ui.accessModeTitle
 import com.kkkzheli.codexandroid.usage.UsageParsing
 import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.URI
+import java.net.URL
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -116,6 +132,9 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
     private var autoUpdateChecked = false
     private var modelsRefreshJob: Job? = null
     private var modelsAutoRefreshJob: Job? = null
+    private var loopJob: Job? = null
+    private var providerBalancesJob: Job? = null
+    @Volatile private var lastProviderBalancesAt: Long = 0L
     @Volatile private var lastAutoModelsRefreshAt: Long = 0L
 
     init {
@@ -488,7 +507,9 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             }
             return false
         }
-        val currentProviders = _state.value.providers
+        // Refresh custom provider model lists from each vendor's cloud before writing the
+        // Codex catalog, so the running engine sees the newest models on every startup.
+        val currentProviders = syncCustomProviderModels(_state.value.providers)
         installProviderConfig(paths.rootfs, currentProviders)
             .onSuccess {
                 if (currentProviders.isNotEmpty()) {
@@ -527,6 +548,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             refreshAccount()
             refreshModels()
             refreshThreads()
+            refreshProviderBalances()
             true
         } else {
             val message = result.exceptionOrNull()?.message ?: L10n.t("未知错误", "未知錯誤", "Unknown error")
@@ -679,11 +701,15 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
 
     /** Called when the app returns to the foreground: plan changes made elsewhere land here. */
     fun onAppForegrounded() {
-        if (!_state.value.engineReady) return
+        if (!_state.value.engineReady) {
+            if (_state.value.providers.isNotEmpty()) refreshProviderBalancesThrottled()
+            return
+        }
         AppLog.log("INFO", "model", "App foregrounded; syncing account and cloud model catalog")
         refreshAccount()
         refreshModels()
         if (_state.value.appMode == AppMode.CHATGPT) refreshChatGptModelsOnly()
+        refreshProviderBalancesThrottled()
     }
 
     /**
@@ -700,8 +726,109 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                 refreshAccount()
                 refreshModelsThrottled()
                 if (_state.value.appMode == AppMode.CHATGPT) refreshChatGptModelsOnly()
+                refreshProviderBalancesThrottled()
             }
         }
+    }
+
+    /**
+     * Queries each vendor's `GET .../models` endpoint before the engine starts and merges any
+     * new chat models into the provider's configured list. Failures keep the saved list as-is.
+     */
+    private suspend fun syncCustomProviderModels(providers: List<CustomModelProvider>): List<CustomModelProvider> {
+        if (providers.isEmpty()) return providers
+        val proxyUrl = SystemProxy.detect(getApplication())
+        val updated = withContext(Dispatchers.IO) {
+            coroutineScope {
+                providers.map { provider ->
+                    async {
+                        val host = runCatching { URI(provider.baseUrl.trim()).host }.getOrNull()?.lowercase().orEmpty()
+                        val loopback = host == "127.0.0.1" || host == "localhost" || host == "::1" || host == "[::1]"
+                        if (provider.apiKey.isBlank() && !loopback) return@async provider
+                        val remote = runCatching {
+                            ProviderModelFetcher.fetch(
+                                provider.format,
+                                provider.baseUrl,
+                                provider.apiKey,
+                                proxyUrl,
+                                connectTimeoutMs = 4_000,
+                                readTimeoutMs = 8_000,
+                            )
+                        }.onFailure { failure ->
+                            AppLog.log("WARN", "provider", "Cloud model sync failed for ${provider.id}: ${failure.message ?: failure}")
+                        }.getOrNull().orEmpty()
+                        if (remote.isEmpty()) return@async provider
+                        AppLog.log("INFO", "provider", "Cloud model list fetched for ${provider.id}: ${remote.size} model(s)")
+                        val merged = ProviderModelFetcher.mergeForSync(provider.models, remote)
+                        if (merged == provider.models) {
+                            provider
+                        } else {
+                            AppLog.log("INFO", "provider", "Synced cloud models for ${provider.id}: ${merged.size} model(s) [${merged.joinToString(",")}]")
+                            provider.copy(models = merged)
+                        }
+                    }
+                }.awaitAll()
+            }
+        }
+        if (updated == providers) return providers
+        _state.update { it.copy(providers = updated) }
+        prefs.edit().putString(KEY_PROVIDERS, ModelProviders.encode(updated)).apply()
+        return updated
+    }
+
+    /**
+     * Queries balance/quota for every custom provider using its stored API key. Prepaid providers
+     * return balance + spend; subscription plans return remaining windows + expiry date.
+     */
+    fun refreshProviderBalances() {
+        val providers = _state.value.providers
+        if (providers.isEmpty()) {
+            _state.update { it.copy(providerBalances = emptyMap(), providerBalancesLoading = false) }
+            return
+        }
+        if (providerBalancesJob?.isActive == true) return
+        lastProviderBalancesAt = System.currentTimeMillis()
+        val proxyUrl = SystemProxy.detect(getApplication())
+        providerBalancesJob = viewModelScope.launch {
+            _state.update { it.copy(providerBalancesLoading = true) }
+            val results = withContext(Dispatchers.IO) {
+                coroutineScope {
+                    providers.map { provider ->
+                        async {
+                            runCatching { ProviderBalanceFetcher.fetch(provider, proxyUrl) }.getOrElse { failure ->
+                                ProviderBalance(
+                                    providerId = provider.id,
+                                    providerName = provider.name,
+                                    kind = ProviderBalanceKind.UNSUPPORTED,
+                                    error = failure.message?.take(200) ?: failure.javaClass.simpleName,
+                                    updatedAt = System.currentTimeMillis(),
+                                )
+                            }
+                        }
+                    }.awaitAll()
+                }
+            }
+            results.forEach { balance ->
+                if (balance.error != null) {
+                    AppLog.log("WARN", "balance", "Balance query failed for ${balance.providerId}: ${balance.error}")
+                } else {
+                    AppLog.log("INFO", "balance", "Balance updated for ${balance.providerId}: kind=${balance.kind}")
+                }
+            }
+            val ids = providers.map { it.id }.toSet()
+            _state.update { current ->
+                val map = current.providerBalances.toMutableMap()
+                map.keys.retainAll(ids)
+                results.forEach { balance -> map[balance.providerId] = balance }
+                current.copy(providerBalances = map, providerBalancesLoading = false)
+            }
+        }
+    }
+
+    /** Foreground/dialog variant that skips queries made within the last minute. */
+    fun refreshProviderBalancesThrottled() {
+        if (System.currentTimeMillis() - lastProviderBalancesAt < 60_000L) return
+        refreshProviderBalances()
     }
 
     fun loginWithBrowser() {
@@ -778,6 +905,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun logout() {
+        stopLoop(showNotice = false)
         chatGptStreamGen.incrementAndGet()
         chatGptStreamJob?.cancel()
         chatGptListJob?.cancel()
@@ -935,6 +1063,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
     private fun activeThreadId(): String? = _state.value.threadView?.threadId ?: currentSessionThreadId()
 
     fun newThread() {
+        stopLoop(showNotice = false)
         stopOverlayWorkOnLeave(targetThreadId = null)
         if (navigator.current == Screen.Session(null)) {
             _state.update { it.withoutActiveThread() }
@@ -1374,6 +1503,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             .putString(KEY_PROVIDERS, ModelProviders.encode(updated))
             .putString(KEY_PROVIDER, active)
             .apply()
+        refreshProviderBalances()
         val paths = RuntimePaths.from(getApplication())
         if (paths.rootfs.isDirectory) {
             runCatching { installProviderConfig(paths.rootfs, updated) }.onFailure { failure ->
@@ -1395,6 +1525,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             it.copy(
                 providers = updated,
                 selectedProvider = active,
+                providerBalances = it.providerBalances - id,
                 notice = L10n.t("已删除模型来源", "已刪除模型來源", "Model provider removed"),
             )
         }
@@ -2141,6 +2272,10 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             )
             if (arg.isNotBlank()) append(" " + arg)
         }
+        if (!ensureAccessibilityForPhoneControl()) {
+            _state.update { it.copy(input = prompt) }
+            return
+        }
         pendingDivePrompt = true
         _state.update { it.copy(input = prompt) }
         sendProgrammatic()
@@ -2169,6 +2304,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
     private fun runKzlphoneuseSlash(arg: String) {
         if (arg.isBlank()) {
             _state.update { it.copy(input = L10n.t("请使用 kzlphoneuse 手机操控 MCP：", "請使用 kzlphoneuse 手機操控 MCP：", "Use kzlphoneuse phone-control MCP: ")) }
+            if (!ensureAccessibilityForPhoneControl()) return
             return
         }
         if (isTurnRunning()) {
@@ -2180,9 +2316,380 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             "請使用 kzlphoneuse 手機操控 MCP 完成：$arg（先呼叫 accessibility_status 檢查無障礙；如未開啟請呼叫 open_accessibility_settings 引導我授權，然後再用 read_screen/tap/swipe/type_text 等工具操作）",
             "Use the kzlphoneuse phone-control MCP to: $arg (first call accessibility_status; if disabled, call open_accessibility_settings to guide me to enable it, then use read_screen/tap/swipe/type_text to act)",
         )
+        if (!ensureAccessibilityForPhoneControl()) {
+            _state.update { it.copy(input = prompt) }
+            return
+        }
         pendingPhoneUsePrompt = true
         _state.update { it.copy(input = prompt) }
         sendProgrammatic()
+    }
+
+    /**
+     * Phone control (kzlphoneuse / kzldive) needs the accessibility service. The guide is only
+     * requested here — when one of those MCPs is actually invoked — never on app launch.
+     */
+    private fun ensureAccessibilityForPhoneControl(): Boolean {
+        if (AccessibilityStatus.isEnabled(getApplication())) return true
+        _state.update {
+            it.copy(
+                accessibilityGuideOpen = true,
+                notice = L10n.t(
+                    "使用手机操控前需要先开启无障碍权限",
+                    "使用手機操控前需要先開啟無障礙權限",
+                    "Enable accessibility before using phone control",
+                ),
+            )
+        }
+        return false
+    }
+
+    fun dismissAccessibilityGuide() {
+        _state.update { it.copy(accessibilityGuideOpen = false) }
+    }
+
+    // ---- /loop -----------------------------------------------------------------------------
+
+    private fun runLoopSlash(arg: String) {
+        when (val action = LoopParser.parse(arg)) {
+            is LoopAction.Start -> startLoop(action.intervalMs, action.prompt)
+            LoopAction.Stop -> stopLoop(showNotice = true)
+            LoopAction.Status -> {
+                val state = _state.value
+                _state.update {
+                    it.copy(
+                        notice = if (state.loopRunning && state.loopPrompt != null) {
+                            L10n.t(
+                                "循环执行中：每 ${LoopParser.formatInterval(state.loopIntervalMs)} · ${state.loopPrompt}",
+                                "循環執行中：每 ${LoopParser.formatInterval(state.loopIntervalMs)} · ${state.loopPrompt}",
+                                "Loop running: every ${LoopParser.formatInterval(state.loopIntervalMs)} · ${state.loopPrompt}",
+                            )
+                        } else {
+                            L10n.t(
+                                "当前没有循环任务。用法：/loop 5m 任务描述 · /loop stop · /loop status",
+                                "目前沒有循環任務。用法：/loop 5m 任務描述 · /loop stop · /loop status",
+                                "No loop is running. Usage: /loop 5m <prompt> · /loop stop · /loop status",
+                            )
+                        },
+                    )
+                }
+            }
+            LoopAction.Invalid -> _state.update {
+                it.copy(
+                    notice = L10n.t(
+                        "用法：/loop 5m 任务描述 · /loop stop · /loop status",
+                        "用法：/loop 5m 任務描述 · /loop stop · /loop status",
+                        "Usage: /loop 5m <prompt> · /loop stop · /loop status",
+                    ),
+                )
+            }
+        }
+    }
+
+    private fun startLoop(intervalMs: Long, prompt: String) {
+        loopJob?.cancel()
+        val label = LoopParser.formatInterval(intervalMs)
+        _state.update {
+            it.copy(
+                loopRunning = true,
+                loopPrompt = prompt,
+                loopIntervalMs = intervalMs,
+                loopNextRunAt = System.currentTimeMillis(),
+                notice = L10n.t(
+                    "已启动循环执行：每 $label · $prompt",
+                    "已啟動循環執行：每 $label · $prompt",
+                    "Loop started: every $label · $prompt",
+                ),
+            )
+        }
+        AppLog.log("INFO", "loop", "Loop started interval=${intervalMs}ms prompt=${prompt.take(120)}")
+        loopJob = viewModelScope.launch {
+            while (isActive) {
+                while (isActive && (isTurnRunning() || _state.value.input.isNotBlank())) delay(500)
+                if (!isActive) break
+                if (engine.state.value is CodexEngine.State.Ready) {
+                    executeLoopPrompt(prompt)
+                }
+                _state.update { it.copy(loopNextRunAt = System.currentTimeMillis() + intervalMs) }
+                delay(intervalMs)
+            }
+        }
+    }
+
+    private fun executeLoopPrompt(prompt: String) {
+        AppLog.log("INFO", "loop", "Loop tick: ${prompt.take(120)}")
+        val parsed = SlashCommand.parse(prompt)
+        if (parsed != null) {
+            val (cmd, arg) = parsed
+            val safe = setOf(
+                SlashCommand.STATUS, SlashCommand.USAGE, SlashCommand.COMPACT, SlashCommand.REVIEW,
+                SlashCommand.PLAN, SlashCommand.GOAL, SlashCommand.INIT, SlashCommand.DIFF,
+            )
+            if (cmd in safe) {
+                executeSlashCommand(cmd, arg)
+                return
+            }
+        }
+        _state.update { it.copy(input = prompt) }
+        sendProgrammatic()
+    }
+
+    fun stopLoop(showNotice: Boolean = true) {
+        if (loopJob == null && !_state.value.loopRunning) return
+        loopJob?.cancel()
+        loopJob = null
+        _state.update {
+            it.copy(
+                loopRunning = false,
+                loopPrompt = null,
+                loopIntervalMs = 0L,
+                loopNextRunAt = 0L,
+                notice = if (showNotice) {
+                    L10n.t("已停止循环执行", "已停止循環執行", "Loop stopped")
+                } else {
+                    it.notice
+                },
+            )
+        }
+        AppLog.log("INFO", "loop", "Loop stopped")
+    }
+
+    private fun submitPromptFromSlash(prompt: String) {
+        if (isTurnRunning()) {
+            _state.update { it.copy(notice = busyTurnNotice()) }
+            return
+        }
+        _state.update { it.copy(input = prompt) }
+        sendProgrammatic()
+    }
+
+    private fun forkCurrentThread() {
+        val threadId = activeThreadId()
+        if (threadId == null) {
+            _state.update { it.copy(notice = L10n.t("当前没有可分叉的对话", "目前沒有可分叉的對話", "No conversation to fork")) }
+            return
+        }
+        if (engine.state.value !is CodexEngine.State.Ready) {
+            _state.update { it.copy(notice = L10n.t("Codex 引擎尚未就绪", "Codex 引擎尚未就緒", "Codex engine is not ready yet")) }
+            return
+        }
+        if (isTurnRunning()) {
+            _state.update { it.copy(notice = busyTurnNotice()) }
+            return
+        }
+        viewModelScope.launch {
+            runCatching { engine.forkThread(threadId) }
+                .onSuccess { newId ->
+                    AppLog.log("INFO", "thread", "Forked thread $threadId -> $newId")
+                    refreshThreads()
+                    openThread(newId)
+                    _state.update { it.copy(notice = L10n.t("已创建分支对话", "已建立分支對話", "Forked into a new thread")) }
+                }
+                .onFailure { failure ->
+                    if (failure is CancellationException) throw failure
+                    _state.update { it.copy(notice = L10n.t("分叉对话失败：${failure.message ?: failure}", "分叉對話失敗：${failure.message ?: failure}", "Fork failed: ${failure.message ?: failure}")) }
+                }
+        }
+    }
+
+    private fun copyLastAssistantReply() {
+        val text = _state.value.threadView?.turns.orEmpty().asReversed()
+            .flatMap { turn -> turn.items.asReversed() }
+            .filterIsInstance<ChatItem.AgentMessage>()
+            .firstOrNull { !it.streaming && it.text.isNotBlank() }
+            ?.text
+        val clipboard = getApplication<Application>().getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        if (text.isNullOrBlank() || clipboard == null) {
+            _state.update { it.copy(notice = L10n.t("当前对话没有可复制的助手回复", "目前對話沒有可複製的助手回覆", "No assistant reply to copy")) }
+            return
+        }
+        clipboard.setPrimaryClip(ClipData.newPlainText("Codex", text))
+        _state.update { it.copy(notice = L10n.t("已复制最后一条助手回复", "已複製最後一則助手回覆", "Copied the last assistant reply")) }
+    }
+
+    private fun cycleRunMode(arg: String = "") {
+        val next = when (arg.trim().lowercase()) {
+            "manual", "ask", "手动", "手動" -> RunMode.MANUAL
+            "auto", "自动", "自動" -> RunMode.AUTO
+            "full", "full-access", "full_access", "完全", "完全访问", "完全存取" -> RunMode.FULL_ACCESS
+            "" -> when (_state.value.runMode) {
+                RunMode.MANUAL -> RunMode.AUTO
+                RunMode.AUTO -> RunMode.FULL_ACCESS
+                RunMode.FULL_ACCESS -> RunMode.MANUAL
+            }
+            else -> null
+        }
+        if (next == null) {
+            _state.update { it.copy(notice = L10n.t("用法：/permissions [manual|auto|full]", "用法：/permissions [manual|auto|full]", "Usage: /permissions [manual|auto|full]")) }
+            return
+        }
+        selectRunMode(next)
+        _state.update { it.copy(notice = L10n.t("权限模式：${accessModeTitle(next)}", "權限模式：${accessModeTitle(next)}", "Permissions: ${accessModeTitle(next)}")) }
+    }
+
+    private fun showAppsStatus() {
+        val openAi = _state.value.selectedProvider == ModelProviders.OPENAI
+        _state.update {
+            it.copy(
+                notice = if (openAi) {
+                    L10n.t(
+                        "ChatGPT 云端应用（codex_apps）已启用：可在对话中调用已连接的云端应用。",
+                        "ChatGPT 雲端應用（codex_apps）已啟用：可在對話中呼叫已連線的雲端應用。",
+                        "ChatGPT cloud apps (codex_apps) are enabled for this provider.",
+                    )
+                } else {
+                    L10n.t(
+                        "当前模型来源为自定义，ChatGPT 云端应用（codex_apps）不可用；切换回 OpenAI 后可用。",
+                        "目前模型來源為自訂，ChatGPT 雲端應用（codex_apps）不可用；切換回 OpenAI 後可用。",
+                        "ChatGPT cloud apps (codex_apps) are unavailable with a custom provider; switch back to OpenAI to use them.",
+                    )
+                },
+            )
+        }
+    }
+
+    private fun openFeedbackPage() {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/kkkzheli/Codex-Android/issues"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val ok = runCatching { getApplication<Application>().startActivity(intent) }.isSuccess
+        _state.update {
+            it.copy(
+                notice = if (ok) {
+                    L10n.t("已打开 GitHub 问题反馈页", "已開啟 GitHub 問題回饋頁", "Opened the GitHub issues page")
+                } else {
+                    L10n.t("无法打开浏览器", "無法開啟瀏覽器", "Could not open the browser")
+                },
+            )
+        }
+    }
+
+    // ---- skills ----------------------------------------------------------------------------
+
+    fun openSkillsDialog() {
+        _state.update { it.copy(skillsDialogOpen = true, skillsError = null, skillsMessage = null) }
+        refreshSkills()
+    }
+
+    fun closeSkillsDialog() {
+        _state.update { it.copy(skillsDialogOpen = false) }
+    }
+
+    private fun skillScopeRank(scope: String): Int = when (scope.lowercase()) {
+        "repo" -> 0
+        "user" -> 1
+        "system" -> 2
+        "admin" -> 3
+        else -> 4
+    }
+
+    fun refreshSkills() {
+        viewModelScope.launch {
+            _state.update { it.copy(skillsLoading = true, skillsError = null) }
+            val rootfs = RuntimePaths.from(getApplication()).rootfs
+            val local = withContext(Dispatchers.IO) {
+                runCatching { SkillInstaller.scanInstalled(rootfs) }.getOrDefault(emptyList())
+            }
+            val ready = engine.state.value is CodexEngine.State.Ready
+            val remoteResult = if (ready) runCatching { engine.listSkills(forceReload = true) } else null
+            if (remoteResult?.isFailure == true && remoteResult.exceptionOrNull() !is CancellationException) {
+                AppLog.log("WARN", "skills", "skills/list failed: ${remoteResult.exceptionOrNull()?.message ?: remoteResult.exceptionOrNull()}")
+            }
+            val merged = (remoteResult?.getOrNull().orEmpty() + local)
+                .distinctBy { it.name }
+                .sortedWith(compareBy({ skillScopeRank(it.scope) }, { it.name.lowercase() }))
+            val error = when {
+                merged.isNotEmpty() -> null
+                remoteResult == null -> L10n.t("Codex 引擎尚未就绪，无法读取引擎技能列表", "Codex 引擎尚未就緒，無法讀取引擎技能清單", "Codex engine is not ready yet; cannot load the engine skill list")
+                remoteResult.isFailure -> L10n.t(
+                    "加载技能失败：${remoteResult.exceptionOrNull()?.message ?: remoteResult.exceptionOrNull()}",
+                    "載入技能失敗：${remoteResult.exceptionOrNull()?.message ?: remoteResult.exceptionOrNull()}",
+                    "Failed to load skills: ${remoteResult.exceptionOrNull()?.message ?: remoteResult.exceptionOrNull()}",
+                )
+                else -> L10n.t("没有发现任何技能", "沒有發現任何技能", "No skills found")
+            }
+            _state.update { it.copy(skills = merged, skillsLoading = false, skillsError = error) }
+        }
+    }
+
+    fun installSkillFromGithub(input: String) {
+        val ref = SkillInstaller.parseGithubRef(input)
+        if (ref == null) {
+            _state.update {
+                it.copy(
+                    skillsMessage = null,
+                    skillsError = L10n.t(
+                        "请输入 GitHub 仓库，例如 owner/repo 或 https://github.com/owner/repo/tree/main/skills/xxx",
+                        "請輸入 GitHub 倉庫，例如 owner/repo 或 https://github.com/owner/repo/tree/main/skills/xxx",
+                        "Enter a GitHub repo such as owner/repo or https://github.com/owner/repo/tree/main/skills/xxx",
+                    ),
+                )
+            }
+            return
+        }
+        if (_state.value.skillsLoading) return
+        val proxy = systemProxy()
+        val rootfs = RuntimePaths.from(getApplication()).rootfs
+        viewModelScope.launch {
+            _state.update {
+                it.copy(
+                    skillsLoading = true,
+                    skillsError = null,
+                    skillsMessage = L10n.t("正在从 GitHub 下载并安装技能…", "正在從 GitHub 下載並安裝技能…", "Downloading and installing skills from GitHub…"),
+                )
+            }
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val skillsRoot = File(rootfs, "root/.codex/skills").apply { mkdirs() }
+                    var lastError: Throwable? = null
+                    var installed: List<String>? = null
+                    for (branch in SkillInstaller.candidateBranches(ref)) {
+                        val url = URL(SkillInstaller.archiveUrl(ref, branch))
+                        val connection = (if (proxy != null) url.openConnection(proxy) else url.openConnection()) as HttpURLConnection
+                        try {
+                            connection.instanceFollowRedirects = true
+                            connection.connectTimeout = 15_000
+                            connection.readTimeout = 60_000
+                            connection.setRequestProperty("User-Agent", "Codex-Android/${BuildConfig.VERSION_NAME}")
+                            connection.setRequestProperty("Accept", "application/zip, application/octet-stream")
+                            val code = connection.responseCode
+                            if (code == HttpURLConnection.HTTP_NOT_FOUND) {
+                                lastError = IOException("HTTP 404 ($branch)")
+                                continue
+                            }
+                            if (code !in 200..299) throw IOException("HTTP $code")
+                            installed = connection.inputStream.use { SkillInstaller.installZip(it, skillsRoot, ref) }
+                            break
+                        } finally {
+                            connection.disconnect()
+                        }
+                    }
+                    installed ?: throw (lastError ?: IOException("no branch could be downloaded"))
+                }
+            }
+            result
+                .onSuccess { installed ->
+                    AppLog.log("INFO", "skills", "Installed skills from ${ref.owner}/${ref.repo}: ${installed.joinToString(",")}")
+                    _state.update {
+                        it.copy(skillsMessage = L10n.t("已安装技能：${installed.joinToString("、")}", "已安裝技能：${installed.joinToString("、")}", "Installed skills: ${installed.joinToString(", ")}"))
+                    }
+                    refreshSkills()
+                }
+                .onFailure { failure ->
+                    if (failure is CancellationException) throw failure
+                    AppLog.log("WARN", "skills", "Skill install failed: ${failure.message ?: failure}")
+                    _state.update {
+                        it.copy(
+                            skillsLoading = false,
+                            skillsMessage = null,
+                            skillsError = L10n.t("安装技能失败：${failure.message ?: failure}", "安裝技能失敗：${failure.message ?: failure}", "Skill install failed: ${failure.message ?: failure}"),
+                        )
+                    }
+                }
+        }
+    }
+
+    fun useSkillTemplate(template: String) {
+        _state.update { it.copy(skillsDialogOpen = false, input = template) }
     }
 
     fun setThreadGoal(objective: String) {
@@ -2219,6 +2726,29 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             SlashCommand.MCP -> openMcpDialog()
             SlashCommand.KZLDIVE -> runKzldiveSlash(arg)
             SlashCommand.KZLPHONEUSE -> runKzlphoneuseSlash(arg)
+            SlashCommand.LOOP -> runLoopSlash(arg)
+            SlashCommand.SKILLS -> openSkillsDialog()
+            SlashCommand.INIT -> submitPromptFromSlash(
+                L10n.t(
+                    "请分析当前工作区项目，创建或更新 AGENTS.md 文件：说明项目结构、构建与测试命令、代码约定和注意事项。",
+                    "請分析目前工作區專案，建立或更新 AGENTS.md 檔案：說明專案結構、建置與測試命令、程式碼約定和注意事項。",
+                    "Analyze this workspace and create or update the AGENTS.md file: describe the project structure, build and test commands, code conventions and important notes.",
+                ) + if (arg.isNotBlank()) " " + arg else "",
+            )
+            SlashCommand.FORK -> forkCurrentThread()
+            SlashCommand.DIFF -> submitPromptFromSlash(
+                L10n.t(
+                    "请运行 git status 和 git diff，总结当前工作区未提交的改动。",
+                    "請執行 git status 和 git diff，總結目前工作區未提交的變更。",
+                    "Run git status and git diff and summarize the uncommitted changes in this workspace.",
+                ) + if (arg.isNotBlank()) " " + arg else "",
+            )
+            SlashCommand.PERMISSIONS, SlashCommand.APPROVALS -> cycleRunMode(arg)
+            SlashCommand.APPS -> showAppsStatus()
+            SlashCommand.COPY -> copyLastAssistantReply()
+            SlashCommand.FEEDBACK -> openFeedbackPage()
+            SlashCommand.PLUGINS -> openPluginsDialog()
+            SlashCommand.RESUME -> openLibraryDialog()
             SlashCommand.NEW -> {
                 _state.update { it.copy(input = "") }
                 newThread()
@@ -2233,6 +2763,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
     fun openProfileDialog() {
         _state.update { it.copy(profileDialogOpen = true) }
         refreshUsage()
+        refreshProviderBalancesThrottled()
     }
 
     fun closeProfileDialog() {
@@ -2242,6 +2773,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
     fun openUsageDialog() {
         _state.update { it.copy(usageDialogOpen = true) }
         refreshUsage()
+        refreshProviderBalancesThrottled()
     }
 
     fun closeUsageDialog() {
@@ -2824,6 +3356,8 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
     }
 
     override fun onCleared() {
+        loopJob?.cancel()
+        loopJob = null
         if (KzlDiveState.onEmergencyStop === emergencyStopCallback) KzlDiveState.onEmergencyStop = null
         engine.stop()
         phoneBridge.stop()

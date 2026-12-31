@@ -37,7 +37,10 @@ class MainActivity : ComponentActivity() {
             // made outside the app (browser, another device) reach the picker immediately.
             DisposableEffect(viewModel) {
                 val observer = LifecycleEventObserver { _, event ->
-                    if (event == Lifecycle.Event.ON_RESUME) viewModel.onAppForegrounded()
+                    if (event == Lifecycle.Event.ON_RESUME) {
+                        com.kkkzheli.codexandroid.phone.AccessibilityKeeper.onForeground(applicationContext)
+                        viewModel.onAppForegrounded()
+                    }
                 }
                 lifecycle.addObserver(observer)
                 onDispose { lifecycle.removeObserver(observer) }

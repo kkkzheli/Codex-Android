@@ -3,6 +3,23 @@
 
 本项目所有值得记录的变更都写在这里。格式参考 Keep a Changelog，版本号遵循设计文档 §5.10（`0.x.y`，`versionCode` 单调递增）。
 
+## 未发布
+
+**无障碍保活与按需索取；斜杠命令补齐（`/loop` `/skills` `/init` `/fork` `/diff` `/permissions` `/approvals` `/apps` `/copy` `/feedback` `/plugins` `/resume` 等）；技能面板（查看/安装/创建 skill）；自定义模型供应商启动时联网同步模型列表，并显示各厂商余额 / 套餐剩余额度与到期时间。**
+
+### Added — 自定义供应商模型同步与余额
+
+- 每次 Codex 启动时并行联网拉取每个自定义供应商的 `/models`，与已保存列表合并（保留仍在线的已有模型、追加新模型、保底保留手动添加的模型），仅在有变化时写回本地并记录脱敏日志；查询失败保留原列表。
+- 新增 `ProviderBalanceFetcher` 与多厂商余额 / 订阅额度解析：DeepSeek、Moonshot / Kimi、Kimi Code（订阅窗口 + 到期/重置时间）、MiniMax 余额与 Token Plan、智谱 GLM 配额与订阅、OpenRouter、OpenAI（旧版 credit grants 与 Admin Key 组织成本）、Anthropic Admin Key 成本报表及通用中转站 billing 接口；不支持的厂商给出明确说明，普通按量计费只显示官方接口提供的余额并注明不提供累计消耗。
+- 模型选择弹窗的供应商行 / 当前自定义模型页显示紧凑余额行（支持手动刷新）；「剩余用量」弹窗新增「模型供应商余额」分节，展示余额 / 已消耗 / 套餐各时间窗口剩余额度、重置时间与到期时间，并随启动、回前台、保存供应商与每 5 分钟自动刷新（60 秒节流）。
+
+### Added — 无障碍保活与斜杠命令 / 技能
+
+- 新增 `AccessibilityKeeper`、前台守护服务 `AccessibilityGuardService`、开机/覆盖安装/唤醒广播接收器：一次性 ADB 授予 `WRITE_SECURE_SETTINGS` 后，清理后台或强行停止后数秒内自动把 Codex 无障碍服务写回系统列表并恢复守护。
+- 无障碍权限弹窗改为按需：仅当调用 `/kzlphoneuse` 或 `/kzldive` 且尚未开启无障碍时弹出，授权成功后自动关闭；不再在进入应用时索取。无障碍引导页补充自动恢复说明、ADB 授权命令复制与守护开关。
+- 斜杠命令新增循环执行 `/loop <间隔> <任务>` / `/loop stop` / `/loop status`、技能 `/skills`、`/init`、`/fork`、`/diff`、`/permissions`、`/approvals`、`/apps`、`/copy`、`/feedback`、`/plugins`、`/resume`。
+- 新增技能面板：查看引擎技能列表与作用域、通过 `$skill-creator` 创建技能、`$skill-installer` 或 GitHub 仓库 / 子目录链接一键安装技能（`main` / `master` 自动回退），点击技能插入到输入框。
+
 ## 0.2.6 — 2026-12-31
 
 **模型列表改为跟随 OpenAI 云端账号 / 订阅套餐实时同步（不再写死）：登录 / 登出、回到前台、每 5 分钟、`account/updated` / `model/rerouted` 通知与模型不可用报错都会触发刷新；ChatGPT 模式模型列表独立刷新；模型选择弹窗新增 ⟳ 手动刷新与「套餐 · 已同步云端 HH:mm」状态行；修复切换模型来源（ChatGPT/OpenAI ↔ 自定义厂商）时重新弹出全屏启动过渡界面，改为静默重启且不再闪现空模型列表；README 新增英文版。** `versionCode 8`，`versionName 0.2.6`。

@@ -3,6 +3,7 @@ package com.kkkzheli.codexandroid.protocol
 
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
@@ -330,6 +331,22 @@ class AppServerClient(private val rpc: JsonRpcClient) {
             if (threadId != null) put("threadId", threadId)
         }
         return rpc.request("mcpServer/oauth/login", params)
+    }
+
+    /** Lists Codex skills known to the engine (user / repo / system scopes, plus bundled skills). */
+    suspend fun listSkills(forceReload: Boolean = true): List<SkillInfo> {
+        val params = buildJsonObject {
+            put("cwds", buildJsonArray { add(JsonPrimitive("/root/workspace")) })
+            put("forceReload", forceReload)
+        }
+        val result = rpc.request("skills/list", params)
+        return SkillParsing.parse(result)
+    }
+
+    /** Forks an existing thread into a new branch thread and returns the new thread id. */
+    suspend fun forkThread(threadId: String): String {
+        val result = rpc.request("thread/fork", buildJsonObject { put("threadId", threadId) })
+        return result["thread"]?.jsonObject?.string("id") ?: error("thread/fork: missing thread.id")
     }
 
     private fun textInput(text: String): JsonArray = buildJsonArray {

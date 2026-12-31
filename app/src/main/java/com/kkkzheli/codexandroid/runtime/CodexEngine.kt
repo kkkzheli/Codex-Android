@@ -226,6 +226,11 @@ class CodexEngine(
 
     suspend fun listModels(providerId: String? = null): List<ModelInfo> = requireClient().listModels(providerId)
 
+    suspend fun listSkills(forceReload: Boolean = true): List<com.kkkzheli.codexandroid.protocol.SkillInfo> =
+        requireClient().listSkills(forceReload)
+
+    suspend fun forkThread(threadId: String): String = requireClient().forkThread(threadId)
+
     suspend fun listThreads(
         limit: Int = 30,
         cursor: String? = null,

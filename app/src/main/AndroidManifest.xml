@@ -11,6 +11,10 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Granted once via `adb shell pm grant … WRITE_SECURE_SETTINGS` (or Shizuku) to auto-restore
+         the kzlphoneuse accessibility service after OEM background cleanup strips it. -->
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
         android:allowBackup="false"
@@ -48,6 +52,21 @@
             android:name=".dive.KzlDiveService"
             android:exported="false"
             android:foregroundServiceType="mediaProjection|microphone" />
+
+        <service
+            android:name=".phone.AccessibilityGuardService"
+            android:exported="false" />
+
+        <receiver
+            android:name=".phone.AccessibilityGuardReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="com.kkkzheli.codexandroid.action.ACCESSIBILITY_GUARD_WAKE" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>

@@ -85,14 +85,34 @@ object ProviderModelFetcher {
         baseUrl: String,
         apiKey: String,
         proxyUrl: String? = null,
+        connectTimeoutMs: Int = 15_000,
+        readTimeoutMs: Int = 30_000,
     ): List<RemoteModelInfo> = try {
         fetchWith(format, baseUrl, apiKey) { url, requestHeaders ->
-            defaultGet(url, requestHeaders, proxyUrl, apiKey)
+            defaultGet(url, requestHeaders, proxyUrl, apiKey, connectTimeoutMs, readTimeoutMs)
         }
     } catch (e: ProviderModelFetchException) {
         throw e
     } catch (t: Throwable) {
         throw ProviderModelFetchException(redact("Network error: ${t.message ?: t.javaClass.simpleName}", apiKey))
+    }
+
+    /**
+     * Merges a remote model list into a provider's configured models: still-available existing
+     * models stay first (preserving the user's default), then new remote chat models, then any
+     * manual IDs the endpoint did not list (kept last so nothing the user typed disappears).
+     */
+    fun mergeForSync(
+        existingIds: List<String>,
+        remote: List<RemoteModelInfo>,
+        max: Int = 40,
+    ): List<String> {
+        if (max <= 0) return emptyList()
+        val selected = selectForFill(remote, existingIds, emptyList(), max)
+        val merged = LinkedHashSet<String>()
+        selected.forEach { merged += it.id }
+        existingIds.forEach { id -> if (id.isNotBlank() && merged.size < max) merged += id.trim() }
+        return merged.toList()
     }
 
     internal fun fetchWith(
@@ -232,14 +252,16 @@ object ProviderModelFetcher {
         requestHeaders: Map<String, String>,
         proxyUrl: String?,
         apiKey: String,
+        connectTimeoutMs: Int = 15_000,
+        readTimeoutMs: Int = 30_000,
     ): ModelFetchHttpResult {
         val host = runCatching { URI(url).host }.getOrNull()?.lowercase()
         val loopback = host == "127.0.0.1" || host == "localhost" || host == "::1" || host == "[::1]"
         val proxy = if (loopback) Proxy.NO_PROXY else parseProxy(proxyUrl)
         val connection = (URL(url).openConnection(proxy) as HttpURLConnection).apply {
             requestMethod = "GET"
-            connectTimeout = 15_000
-            readTimeout = 30_000
+            connectTimeout = connectTimeoutMs
+            readTimeout = readTimeoutMs
             instanceFollowRedirects = false
             requestHeaders.forEach { (key, value) -> setRequestProperty(key, value) }
         }

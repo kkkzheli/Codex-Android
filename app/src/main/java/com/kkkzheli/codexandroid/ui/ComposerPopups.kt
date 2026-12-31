@@ -147,6 +147,7 @@ fun ModelEffortPopup(
     onSelectServiceTier: (String?) -> Unit = {},
     onSelectProvider: (String) -> Unit = {},
     onRefreshModels: () -> Unit = {},
+    onRefreshProviderBalances: () -> Unit = {},
 ) {
     var page by remember { mutableStateOf(ModelPopupPage.Effort) }
     val activeProvider = state.selectedProvider.takeIf { it == ModelProviders.OPENAI || state.providers.any { provider -> provider.id == it } }
@@ -394,6 +395,18 @@ fun ModelEffortPopup(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
+                            val providerBalance = state.providerBalances[id]
+                            if (id != ModelProviders.OPENAI && providerBalance != null && providerBalance.error.isNullOrBlank() &&
+                                providerBalance.kind != com.kkkzheli.codexandroid.providers.ProviderBalanceKind.UNSUPPORTED
+                            ) {
+                                Text(
+                                    text = providerBalanceHeadline(providerBalance),
+                                    fontSize = 10.sp,
+                                    color = CodexColors.AccentSoft,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                         if (selected) {
                             Icon(
@@ -473,6 +486,14 @@ fun ModelEffortPopup(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                if (activeProviderKey != null) {
+                    ProviderBalanceCompact(
+                        balance = state.providerBalances[activeProvider],
+                        loading = state.providerBalancesLoading,
+                        onRefresh = onRefreshProviderBalances,
+                        modifier = Modifier.padding(horizontal = 0.dp, vertical = 2.dp),
+                    )
+                }
                 if (providerModels.isEmpty()) {
                     Text(
                         text = stringResource(R.string.composer_model_empty),
@@ -525,16 +546,25 @@ fun ModelEffortPopup(
  * catalog scoped to the signed-in plan) and when it was last refreshed.
  */
 private fun modelsSyncLabel(state: AppUiState): String {
+    val customProvider = state.selectedProvider.takeIf { it != ModelProviders.OPENAI && state.providers.any { p -> p.id == it } }
     if (state.modelsRefreshing) {
-        return L10n.t(
-            "正在从 OpenAI 云端同步模型列表…",
-            "正在從 OpenAI 雲端同步模型清單…",
-            "Syncing the model list from the OpenAI cloud…",
-        )
+        return if (customProvider != null) {
+            L10n.t("正在同步供应商模型列表…", "正在同步供應商模型清單…", "Syncing the provider model list…")
+        } else {
+            L10n.t(
+                "正在从 OpenAI 云端同步模型列表…",
+                "正在從 OpenAI 雲端同步模型清單…",
+                "Syncing the model list from the OpenAI cloud…",
+            )
+        }
     }
     val parts = mutableListOf<String>()
-    state.accountPlanType?.trim()?.takeIf { it.isNotEmpty() }?.let { plan ->
-        parts += L10n.t("套餐 $plan", "訂閱方案 $plan", "plan $plan")
+    if (customProvider != null) {
+        parts += ModelProviders.providerName(state.providers, customProvider)
+    } else {
+        state.accountPlanType?.trim()?.takeIf { it.isNotEmpty() }?.let { plan ->
+            parts += L10n.t("套餐 $plan", "訂閱方案 $plan", "plan $plan")
+        }
     }
     if (state.modelsUpdatedAt > 0L) {
         val time = runCatching {

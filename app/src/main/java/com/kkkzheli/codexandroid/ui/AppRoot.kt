@@ -163,6 +163,7 @@ private fun CodexShell(state: AppUiState, viewModel: CodexAppViewModel) {
             onDismiss = viewModel::closeUsageDialog,
             onUpgrade = { openExternalUrl(context, CHATGPT_PRICING_URL) },
             onLearnMore = { openExternalUrl(context, CODEX_USAGE_HELP_URL) },
+            onRefreshProviderBalances = { viewModel.refreshProviderBalances() },
         )
     }
     if (state.profileDialogOpen) {
@@ -242,16 +243,22 @@ private fun CodexShell(state: AppUiState, viewModel: CodexAppViewModel) {
     if (state.slashHelpOpen) {
         SlashHelpDialog(onDismiss = viewModel::closeSlashHelp)
     }
-    val accessibilityEnabled = rememberAccessibilityEnabled()
-    var accessibilityGuideDismissed by remember { mutableStateOf(false) }
-    var previousAccessibilityEnabled by remember { mutableStateOf(accessibilityEnabled) }
-    LaunchedEffect(accessibilityEnabled) {
-        // If the system revokes accessibility while the app is alive, re-open the guide.
-        if (previousAccessibilityEnabled && !accessibilityEnabled) accessibilityGuideDismissed = false
-        previousAccessibilityEnabled = accessibilityEnabled
+    if (state.skillsDialogOpen) {
+        SkillsDialog(
+            state = state,
+            onDismiss = viewModel::closeSkillsDialog,
+            onRefresh = viewModel::refreshSkills,
+            onInstall = viewModel::installSkillFromGithub,
+            onUseTemplate = viewModel::useSkillTemplate,
+        )
     }
-    if (state.loggedIn && !accessibilityEnabled && !accessibilityGuideDismissed) {
-        AccessibilityGuideDialog(onDismiss = { accessibilityGuideDismissed = true })
+    val accessibilityEnabled = rememberAccessibilityEnabled()
+    LaunchedEffect(accessibilityEnabled) {
+        // Close the on-demand guide as soon as the service is bound (e.g. returning from settings).
+        if (accessibilityEnabled) viewModel.dismissAccessibilityGuide()
+    }
+    if (state.accessibilityGuideOpen && !accessibilityEnabled) {
+        AccessibilityGuideDialog(onDismiss = viewModel::dismissAccessibilityGuide)
     }
 }
 
@@ -390,6 +397,7 @@ private fun SessionPane(
         onSelectServiceTier = viewModel::selectServiceTier,
         onSelectProvider = viewModel::selectProvider,
         onRefreshModels = { viewModel.refreshModels() },
+        onRefreshProviderBalances = { viewModel.refreshProviderBalances() },
         onSelectRunMode = viewModel::selectRunMode,
         onRename = viewModel::renameCurrentThread,
         onArchive = viewModel::archiveCurrentThread,

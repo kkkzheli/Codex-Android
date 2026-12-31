@@ -174,6 +174,24 @@ class ProviderModelFetcherTest {
     }
 
     @Test
+    fun merge_for_sync_keeps_existing_first_then_new_then_manual_only() {
+        val remote = listOf(
+            RemoteModelInfo("b"),
+            RemoteModelInfo("a"),
+            RemoteModelInfo("c"),
+            RemoteModelInfo("text-embedding-3-large"),
+        )
+        assertEquals(
+            listOf("a", "b", "c", "manual-only"),
+            ProviderModelFetcher.mergeForSync(listOf("a", "manual-only"), remote),
+        )
+        assertEquals(
+            listOf("x"),
+            ProviderModelFetcher.mergeForSync(listOf("x"), emptyList(), max = 1),
+        )
+    }
+
+    @Test
     fun invalid_json_and_error_redaction_are_safe() {
         val exception = runCatching {
             ProviderModelFetcher.fetchWith(ProviderFormat.RESPONSES, "https://api.deepseek.com", "k") { _, _ ->

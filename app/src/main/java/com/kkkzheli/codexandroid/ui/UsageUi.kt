@@ -357,6 +357,7 @@ fun UsageDialog(
     onDismiss: () -> Unit,
     onUpgrade: () -> Unit,
     onLearnMore: () -> Unit,
+    onRefreshProviderBalances: () -> Unit = {},
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -387,6 +388,10 @@ fun UsageDialog(
                 )
                 Spacer(Modifier.height(6.dp))
                 TokenStatsSection(state)
+                if (state.providers.isNotEmpty()) {
+                    HorizontalDivider(color = CodexColors.Divider, modifier = Modifier.padding(vertical = 10.dp))
+                    ProviderBalanceSection(state = state, onRefresh = onRefreshProviderBalances)
+                }
             }
         },
         confirmButton = {

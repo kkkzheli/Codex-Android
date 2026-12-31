@@ -7,8 +7,10 @@ import com.kkkzheli.codexandroid.chatgpt.ChatGptMessage
 import com.kkkzheli.codexandroid.chatgpt.ChatGptModelOption
 import com.kkkzheli.codexandroid.protocol.ModelInfo
 import com.kkkzheli.codexandroid.protocol.RunMode
+import com.kkkzheli.codexandroid.protocol.SkillInfo
 import com.kkkzheli.codexandroid.providers.CustomModelProvider
 import com.kkkzheli.codexandroid.providers.ModelProviders
+import com.kkkzheli.codexandroid.providers.ProviderBalance
 import com.kkkzheli.codexandroid.protocol.ThreadSummary
 import com.kkkzheli.codexandroid.protocol.ThreadView
 import com.kkkzheli.codexandroid.runtime.PendingApproval
@@ -54,6 +56,9 @@ data class AppUiState(
     val selectedServiceTier: String? = null,
     val providers: List<CustomModelProvider> = emptyList(),
     val selectedProvider: String = ModelProviders.OPENAI,
+    /** Latest balance/quota snapshot per custom provider id (queried with the provider's own API key). */
+    val providerBalances: Map<String, ProviderBalance> = emptyMap(),
+    val providerBalancesLoading: Boolean = false,
     val runMode: RunMode = RunMode.MANUAL,
     val threads: List<ThreadSummary> = emptyList(),
     val threadsLoading: Boolean = false,
@@ -138,6 +143,19 @@ data class AppUiState(
     val mcpMessage: String? = null,
     val mcpAuthPending: String? = null,
     val notice: String? = null,
+    // On-demand accessibility guide: only shown when kzlphoneuse / kzldive is invoked.
+    val accessibilityGuideOpen: Boolean = false,
+    // Skills (Codex skills: list / install / create).
+    val skillsDialogOpen: Boolean = false,
+    val skills: List<SkillInfo> = emptyList(),
+    val skillsLoading: Boolean = false,
+    val skillsError: String? = null,
+    val skillsMessage: String? = null,
+    // /loop recurring prompt execution.
+    val loopRunning: Boolean = false,
+    val loopPrompt: String? = null,
+    val loopIntervalMs: Long = 0L,
+    val loopNextRunAt: Long = 0L,
 ) {
     /** Clears per-conversation view state so a new chat never shows the previous thread's stats. */
     fun withoutActiveThread(): AppUiState = copy(
