@@ -48,4 +48,20 @@ class StartupBootTest {
             ),
         )
     }
+
+    @Test
+    fun hidesDuringSilentEngineRestart() {
+        // Switching the model source restarts the engine in the background; the full-screen
+        // startup transition must not pop up again over the chat/settings UI.
+        assertFalse(
+            shouldShowStartupTransition(
+                AppUiState(
+                    screen = Screen.Session("t1"),
+                    engineBusy = true,
+                    bootStage = BootStage.EngineStarting,
+                    silentEngineRestart = true,
+                ),
+            ),
+        )
+    }
 }

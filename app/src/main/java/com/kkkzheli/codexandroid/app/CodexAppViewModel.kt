@@ -432,11 +432,35 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun restartEngine() {
+        restartEngineInternal(silent = false)
+    }
+
+    /**
+     * Restarts the engine from an already-running session (e.g. switching model source between
+     * ChatGPT/OpenAI and a custom provider) without re-showing the full-screen startup transition.
+     */
+    private fun restartEngineSilently() {
+        restartEngineInternal(silent = true)
+    }
+
+    private fun restartEngineInternal(silent: Boolean) {
         val threadId = currentSessionThreadId()
         engine.stop()
-        _state.update { it.copy(engineReady = false, engineBusy = false, engineState = L10n.t("未启动", "未啟動", "Not started")) }
+        _state.update {
+            it.copy(
+                engineReady = false,
+                engineBusy = false,
+                engineState = L10n.t("未启动", "未啟動", "Not started"),
+                silentEngineRestart = silent,
+            )
+        }
         viewModelScope.launch {
-            if (startEngineInternal() && threadId != null && currentSessionThreadId() == threadId) {
+            val started = try {
+                startEngineInternal()
+            } finally {
+                _state.update { it.copy(silentEngineRestart = false) }
+            }
+            if (started && threadId != null && currentSessionThreadId() == threadId) {
                 loadThread(threadId)
             }
         }
@@ -1261,11 +1285,17 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         }
         saveModelPrefs()
         if (hadThread) navigateToHome()
-        refreshModels()
         AppLog.log("INFO", "provider", "Active provider -> $id")
         val wasCustom = current.selectedProvider != ModelProviders.OPENAI && current.providers.any { it.id == current.selectedProvider }
         val isCustom = id != ModelProviders.OPENAI && current.providers.any { it.id == id }
-        if (wasCustom != isCustom && engine.state.value is CodexEngine.State.Ready) restartEngine()
+        if (wasCustom != isCustom && engine.state.value is CodexEngine.State.Ready) {
+            // Restarting stops the current engine, so refreshing before the restart would race
+            // the shutdown and momentarily show an empty model list; the restarted engine
+            // refreshes the catalog itself once it is ready.
+            restartEngineSilently()
+        } else {
+            refreshModels()
+        }
     }
 
     private fun installProviderConfig(rootfs: File, providers: List<CustomModelProvider>): Result<Unit> {
@@ -1353,7 +1383,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             providerBridge.updateProviders(updated)
         }
         AppLog.log("INFO", "provider", "Saved provider $desiredId (format=${provider.format.storageKey}, base=${provider.baseUrl}, models=${models.size})")
-        if (engine.state.value is CodexEngine.State.Ready) restartEngine()
+        if (engine.state.value is CodexEngine.State.Ready) restartEngineSilently()
         return null
     }
 
@@ -1381,7 +1411,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             providerBridge.updateProviders(updated)
         }
         AppLog.log("INFO", "provider", "Deleted provider $id")
-        if (engine.state.value is CodexEngine.State.Ready) restartEngine()
+        if (engine.state.value is CodexEngine.State.Ready) restartEngineSilently()
     }
 
     fun selectRunMode(mode: RunMode) {

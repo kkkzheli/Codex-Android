@@ -35,6 +35,8 @@ data class AppUiState(
     val engineState: String = L10n.t("未启动", "未啟動", "Not started"),
     val engineReady: Boolean = false,
     val engineBusy: Boolean = false,
+    /** Engine restart triggered from an active session (provider switch); suppresses boot overlay. */
+    val silentEngineRestart: Boolean = false,
     val systemProxyEnabled: Boolean = false,
     val accountLabel: String = L10n.t("未登录", "未登入", "Signed out"),
     val accountPlanType: String? = null,

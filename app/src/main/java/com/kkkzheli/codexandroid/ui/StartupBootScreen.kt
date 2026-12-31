@@ -54,6 +54,9 @@ import com.kkkzheli.codexandroid.ui.theme.CodexColors
  * composer never looks frozen/unresponsive.
  */
 fun shouldShowStartupTransition(state: AppUiState): Boolean {
+    // A background engine restart (e.g. switching model source) must not cover the UI with the
+    // cold-start transition again; the user is already in a session and keeps their screen.
+    if (state.silentEngineRestart) return false
     if (state.screen is Screen.Onboarding) return false
     if (state.engineReady) return false
     if (state.bootError != null || state.bootStage == BootStage.Failed) return false
