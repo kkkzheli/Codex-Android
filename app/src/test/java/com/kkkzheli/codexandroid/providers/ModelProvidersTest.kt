@@ -1,8 +1,10 @@
 // © 2026 kkkzheli — Codex for Android (kkkzheli)
 package com.kkkzheli.codexandroid.providers
 
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.file.Files
+import java.util.zip.GZIPOutputStream
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -227,7 +229,13 @@ class ModelProvidersTest {
             val codexDir = File(rootfs, "root/.codex").apply { mkdirs() }
             File(codexDir, "models_cache.json").writeText("""{"models":[{"slug":"gpt-6-luna","display_name":"GPT-6-Luna","model_messages":{"instructions_template":"official"},"supported_reasoning_levels":[],"shell_type":"unified_exec","visibility":"list","supported_in_api":true,"priority":1,"support_verbosity":false,"default_verbosity":null,"apply_patch_tool_type":null,"truncation_policy":{"mode":"tokens","limit":10000},"experimental_supported_tools":[]}]}""")
             val provider = CustomModelProvider("anthropic", "Anthropic", "https://api.anthropic.com", "sk-secret", listOf("claude-sonnet-5-6"), ProviderFormat.ANTHROPIC)
-            ModelProviders.install(rootfs, listOf(provider), bridgePort = 40123, baseInstructions = "instructions").getOrThrow()
+            ModelProviders.install(
+                rootfs,
+                listOf(provider),
+                bridgePort = 40123,
+                baseInstructions = "instructions",
+                activeProviderId = "anthropic",
+            ).getOrThrow()
             val catalog = File(codexDir, ModelProviders.CATALOG_FILE).readText()
             assertTrue(catalog.contains("claude-sonnet-5-6"))
             assertTrue(catalog.contains("instructions"))
@@ -236,12 +244,47 @@ class ModelProvidersTest {
             assertTrue(config.contains("http://127.0.0.1:40123/proxy/anthropic"))
             assertFalse(config.contains("sk-secret"))
             // Removing all providers clears the catalog reference.
-            ModelProviders.install(rootfs, emptyList(), bridgePort = 40123).getOrThrow()
+            ModelProviders.install(rootfs, emptyList(), bridgePort = 40123, activeProviderId = ModelProviders.OPENAI).getOrThrow()
             val cleared = File(codexDir, "config.toml").readText()
             assertFalse(cleared.contains("model_catalog_json"))
             assertFalse(cleared.contains("model_providers"))
         } finally {
             rootfs.deleteRecursively()
         }
+    }
+
+    @Test
+    fun install_omits_static_catalog_when_chatgpt_is_active() {
+        val rootfs = Files.createTempDirectory("codex-rootfs").toFile()
+        try {
+            val codexDir = File(rootfs, "root/.codex").apply { mkdirs() }
+            File(codexDir, ModelProviders.CATALOG_FILE).writeText("""{"models":[{"slug":"deepseek-flash"}]}""")
+            val provider = CustomModelProvider("deepseek", "DeepSeek", "https://api.deepseek.com/", models = listOf("deepseek-flash"))
+            ModelProviders.install(
+                rootfs,
+                listOf(provider),
+                bridgePort = 40123,
+                bundledModelsJson = """{"models":[{"slug":"gpt-6-luna"}]}""",
+                baseInstructions = "instructions",
+                activeProviderId = ModelProviders.OPENAI,
+            ).getOrThrow()
+            val config = File(codexDir, "config.toml").readText()
+            assertFalse(config.contains("model_catalog_json"))
+            assertTrue(config.contains("[model_providers.deepseek]"))
+            assertFalse(File(codexDir, ModelProviders.CATALOG_FILE).exists())
+        } finally {
+            rootfs.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun gzip_compressed_bundled_catalog_is_decoded() {
+        val json = """{"models":[{"slug":"gpt-bundled"}]}"""
+        val compressed = ByteArrayOutputStream().also { out ->
+            GZIPOutputStream(out).use { gz -> gz.write(json.toByteArray(Charsets.UTF_8)) }
+        }.toByteArray()
+        val decoded = ModelProviders.decodeAssetText(compressed)
+        assertEquals(json, decoded)
+        assertEquals("plain text", ModelProviders.decodeAssetText("plain text".toByteArray(Charsets.UTF_8)))
     }
 }

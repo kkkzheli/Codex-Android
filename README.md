@@ -8,7 +8,7 @@
 
 一个原生 Android 应用（Kotlin + Jetpack Compose + Material 3）：在手机本地通过 PRoot 运行**官方 OpenAI Codex 引擎**（Codex CLI 0.180.0 `app-server`），同时提供桌面风格的聊天、模型与用量界面，直接连接 OpenAI 云端获取实时模型目录、账户资料、额度与用量。
 
-当前版本 **v0.2.11**：**斜杠命令真实执行、更新下载断点续传与缓存复用、弹性动效增强**。`/model`、`/plan`、`/goal`、`/loop`、`/kzlphoneuse`、`/kzldive` 等命令直接执行对应操作或弹出参数输入框，不再把占位提示词预填进输入框；原生计划模式支持进入/退出并在输入框显示可点击退出的状态条；应用内更新支持 `.part` 断点续传、自动重试、已下载 APK 缓存复用以及实时速度/剩余时间显示；提示条、回合状态、命令面板、侧边栏列表与更新弹窗等加入更丰富的弹性动画。输入框命令高亮颜色与命令面板保持一致：普通命令为蓝色、内置 MCP 命令为紫色。延续 v0.2.10 的应用内更新、命令高亮与 v0.2.9 的模糊命令搜索、悬浮窗任务摘要、思考计时、精简 Token、真实音量声纹与 Android 17 SDK 兼容。
+当前版本 **v0.2.12**：**修复 ChatGPT / OpenAI 重新登录后模型列表显示「暂无可用模型」**。自定义来源的静态模型目录不再覆盖官方云端目录：仅当前来源为自定义厂商时写入 `model_catalog_json`，切到 ChatGPT / OpenAI 时移除该配置并清理静态目录，模型列表重新实时来自 OpenAI 云端；同时修复内置 gzip 压缩模型快照未被解压的问题。延续 v0.2.11 的真实斜杠命令、原生计划模式、断点续传更新、弹性动效与命令高亮。
 
 ## 功能一览
 
@@ -29,7 +29,7 @@
 | 语音输入 | 录音（16 kHz WAV）→ ChatGPT 后端转写并写入输入框；录音时**声纹波形铺满输入框**并随真实麦克风音量实时起伏（RMS 归一化与起音/释放平滑，28 根条纹包络），仅麦克风变红、发送键淡出，停止后波形淡出文字恢复，带过渡动画；首次使用申请麦克风权限 |
 | 上下文与用量 | 每轮对话状态行常驻显示开始时间、耗时与本轮 Token 消耗及缓存命中率（运行中耗时按秒实时跳动、Token 随每次请求实时累计并精简显示为 `k` / `M` / `B`，完成后展示服务端耗时；展开显示新增输入 / 缓存命中 / 缓存写入 / 输出含推理 / 推理 / 合计，本地持久化，重开线程仍保留，用户消息气泡下也显示时间）；输入框上方「● 上下文 N%」胶囊（按模型上下文窗口与最近一次请求 `last` token 计算当前占用，压缩后正确下降；新会话同样显示）→ 上下文占用弹窗（模型上下文窗口、引擎有效上限如 950,000 (95%)、已用、比例、最近一次请求与对话累计计费明细：新增输入、缓存命中与命中率、缓存写入、输出含推理、推理、合计，以及压缩上下文并清理进行中提示）；剩余用量弹窗（额度窗口、剩余比例、重置时间、进度条、积分、升级链接）；Token 统计（今日 / 累计 / 单日峰值 / 连续天数 / 最长回合时长 + 本对话拆分）；自定义厂商下自动关闭无法使用的 ChatGPT 云端 Apps 工具（`codex_apps`）以大幅减少固定上下文前缀 |
 | 斜杠命令 | `/model` `/fast` `/plan` `/goal` `/review` `/compact` `/status` `/usage` `/mcp` **`/kzldive`** **`/kzlphoneuse`** `/new` `/clear` `/settings` `/help`（输入 `/` 弹出面板，支持命中命令中间子串及乱序字符的模糊搜索，按精确 > 前缀 > 子串 > 顺序子序列 > 乱序字符排序；选中命令直接执行对应操作或弹出参数输入框，不会把占位提示词写入输入框，已输入的参数会原样用于执行，生成回复期间也可直接执行命令；输入框高亮颜色与命令面板一致：普通命令为蓝色、两个内置 MCP 命令为紫色，HTTP(S)/www 链接、行内代码与 `@uploads/…` 提及同样高亮；`/model` 打开模型选择，`/model <名称>` 直接切换模型；`/plan` 进入或退出原生计划模式，`/plan <说明>` 进入计划模式并立即发送说明，计划模式期间输入框显示可点击退出的状态条，重开线程会恢复计划模式状态；`/goal`、`/kzlphoneuse`、`/loop` 缺少参数时弹出输入框；`/kzldive` 一键启动实时监听、再次执行停止；`/kzlphoneuse 任务` 使用无障碍操控手机，未授权时记住任务并在开启无障碍后自动继续；两个内置 MCP 以紫色高亮且无背景框，用途说明为灰色小字；也支持自然语言触发：`开启实时监听` / `开启 kzldive` / `start live listening`、`停止实时监听`、`帮我操作手机：…` / `用手机打开设置` / `use my phone to …` / `kzlphoneuse` 等无需完整命令；`/compact` 进行中显示进度百分比，完成后显示“上下文已压缩”卡片；`/fast` 切换官方 Fast 提速档位；`/mcp` 显示工具数、认证与运行时状态并可重新认证） |
-| 模型路由 | 设置 → 模型路由：**11 个主流厂商一键模板**（OpenAI API、Anthropic Claude、DeepSeek、Google Gemini、Kimi、Qwen、智谱 GLM、MiniMax、xAI Grok、OpenRouter、Mistral）+ 3 个自定义模板，点选后自动填入名称、Base URL、接口格式、模型示例、**与官方一致的推理档位 / 默认档位**与上下文窗口，通常只需再填 API Key；**模型 ID「一键填入」**：联网请求厂商模型列表（OpenAI 兼容 `GET {base}/models`、Anthropic 分页 `GET /v1/models`，兼容智谱 `models[].slug` 与 DashScope `output.models[].model`，并识别 OpenRouter 输出模态），自动过滤 embedding / 图片 / 视频 / 音频 / TTS / 重排等非对话模型，优先保留模板与当前模型后填入最多 30 个对话模型 ID；支持 **Responses 直连**、**Anthropic Messages 本机桥接**（`/v1/messages` ↔ Codex Responses）与 **OpenAI 兼容 Chat 本机桥接**（`/chat/completions` ↔ Codex Responses），桥接仅监听 `127.0.0.1` 并双向转换流式文本、思考链、工具调用、图片与推理强度；自定义模型可设置推理档位 / 默认档位 / 上下文窗口；**所有模板与自定义模板均提供「支持 1M 上下文」复选框**，勾选后上下文窗口写入 1,000,000（1M），不勾选沿用模板默认值；写入受管的 `[model_providers.<id>]` 与静态模型目录（`model_catalog_json`），API Key 仅保存在本机私有 SharedPreferences 并经进程环境变量传入，不写入 `config.toml` 或日志；保存后自动重启引擎生效；自定义厂商线程同样显示在侧边栏历史中 |
+| 模型路由 | 设置 → 模型路由：**11 个主流厂商一键模板**（OpenAI API、Anthropic Claude、DeepSeek、Google Gemini、Kimi、Qwen、智谱 GLM、MiniMax、xAI Grok、OpenRouter、Mistral）+ 3 个自定义模板，点选后自动填入名称、Base URL、接口格式、模型示例、**与官方一致的推理档位 / 默认档位**与上下文窗口，通常只需再填 API Key；**模型 ID「一键填入」**：联网请求厂商模型列表（OpenAI 兼容 `GET {base}/models`、Anthropic 分页 `GET /v1/models`，兼容智谱 `models[].slug` 与 DashScope `output.models[].model`，并识别 OpenRouter 输出模态），自动过滤 embedding / 图片 / 视频 / 音频 / TTS / 重排等非对话模型，优先保留模板与当前模型后填入最多 30 个对话模型 ID；支持 **Responses 直连**、**Anthropic Messages 本机桥接**（`/v1/messages` ↔ Codex Responses）与 **OpenAI 兼容 Chat 本机桥接**（`/chat/completions` ↔ Codex Responses），桥接仅监听 `127.0.0.1` 并双向转换流式文本、思考链、工具调用、图片与推理强度；自定义模型可设置推理档位 / 默认档位 / 上下文窗口；**所有模板与自定义模板均提供「支持 1M 上下文」复选框**，勾选后上下文窗口写入 1,000,000（1M），不勾选沿用模板默认值；写入受管的 `[model_providers.<id>]`，并在当前来源为自定义厂商时启用静态模型目录（`model_catalog_json`）；切回 ChatGPT / OpenAI 会自动移除静态目录并恢复云端模型目录；API Key 仅保存在本机私有 SharedPreferences 并经进程环境变量传入，不写入 `config.toml` 或日志；保存后自动重启引擎生效；自定义厂商线程同样显示在侧边栏历史中 |
 | 日志 | 设置 → 运行日志：读取所有历史日期的 Codex app-server 日志（`logs_*.sqlite`，全部条目）与应用日志（`files/applogs/app-YYYY-MM-DD.log`）；「选择日期…」日历弹窗 + 全部有日志日期芯片（显示当日错误数，如「错 75」）；时段筛选（全天 / 凌晨 0–6 / 上午 6–12 / 下午 12–18 / 晚上 18–24）；级别筛选（全部 / 警告与错误 / 仅错误）；顶部红色错误标注条「本时段标注错误 N 条」，点击只看错误；ERROR 红色、WARN 橙色带浅色背景与左侧色条，中文级别徽标（错误 / 警告 / 信息 / 调试 / 追踪），自动清除 ANSI 控制符，长消息可展开全文 |
 | 设置 | 账户、退出登录、模型路由、运行日志、关于、**GitHub 仓库**（<https://github.com/kkkzheli/Codex-Android>）、**个人主页**（<https://github.com/kkkzheli>）、诊断与引擎自检 |
 | 侧边栏 | ChatGPT / Codex 模式切换；新聊天、资料库（搜索全部对话与任务）、代码审查（未提交 / 基础分支 / 提交 / 自定义）、插件、财务（剩余用量）、更多（帮助文档 / 检查更新 / 关于 / 退出登录）；项目分组线程、最近列表、账户头像与菜单 |
@@ -49,7 +49,7 @@
 - 当前 Codex 模型目录的 `default_reasoning_summary = none`，官方接口只返回加密推理内容而不提供可读思考摘要；应用在思考阶段始终显示带星芒图标的「思考中」卡片，模型返回可读摘要时完整展示，无摘要时明确提示，不伪造思考链。
 - 自定义模型厂商支持 **Responses 直连**、**Anthropic Messages 本机桥接**与 **OpenAI 兼容 Chat 本机桥接**；模型 ID、可用推理档位与上下文窗口以模板和厂商官方文档为准，可手动修改。推理强度档位按各厂商官方 API 匹配，不提供「关闭 / Off」档（如需关闭思考请由厂商控制台或官方参数控制）：OpenAI API / Anthropic / MiniMax 为低 / 中 / 高 / 超高 / 最高，DeepSeek / Kimi K3 / 智谱 GLM-5.3+ 为低 / 高 / 最高，Google Gemini 为极低(minimal) / 低 / 中 / 高，xAI Grok 4.6 为低 / 中 / 高 / 超高，Qwen3.8 为低 / 中 / 超高，Mistral Large 4 为低 / 中 / 高，OpenRouter 为低 / 中 / 高 / 超高 / 最高；厂商更新档位后可在模板基础上按官方文档调整。Anthropic Messages 桥接需要厂商支持标准 `tool_use` / `thinking` 流式协议与足够大的工具列表（Codex 会发送约 300+ 工具定义）；Chat 桥接的思维链与工具调用能力取决于厂商是否返回 `reasoning_content` 与 `tool_calls`。
 - 模型 ID「一键填入」需要厂商提供模型列表接口且 API Key 有权限；若厂商未开放 `/models`（或返回格式特殊）会显示错误信息，仍可手动填写模型 ID。填入结果最多保留 30 个对话模型（优先模板与当前模型），其余可在字段中手动增删。
-- 配置自定义厂商后会写入显式静态模型目录（本机 `models_cache.json` 优先，缺失时回退到 APK 内嵌的 Codex 0.180.0 官方目录），因此自定义模型不再触发「Model metadata not found」警告，同时引擎不再联网刷新模型目录；官方内置来源的模型列表可能停留在本机缓存 / 内嵌 0.180.0 目录。
+- 仅当当前模型来源为自定义厂商时写入显式静态模型目录（本机 `models_cache.json` 优先，缺失时回退到 APK 内嵌的 Codex 0.180.0 官方目录），因此自定义模型不再触发「Model metadata not found」警告；切换到 ChatGPT / OpenAI 时会移除静态目录引用并删除目录文件，官方模型列表始终实时来自 OpenAI 云端，不受自定义目录影响。
 - 设备码登录 UI 已接入，主要验证路径为浏览器 OAuth。
 
 ## 安装
@@ -57,10 +57,10 @@
 需要 Android 10（API 29）及以上、arm64 设备；已使用 Android 17（API 37）SDK 编译，兼容 Android 10–17。
 
 ```powershell
-adb install -r Codex-Android-0.2.11.apk
+adb install -r Codex-Android-0.2.12.apk
 ```
 
-- Debug 包：`Codex-Android-0.2.11-debug.apk`（与 release 包签名不同，二者互相覆盖安装前需先卸载）。
+- Debug 包：`Codex-Android-0.2.12-debug.apk`（与 release 包签名不同，二者互相覆盖安装前需先卸载）。
 - 首次打开会自动解压运行环境（需要约 700 MB 可用空间与数十秒），之后启动很快。
 - 若网络需要代理才能访问 OpenAI：在手机 **Wi-Fi 设置中配置 HTTP 代理**即可，应用会自动读取系统代理并传给引擎。
 - 在登录页选择「登录 ChatGPT」完成登录后即可使用，或选择「跳过登录，使用其他模型」直接配置并使用自定义模型来源；侧边栏「更多 → 检查更新」可随时检查新版本。

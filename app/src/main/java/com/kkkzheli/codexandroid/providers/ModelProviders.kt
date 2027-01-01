@@ -3,6 +3,7 @@ package com.kkkzheli.codexandroid.providers
 
 import com.kkkzheli.codexandroid.protocol.ModelInfo
 import java.io.File
+import java.util.zip.GZIPInputStream
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -173,19 +174,33 @@ object ModelProviders {
         }
     }
 
+    fun decodeAssetText(bytes: ByteArray): String {
+        val stream = if (bytes.size >= 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte()) {
+            GZIPInputStream(bytes.inputStream())
+        } else {
+            bytes.inputStream()
+        }
+        return stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+    }
+
     fun install(
         rootfs: File,
         providers: List<CustomModelProvider>,
         bridgePort: Int? = null,
         bundledModelsJson: String? = null,
         baseInstructions: String? = null,
+        activeProviderId: String,
     ): Result<Unit> = runCatching {
         val dir = File(rootfs, "root/.codex")
         if (!dir.isDirectory && !dir.mkdirs()) error("cannot create ${dir.absolutePath}")
         val file = File(dir, "config.toml")
         val existing = if (file.isFile) runCatching { file.readText(Charsets.UTF_8) }.getOrNull() else null
+        // model_catalog_json replaces Codex's live cloud catalog for every provider. Keep it
+        // only while a custom provider is active; ChatGPT/OpenAI must use the cloud catalog
+        // so plan-scoped model additions/removals arrive in real time.
+        val usingCustomProvider = activeProviderId != OPENAI && providers.any { it.id == activeProviderId }
         var catalogReady = false
-        if (providers.isNotEmpty()) {
+        if (usingCustomProvider) {
             val cacheFile = File(dir, "models_cache.json")
             val cacheText = if (cacheFile.isFile) runCatching { cacheFile.readText(Charsets.UTF_8) }.getOrNull() else null
             val catalog = buildCatalog(cacheText, bundledModelsJson, baseInstructions, providers)
@@ -193,9 +208,11 @@ object ModelProviders {
                 File(dir, CATALOG_FILE).writeText(catalog, Charsets.UTF_8)
                 catalogReady = true
             }
+        } else {
+            runCatching { File(dir, CATALOG_FILE).delete() }
         }
         file.writeText(
-            mergeConfig(existing, providers, bridgePort, includeCatalog = catalogReady && providers.isNotEmpty()),
+            mergeConfig(existing, providers, bridgePort, includeCatalog = catalogReady && usingCustomProvider),
             Charsets.UTF_8,
         )
     }

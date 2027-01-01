@@ -91,6 +91,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -338,29 +339,30 @@ fun CodexComposer(
                         val warning = accessModeIsWarning(runMode)
                         Text(
                             text = accessModeTitle(runMode),
-                            fontSize = 14.sp,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
                             color = if (warning) CodexColors.Orange else CodexColors.TextPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Start,
                             modifier = Modifier
-                                .widthIn(max = 110.dp)
+                                .weight(1.12f)
                                 .clip(RoundedCornerShape(8.dp))
                                 .bouncyClickable(pressedScale = 0.94f, onClick = onAccessClick)
-                                .padding(horizontal = 6.dp, vertical = 6.dp),
+                                .padding(horizontal = 4.dp, vertical = 6.dp),
                         )
-                        Spacer(Modifier.weight(1f))
                         Text(
                             text = modelEffortLabel,
-                            fontSize = 14.sp,
+                            fontSize = 13.sp,
                             color = CodexColors.TextPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.End,
                             modifier = Modifier
-                                .widthIn(max = 86.dp)
+                                .weight(0.88f)
                                 .clip(RoundedCornerShape(8.dp))
                                 .bouncyClickable(pressedScale = 0.94f, onClick = onModelClick)
-                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                                .padding(horizontal = 4.dp, vertical = 6.dp),
                         )
                         Spacer(Modifier.width(2.dp))
                         val micTint by animateColorAsState(

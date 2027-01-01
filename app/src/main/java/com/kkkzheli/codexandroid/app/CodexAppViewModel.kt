@@ -582,10 +582,12 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         // Refresh custom provider model lists from each vendor's cloud before writing the
         // Codex catalog, so the running engine sees the newest models on every startup.
         val currentProviders = syncCustomProviderModels(_state.value.providers)
-        installProviderConfig(paths.rootfs, currentProviders)
+        val selectedProvider = _state.value.selectedProvider
+        installProviderConfig(paths.rootfs, currentProviders, selectedProvider)
             .onSuccess {
                 if (currentProviders.isNotEmpty()) {
-                    AppLog.log("INFO", "provider", "Installed ${currentProviders.size} custom provider(s) with static model catalog (bridge port=${providerBridge.port})")
+                    val catalogMode = if (selectedProvider == ModelProviders.OPENAI) "ChatGPT cloud model catalog" else "static model catalog"
+                    AppLog.log("INFO", "provider", "Installed ${currentProviders.size} custom provider(s) ($catalogMode, bridge port=${providerBridge.port})")
                 }
             }
             .onFailure { failure -> AppLog.log("WARN", "provider", "Failed to install custom providers: ${failure.message ?: failure}") }
@@ -593,7 +595,6 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         _state.update {
             it.copy(systemProxyEnabled = proxyUrl != null, bootStage = BootStage.EngineStarting)
         }
-        val selectedProvider = _state.value.selectedProvider
         val usingCustomProvider = selectedProvider != ModelProviders.OPENAI &&
             currentProviders.any { it.id == selectedProvider }
         // Custom (third-party) providers cannot use ChatGPT cloud Apps. Leaving the bundled
@@ -1572,7 +1573,11 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    private fun installProviderConfig(rootfs: File, providers: List<CustomModelProvider>): Result<Unit> {
+    private fun installProviderConfig(
+        rootfs: File,
+        providers: List<CustomModelProvider>,
+        activeProviderId: String,
+    ): Result<Unit> {
         providerBridge.updateProviders(providers)
         val bridgePort = if (providers.any { it.format != ProviderFormat.RESPONSES }) {
             providerBridge.ensureStarted().port
@@ -1585,13 +1590,14 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             bridgePort = bridgePort,
             bundledModelsJson = bundledModelsJson,
             baseInstructions = bundledBaseInstructions,
+            activeProviderId = activeProviderId,
         )
     }
 
     private fun loadAssetText(name: String): String? = runCatching {
         val app = getApplication<Application>()
         app.assets.open(name).use { raw ->
-            raw.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            ModelProviders.decodeAssetText(raw.readBytes())
         }
     }.onFailure { failure ->
         AppLog.log("WARN", "provider", "Failed to load bundled asset $name: ${failure.message ?: failure}")
@@ -1657,7 +1663,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         refreshProviderBalances()
         val paths = RuntimePaths.from(getApplication())
         if (paths.rootfs.isDirectory) {
-            runCatching { installProviderConfig(paths.rootfs, updated) }.onFailure { failure ->
+            runCatching { installProviderConfig(paths.rootfs, updated, active) }.onFailure { failure ->
                 AppLog.log("WARN", "provider", "Failed to write provider config: ${failure.message ?: failure}")
             }
         } else {
@@ -1686,7 +1692,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             .apply()
         val paths = RuntimePaths.from(getApplication())
         if (paths.rootfs.isDirectory) {
-            runCatching { installProviderConfig(paths.rootfs, updated) }.onFailure { failure ->
+            runCatching { installProviderConfig(paths.rootfs, updated, active) }.onFailure { failure ->
                 AppLog.log("WARN", "provider", "Failed to write provider config: ${failure.message ?: failure}")
             }
         } else {
