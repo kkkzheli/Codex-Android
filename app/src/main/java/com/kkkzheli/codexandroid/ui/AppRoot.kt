@@ -436,6 +436,7 @@ private fun SessionPane(
         },
         onOpenContext = viewModel::openContextDialog,
         onSlashCommand = viewModel::executeSlashCommand,
+        onPlanModeClick = viewModel::togglePlanMode,
         onReauthMcp = viewModel::reauthMcpServer,
         onDismissNotice = viewModel::dismissNotice,
         transcribeAudio = viewModel::transcribeAudio,

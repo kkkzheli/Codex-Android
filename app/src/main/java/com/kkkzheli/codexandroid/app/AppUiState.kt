@@ -75,6 +75,8 @@ data class AppUiState(
     val threadError: String? = null,
     val sending: Boolean = false,
     val input: String = "",
+    /** Native app-server collaboration mode for the current conversation. */
+    val planMode: Boolean = false,
     val attachments: List<ComposerAttachment> = emptyList(),
     val turnRunning: Boolean = false,
     val streamingText: String = "",
@@ -175,5 +177,6 @@ data class AppUiState(
         threadError = null,
         pendingApprovals = emptyList(),
         threadTokenUsage = null,
+        planMode = false,
     )
 }

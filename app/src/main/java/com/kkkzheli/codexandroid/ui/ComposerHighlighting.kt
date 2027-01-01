@@ -1,20 +1,28 @@
 // © 2026 kkkzheli — Codex for Android (kkkzheli)
 package com.kkkzheli.codexandroid.ui
 
+import androidx.compose.ui.graphics.Color
 import com.kkkzheli.codexandroid.app.SlashCommand
 
-enum class ComposerHighlightKind { COMMAND, LINK, CODE, MENTION }
+enum class ComposerHighlightKind { COMMAND, MCP_COMMAND, LINK, CODE, MENTION }
+
+/** Purple used for the two built-in MCP slash commands in menus and in the composer. */
+internal val BuiltInMcpCommandColor = Color(0xFFC792EA)
 
 data class ComposerHighlight(val start: Int, val end: Int, val kind: ComposerHighlightKind)
 
 /** Pure span detection for the composer so commands, links, code and mentions stand out. */
 object ComposerHighlighting {
-    private val knownCommands: Set<String> = SlashCommand.entries.map { it.command.lowercase() }.toSet()
+    private val knownCommands: Map<String, SlashCommand> =
+        SlashCommand.entries.associateBy { it.command.lowercase() }
     private val URL_REGEX = Regex("""(?i)(?:https?://|www\.)[^\s<>"'`，。；：！？、（）【】《》「」『』]+""")
     private val INLINE_CODE_REGEX = Regex("""`[^`\n]+`""")
     private val SLASH_TOKEN_REGEX = Regex("""(?<![\w/])/[A-Za-z][A-Za-z0-9-]*""")
     private val MENTION_REGEX = Regex("""(?:^|\s)(@[A-Za-z0-9_][A-Za-z0-9_./-]*)""")
     private const val TRAILING_PUNCTUATION = ".,;:!?，。；：！？、）]}"
+
+    private fun commandKind(command: SlashCommand?): ComposerHighlightKind =
+        if (command?.isBuiltInMcp == true) ComposerHighlightKind.MCP_COMMAND else ComposerHighlightKind.COMMAND
 
     fun spans(text: String): List<ComposerHighlight> {
         if (text.isEmpty()) return emptyList()
@@ -33,10 +41,16 @@ object ComposerHighlighting {
             leadingEnd = text.indexOfAny(charArrayOf(' ', '\t', '\n', '\r', '\u3000'), leading)
                 .let { if (it < 0) text.length else it }
             val token = text.substring(leading, leadingEnd).lowercase()
-            val isKnown = token in knownCommands
-            val isActiveQuery = SlashCommand.matching(text).isNotEmpty()
-            if (leadingEnd > leading + 1 && (isKnown || isActiveQuery)) {
-                result += ComposerHighlight(leading, leadingEnd, ComposerHighlightKind.COMMAND)
+            val known = knownCommands[token]
+            val matches = SlashCommand.matching(text)
+            val isActiveQuery = matches.isNotEmpty()
+            if (leadingEnd > leading + 1 && (known != null || isActiveQuery)) {
+                val kind = when {
+                    known != null -> commandKind(known)
+                    matches.all { it.isBuiltInMcp } -> ComposerHighlightKind.MCP_COMMAND
+                    else -> ComposerHighlightKind.COMMAND
+                }
+                result += ComposerHighlight(leading, leadingEnd, kind)
             }
         }
 
@@ -44,9 +58,9 @@ object ComposerHighlighting {
             val start = match.range.first
             val end = match.range.last + 1
             if (start == leading && end == leadingEnd) continue
-            if (match.value.lowercase() !in knownCommands) continue
+            val command = knownCommands[match.value.lowercase()] ?: continue
             if (overlaps(start, end)) continue
-            result += ComposerHighlight(start, end, ComposerHighlightKind.COMMAND)
+            result += ComposerHighlight(start, end, commandKind(command))
         }
 
         for (match in URL_REGEX.findAll(text)) {

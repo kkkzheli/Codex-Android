@@ -228,6 +228,7 @@ class AppServerClient(private val rpc: JsonRpcClient) {
         effort: String? = null,
         approvalPolicy: String? = null,
         serviceTierForTurn: String? = null,
+        collaborationMode: CollaborationModePayload? = null,
     ): String {
         val params = buildJsonObject {
             put("threadId", threadId)
@@ -237,10 +238,24 @@ class AppServerClient(private val rpc: JsonRpcClient) {
             if (effort != null) put("effort", effort)
             if (approvalPolicy != null) put("approvalPolicy", approvalPolicy)
             put("serviceTierForTurn", serviceTierForTurn ?: "default")
+            if (collaborationMode != null) put("collaborationMode", collaborationMode.toJson())
         }
         val result = rpc.request("turn/start", params)
         return result["turn"]?.jsonObject?.string("id")
             ?: error("turn/start: missing turn.id")
+    }
+
+    suspend fun updateThreadSettings(
+        threadId: String,
+        collaborationMode: CollaborationModePayload,
+    ) {
+        rpc.request(
+            "thread/settings/update",
+            buildJsonObject {
+                put("threadId", threadId)
+                put("collaborationMode", collaborationMode.toJson())
+            },
+        )
     }
 
     suspend fun steerTurn(threadId: String, expectedTurnId: String, text: String): String {

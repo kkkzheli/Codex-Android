@@ -157,6 +157,70 @@ class AppServerClientTest {
     }
 
     @Test
+    fun start_turn_sends_collaboration_mode_payload() = runTest {
+        val transport = FakeTransport()
+        val client = clientWith(transport) { obj ->
+            if (obj.string("method") == "turn/start") {
+                buildJsonObject { put("turn", buildJsonObject { put("id", "turn_plan") }) }
+            } else {
+                null
+            }
+        }
+
+        val turnId = client.startTurn(
+            threadId = "thr_1",
+            text = "make a plan",
+            model = "gpt-5",
+            effort = "high",
+            collaborationMode = CollaborationModePayload(
+                mode = "plan",
+                model = "gpt-5",
+                reasoningEffort = "high",
+            ),
+        )
+        assertEquals("turn_plan", turnId)
+
+        val params = sentParams(transport, 0)
+        val collaboration = params["collaborationMode"]!!.jsonObject
+        assertEquals("plan", collaboration.string("mode"))
+        val settings = collaboration["settings"]!!.jsonObject
+        assertEquals("gpt-5", settings.string("model"))
+        assertEquals("high", settings.string("reasoning_effort"))
+        assertEquals(JsonNull, settings["developer_instructions"])
+    }
+
+    @Test
+    fun update_thread_settings_sends_collaboration_mode() = runTest {
+        val transport = FakeTransport()
+        val client = clientWith(transport) { obj ->
+            if (obj.string("method") == "thread/settings/update") {
+                buildJsonObject { }
+            } else {
+                null
+            }
+        }
+
+        client.updateThreadSettings(
+            threadId = "thr_9",
+            collaborationMode = CollaborationModePayload(
+                mode = "plan",
+                model = "gpt-5",
+                reasoningEffort = null,
+            ),
+        )
+
+        assertEquals("thread/settings/update", sentRequest(transport, 0).string("method"))
+        val params = sentParams(transport, 0)
+        assertEquals("thr_9", params.string("threadId"))
+        val collaboration = params["collaborationMode"]!!.jsonObject
+        assertEquals("plan", collaboration.string("mode"))
+        val settings = collaboration["settings"]!!.jsonObject
+        assertEquals("gpt-5", settings.string("model"))
+        assertEquals(JsonNull, settings["reasoning_effort"])
+        assertEquals(JsonNull, settings["developer_instructions"])
+    }
+
+    @Test
     fun list_models_marks_default_and_skips_hidden() = runTest {
         val transport = FakeTransport()
         val client = clientWith(transport) { obj ->

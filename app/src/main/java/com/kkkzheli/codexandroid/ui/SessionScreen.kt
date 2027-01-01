@@ -9,9 +9,17 @@ import android.speech.RecognizerIntent
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
@@ -67,6 +75,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -82,6 +91,7 @@ import com.kkkzheli.codexandroid.R
 import com.kkkzheli.codexandroid.app.AppUiState
 import com.kkkzheli.codexandroid.app.ChatGptTab
 import com.kkkzheli.codexandroid.app.SlashCommand
+import com.kkkzheli.codexandroid.app.SlashDispatch
 import com.kkkzheli.codexandroid.providers.ModelProviders
 import com.kkkzheli.codexandroid.usage.TokenAccounting
 import com.kkkzheli.codexandroid.usage.UsageFormat
@@ -151,6 +161,7 @@ fun SessionScreen(
     onWorkIncognito: (() -> Unit)? = null,
     onOpenContext: (() -> Unit)? = null,
     onSlashCommand: ((SlashCommand, String) -> Unit)? = null,
+    onPlanModeClick: (() -> Unit)? = null,
     onReauthMcp: ((String) -> Unit)? = null,
     onDismissNotice: (() -> Unit)? = null,
     transcribeAudio: (suspend (ByteArray) -> String)? = null,
@@ -168,6 +179,7 @@ fun SessionScreen(
     var showLearnMore by remember { mutableStateOf(false) }
     var infoDialog by remember { mutableStateOf<InfoDialog?>(null) }
     var composerPopup by remember { mutableStateOf(ComposerPopup.None) }
+    var slashArgCommand by remember { mutableStateOf<SlashCommand?>(null) }
     var cursorToEndRequest by remember { mutableStateOf(0) }
     var scrollTick by remember { mutableStateOf(0) }
     val latestInput by rememberUpdatedState(state.input)
@@ -189,10 +201,8 @@ fun SessionScreen(
         composerPopup = ComposerPopup.None
         when (label) {
             context.getString(R.string.add_files), workAddLabelFiles() -> attachLauncher.launch(arrayOf("*/*"))
-            context.getString(R.string.add_goal), workAddLabelGoal() -> prefill(L10n.t("目标：", "目標：", "Goal: "))
-            context.getString(R.string.add_plan_mode), workAddLabelPlan() -> prefill(
-                L10n.t("请先制定详细计划，再按计划执行：", "請先制定詳細計畫，再按計畫執行：", "Make a detailed plan first, then carry it out: "),
-            )
+            context.getString(R.string.add_goal), workAddLabelGoal() -> slashArgCommand = SlashCommand.GOAL
+            context.getString(R.string.add_plan_mode), workAddLabelPlan() -> onSlashCommand?.invoke(SlashCommand.PLAN, "")
             context.getString(R.string.add_draw), workAddLabelDraw() -> prefill(L10n.t("请帮我绘制：", "請幫我繪製：", "Draw for me: "))
             workAddLabelProject() -> infoDialog = InfoDialog.Project
             "Finances" -> onOpenFinance?.invoke()
@@ -242,6 +252,34 @@ fun SessionScreen(
     }
     val running = view?.activeTurnId != null
     val slashMatches = SlashCommand.matching(state.input)
+    val submitComposer: ((() -> Unit) -> Unit) = { onPlain ->
+        scrollTick++
+        composerPopup = ComposerPopup.None
+        val parsed = SlashCommand.parse(latestInput)
+        if (parsed != null) {
+            val (cmd, arg) = parsed
+            when (cmd.dispatchFor(arg)) {
+                SlashDispatch.OpenModelPicker -> {
+                    onInputChange("")
+                    composerPopup = ComposerPopup.Model
+                    cursorToEndRequest++
+                }
+
+                SlashDispatch.RequestArgument -> {
+                    onInputChange("")
+                    slashArgCommand = cmd
+                    cursorToEndRequest++
+                }
+
+                SlashDispatch.Execute -> {
+                    onInputChange("")
+                    onSlashCommand?.invoke(cmd, arg)
+                }
+            }
+        } else {
+            onPlain()
+        }
+    }
     val contextInfo = state.threadTokenUsage
     val contextPercent = contextPercentUsed(state)
 
@@ -288,11 +326,21 @@ fun SessionScreen(
 
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 Column(modifier = Modifier.fillMaxSize()) {
-                    if (!loadFailed) {
+                    AnimatedVisibility(
+                        visible = !loadFailed && state.threadError != null,
+                        enter = expandVertically(spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)) + fadeIn(tween(180)),
+                        exit = shrinkVertically(spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow)) + fadeOut(tween(130)),
+                    ) {
                         state.threadError?.let { error -> NoticeBar(message = error, onDismiss = onDismissError) }
                     }
-                    state.notice?.let { message ->
-                        InfoNoticeBar(message = message, onDismiss = { onDismissNotice?.invoke() })
+                    AnimatedVisibility(
+                        visible = state.notice != null,
+                        enter = expandVertically(spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)) + fadeIn(tween(180)),
+                        exit = shrinkVertically(spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow)) + fadeOut(tween(130)),
+                    ) {
+                        state.notice?.let { message ->
+                            InfoNoticeBar(message = message, onDismiss = { onDismissNotice?.invoke() })
+                        }
                     }
                     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                         when {
@@ -356,38 +404,12 @@ fun SessionScreen(
                         workBar = workTab,
                         placeholder = placeholder,
                         modelEffortLabel = modelEffortLabel,
+                        planMode = state.planMode,
+                        onPlanModeClick = onPlanModeClick,
                         onInputChange = onInputChange,
-                        onSend = {
-                            scrollTick++
-                            composerPopup = ComposerPopup.None
-                            val parsed = SlashCommand.parse(latestInput)
-                            if (parsed != null) {
-                                val (cmd, arg) = parsed
-                                when {
-                                    cmd == SlashCommand.MODEL -> {
-                                        onInputChange("")
-                                        composerPopup = ComposerPopup.Model
-                                    }
-
-                                    cmd.needsArgumentHint(arg) -> {
-                                        toast(context, context.getString(R.string.slash_goal_hint))
-                                    }
-
-                                    else -> {
-                                        onInputChange("")
-                                        onSlashCommand?.invoke(cmd, arg)
-                                    }
-                                }
-                            } else {
-                                onSend()
-                            }
-                        },
+                        onSend = { submitComposer(onSend) },
                     onStop = onStop,
-                    onSteer = {
-                        scrollTick++
-                        composerPopup = ComposerPopup.None
-                        onSteer()
-                    },
+                    onSteer = { submitComposer(onSteer) },
                     onAccessClick = {
                         composerPopup = if (composerPopup == ComposerPopup.Access) ComposerPopup.None else ComposerPopup.Access
                     },
@@ -471,22 +493,24 @@ fun SessionScreen(
                         SlashCommandPopup(
                             matches = slashMatches,
                             onPick = { cmd ->
-                                when {
-                                    cmd == SlashCommand.MODEL -> {
+                                val arg = SlashCommand.argument(latestInput)
+                                when (cmd.dispatchFor(arg)) {
+                                    SlashDispatch.OpenModelPicker -> {
                                         onInputChange("")
                                         composerPopup = ComposerPopup.Model
                                         cursorToEndRequest++
                                     }
 
-                                    cmd.takesArg -> {
-                                        onInputChange(cmd.command + " " + SlashCommand.argument(latestInput))
+                                    SlashDispatch.RequestArgument -> {
+                                        onInputChange("")
+                                        slashArgCommand = cmd
                                         cursorToEndRequest++
                                     }
 
-                                    else -> {
+                                    SlashDispatch.Execute -> {
                                         onInputChange("")
                                         cursorToEndRequest++
-                                        onSlashCommand?.invoke(cmd, "")
+                                        onSlashCommand?.invoke(cmd, arg)
                                     }
                                 }
                             },
@@ -527,6 +551,17 @@ fun SessionScreen(
     }
     if (showLearnMore) {
         LearnMoreDialog(onDismiss = { showLearnMore = false })
+    }
+    slashArgCommand?.let { command ->
+        SlashArgumentDialog(
+            command = command,
+            onDismiss = { slashArgCommand = null },
+            onConfirm = { value ->
+                slashArgCommand = null
+                cursorToEndRequest++
+                onSlashCommand?.invoke(command, value)
+            },
+        )
     }
     infoDialog?.let { dialog ->
         val workspace = "/root/workspace"
@@ -993,10 +1028,17 @@ private fun SessionChatList(
             }
         }
         }
-        if (!atBottom && entries.isNotEmpty()) {
+        AnimatedVisibility(
+            visible = !atBottom && entries.isNotEmpty(),
+            enter = fadeIn(tween(150)) + scaleIn(
+                initialScale = 0.7f,
+                animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow),
+            ),
+            exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.7f, animationSpec = tween(120)),
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
             Box(
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
                     .padding(bottom = 8.dp)
                     .size(36.dp)
                     .clip(CircleShape)
@@ -1109,6 +1151,11 @@ private fun TurnStatusRow(entry: ChatEntry.TurnStatus, fallbackUsage: TokenUsage
         } ?: stringResource(R.string.session_turn_tokens, UsageFormat.tokenCount(breakdown.billedTokens))
     }
     val meta = listOfNotNull(timeLabel, elapsedLabel, tokensLabel).joinToString(" · ")
+    val arrowRotation by animateFloatAsState(
+        targetValue = if (expanded) 90f else 0f,
+        animationSpec = spring(dampingRatio = 0.58f, stiffness = Spring.StiffnessMediumLow),
+        label = "turnStatusArrow",
+    )
     Column {
         Row(
             modifier = Modifier
@@ -1133,10 +1180,10 @@ private fun TurnStatusRow(entry: ChatEntry.TurnStatus, fallbackUsage: TokenUsage
             )
             Spacer(Modifier.width(2.dp))
             Icon(
-                imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowRight,
+                imageVector = Icons.Default.KeyboardArrowRight,
                 contentDescription = null,
                 tint = color,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(18.dp).rotate(arrowRotation),
             )
         }
         if (meta.isNotEmpty()) {
@@ -1147,7 +1194,11 @@ private fun TurnStatusRow(entry: ChatEntry.TurnStatus, fallbackUsage: TokenUsage
                 modifier = Modifier.padding(start = 4.dp, top = 1.dp),
             )
         }
-        if (expanded) {
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically(spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)) + fadeIn(tween(180)),
+            exit = shrinkVertically(spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow)) + fadeOut(tween(120)),
+        ) {
             Column(
                 modifier = Modifier.padding(start = 4.dp, top = 2.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),

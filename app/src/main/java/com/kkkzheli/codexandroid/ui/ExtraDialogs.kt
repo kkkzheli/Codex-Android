@@ -1,7 +1,17 @@
 // © 2026 kkkzheli — Codex for Android (kkkzheli)
 package com.kkkzheli.codexandroid.ui
 
+import android.os.SystemClock
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,6 +34,7 @@ import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,6 +58,7 @@ import com.kkkzheli.codexandroid.ui.theme.CodexColors
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 private const val CODEX_DOCS_URL = "https://developers.openai.com/codex/"
 
@@ -80,7 +92,11 @@ fun ReviewDialog(
             ) {
                 ReviewChoice(0, choice, R.string.review_uncommitted, R.string.review_uncommitted_desc) { choice = 0 }
                 ReviewChoice(1, choice, R.string.review_base_branch, null) { choice = 1 }
-                if (choice == 1) {
+                AnimatedVisibility(
+                    visible = choice == 1,
+                    enter = expandVertically(spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)) + fadeIn(tween(160)),
+                    exit = shrinkVertically(spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow)) + fadeOut(tween(120)),
+                ) {
                     OutlinedTextField(
                         value = branch,
                         onValueChange = { branch = it },
@@ -91,7 +107,11 @@ fun ReviewDialog(
                     )
                 }
                 ReviewChoice(2, choice, R.string.review_commit, null) { choice = 2 }
-                if (choice == 2) {
+                AnimatedVisibility(
+                    visible = choice == 2,
+                    enter = expandVertically(spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)) + fadeIn(tween(160)),
+                    exit = shrinkVertically(spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow)) + fadeOut(tween(120)),
+                ) {
                     OutlinedTextField(
                         value = sha,
                         onValueChange = { sha = it },
@@ -102,7 +122,11 @@ fun ReviewDialog(
                     )
                 }
                 ReviewChoice(3, choice, R.string.review_custom, null) { choice = 3 }
-                if (choice == 3) {
+                AnimatedVisibility(
+                    visible = choice == 3,
+                    enter = expandVertically(spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)) + fadeIn(tween(160)),
+                    exit = shrinkVertically(spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow)) + fadeOut(tween(120)),
+                ) {
                     OutlinedTextField(
                         value = custom,
                         onValueChange = { custom = it },
@@ -153,7 +177,7 @@ private fun ReviewChoice(index: Int, selected: Int, titleRes: Int, descRes: Int?
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = onSelect)
+            .bouncyClickable(pressedScale = 0.98f, onClick = onSelect)
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -426,6 +450,54 @@ fun UpdateDialog(
     val codexUpdate = state.pendingCodexUpdate
     val commitUpdate = state.pendingCommitUpdate
     val hasDownloaded = !state.updateDownloadedApk.isNullOrBlank()
+    val scrollState = rememberScrollState()
+    LaunchedEffect(
+        state.updateDownloading,
+        state.updateDownloadedBytes > 0L,
+        hasDownloaded,
+        state.updateDownloadError,
+    ) {
+        if (state.updateDownloading || hasDownloaded || state.updateDownloadError != null) {
+            delay(320)
+            scrollState.animateScrollTo(scrollState.maxValue)
+        }
+    }
+    var downloadSpeedBps by remember(appUpdate?.version) { mutableStateOf(0.0) }
+    var lastSampleAt by remember(appUpdate?.version) { mutableStateOf(0L) }
+    var lastSampleBytes by remember(appUpdate?.version) { mutableStateOf(0L) }
+    LaunchedEffect(state.updateDownloading, state.updateDownloadedBytes, state.updateDownloadTotalBytes) {
+        if (!state.updateDownloading) {
+            downloadSpeedBps = 0.0
+            lastSampleAt = 0L
+            lastSampleBytes = 0L
+            return@LaunchedEffect
+        }
+        val now = SystemClock.elapsedRealtime()
+        val bytes = state.updateDownloadedBytes
+        if (lastSampleAt == 0L) {
+            lastSampleAt = now
+            lastSampleBytes = bytes
+        } else {
+            val elapsed = now - lastSampleAt
+            if (elapsed >= 350L) {
+                val delta = bytes - lastSampleBytes
+                val instant = if (delta > 0L) delta * 1000.0 / elapsed else 0.0
+                downloadSpeedBps = if (downloadSpeedBps <= 0.0) instant else downloadSpeedBps * 0.55 + instant * 0.45
+                lastSampleAt = now
+                lastSampleBytes = bytes
+            }
+        }
+    }
+    val progress = if (state.updateDownloadTotalBytes > 0L) {
+        (state.updateDownloadedBytes.toFloat() / state.updateDownloadTotalBytes.toFloat()).coerceIn(0f, 1f)
+    } else {
+        null
+    }
+    val animatedProgress by animateFloatAsState(
+        targetValue = progress ?: 0f,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow),
+        label = "updateProgress",
+    )
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = CodexColors.Menu,
@@ -433,7 +505,11 @@ fun UpdateDialog(
         textContentColor = CodexColors.TextSecondary,
         title = { Text(stringResource(R.string.update_dialog_title), fontWeight = FontWeight.SemiBold) },
         text = {
-            Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(scrollState),
+            ) {
                 if (appUpdate != null) {
                     Text(
                         text = stringResource(R.string.update_app_line, appUpdate.version),
@@ -460,62 +536,106 @@ fun UpdateDialog(
                         fontSize = 12.sp,
                         color = CodexColors.TextMuted,
                     )
-                    if (state.updateDownloading) {
-                        Spacer(Modifier.height(10.dp))
-                        val total = state.updateDownloadTotalBytes
-                        val done = state.updateDownloadedBytes
-                        val progress = if (total > 0L) (done.toFloat() / total.toFloat()).coerceIn(0f, 1f) else null
-                        if (progress != null) {
-                            LinearProgressIndicator(
-                                progress = { progress },
-                                modifier = Modifier.fillMaxWidth(),
-                                color = CodexColors.AccentSoft,
-                                trackColor = CodexColors.Divider,
+                    AnimatedVisibility(
+                        visible = state.updateDownloading,
+                        enter = expandVertically(spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)) + fadeIn(tween(180)),
+                        exit = shrinkVertically(spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow)) + fadeOut(tween(120)),
+                    ) {
+                        Column {
+                            Spacer(Modifier.height(10.dp))
+                            val total = state.updateDownloadTotalBytes
+                            val done = state.updateDownloadedBytes
+                            val percent = progress?.let { "${(it * 100).toInt()}% · " } ?: ""
+                            val sizeText = if (total > 0L) {
+                                "${formatUpdateBytes(done)} / ${formatUpdateBytes(total)}"
+                            } else {
+                                formatUpdateBytes(done)
+                            }
+                            val resumedHint = if (done > 0L && total > 0L && done < total && lastSampleAt > 0L && downloadSpeedBps <= 0.0) {
+                                L10n.t("已从断点恢复 · ", "已從斷點恢復 · ", "Resumed · ")
+                            } else {
+                                ""
+                            }
+                            Text(
+                                text = L10n.t(
+                                    "正在下载：$resumedHint$percent$sizeText · 完成后自动安装",
+                                    "正在下載：$resumedHint$percent$sizeText · 完成後自動安裝",
+                                    "Downloading: $resumedHint$percent$sizeText · installs automatically when done",
+                                ),
+                                fontSize = 12.sp,
+                                color = CodexColors.TextSecondary,
                             )
-                        } else {
-                            LinearProgressIndicator(
-                                modifier = Modifier.fillMaxWidth(),
+                            Spacer(Modifier.height(4.dp))
+                            if (progress != null) {
+                                LinearProgressIndicator(
+                                    progress = { animatedProgress },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = CodexColors.AccentSoft,
+                                    trackColor = CodexColors.Divider,
+                                )
+                            } else {
+                                LinearProgressIndicator(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = CodexColors.AccentSoft,
+                                    trackColor = CodexColors.Divider,
+                                )
+                            }
+                            val speedText = downloadSpeedBps.takeIf { it > 1024.0 }?.let {
+                                "${formatUpdateBytes(it.toLong())}/s"
+                            }
+                            val etaText = if (speedText != null && total > done && downloadSpeedBps > 1.0) {
+                                formatUpdateDuration(((total - done) / downloadSpeedBps).toLong().coerceAtLeast(1L))
+                            } else {
+                                null
+                            }
+                            val detail = listOfNotNull(
+                                speedText?.let { L10n.t("速度 $it", "速度 $it", "Speed $it") },
+                                etaText?.let { L10n.t("剩余 $it", "剩餘 $it", "$it left") },
+                            ).joinToString(" · ")
+                            AnimatedVisibility(visible = detail.isNotEmpty()) {
+                                Text(
+                                    text = detail,
+                                    fontSize = 12.sp,
+                                    color = CodexColors.TextMuted,
+                                    modifier = Modifier.padding(top = 3.dp),
+                                )
+                            }
+                        }
+                    }
+                    AnimatedVisibility(
+                        visible = hasDownloaded && !state.updateDownloading,
+                        enter = expandVertically(spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)) + fadeIn(tween(180)),
+                        exit = shrinkVertically(spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow)) + fadeOut(tween(120)),
+                    ) {
+                        Column {
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = L10n.t(
+                                    "APK 已下载完成（${formatUpdateBytes(state.updateDownloadedBytes)}），正在打开系统安装器；如未弹出请点击“安装”。",
+                                    "APK 已下載完成（${formatUpdateBytes(state.updateDownloadedBytes)}），正在開啟系統安裝器；如未彈出請點擊「安裝」。",
+                                    "APK downloaded (${formatUpdateBytes(state.updateDownloadedBytes)}). Opening the system installer; tap Install if it did not appear.",
+                                ),
+                                fontSize = 12.sp,
                                 color = CodexColors.AccentSoft,
-                                trackColor = CodexColors.Divider,
                             )
                         }
-                        Spacer(Modifier.height(4.dp))
-                        val percent = progress?.let { "${(it * 100).toInt()}% · " } ?: ""
-                        val sizeText = if (total > 0L) {
-                            "${formatUpdateBytes(done)} / ${formatUpdateBytes(total)}"
-                        } else {
-                            formatUpdateBytes(done)
+                    }
+                    AnimatedVisibility(
+                        visible = state.updateDownloadError != null,
+                        enter = expandVertically(spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)) + fadeIn(tween(180)),
+                        exit = shrinkVertically(spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow)) + fadeOut(tween(120)),
+                    ) {
+                        Column {
+                            state.updateDownloadError?.let { error ->
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    text = error,
+                                    fontSize = 12.sp,
+                                    lineHeight = 17.sp,
+                                    color = CodexColors.Danger,
+                                )
+                            }
                         }
-                        Text(
-                            text = L10n.t(
-                                "正在下载：$percent$sizeText · 完成后自动安装",
-                                "正在下載：$percent$sizeText · 完成後自動安裝",
-                                "Downloading: $percent$sizeText · installs automatically when done",
-                            ),
-                            fontSize = 12.sp,
-                            color = CodexColors.TextSecondary,
-                        )
-                    }
-                    if (hasDownloaded && !state.updateDownloading) {
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            text = L10n.t(
-                                "APK 已下载完成（${formatUpdateBytes(state.updateDownloadedBytes)}），正在打开系统安装器；如未弹出请点击“安装”。",
-                                "APK 已下載完成（${formatUpdateBytes(state.updateDownloadedBytes)}），正在開啟系統安裝器；如未彈出請點擊「安裝」。",
-                                "APK downloaded (${formatUpdateBytes(state.updateDownloadedBytes)}). Opening the system installer; tap Install if it did not appear.",
-                            ),
-                            fontSize = 12.sp,
-                            color = CodexColors.AccentSoft,
-                        )
-                    }
-                    state.updateDownloadError?.let { error ->
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = error,
-                            fontSize = 12.sp,
-                            lineHeight = 17.sp,
-                            color = CodexColors.Danger,
-                        )
                     }
                     if (appUpdate.htmlUrl != null && !UpdateChecker.isApkDownloadUrl(appUpdate.downloadUrl)) {
                         Spacer(Modifier.height(4.dp))
@@ -617,37 +737,45 @@ fun UpdateDialog(
         confirmButton = {
             when {
                 appUpdate != null && hasDownloaded && !state.updateDownloading -> {
-                    TextButton(onClick = onInstall) {
-                        Text(L10n.t("安装", "安裝", "Install"), color = CodexColors.AccentSoft)
+                    BouncyTextButton(onClick = onInstall) {
+                        Text(L10n.t("安装", "安裝", "Install"), color = CodexColors.AccentSoft, fontWeight = FontWeight.Medium)
                     }
                 }
 
                 appUpdate != null && state.updateDownloading -> {
-                    TextButton(onClick = onDismiss) {
+                    BouncyTextButton(onClick = onDismiss) {
                         Text(L10n.t("后台下载", "背景下載", "Download in background"), color = CodexColors.TextSecondary)
                     }
                 }
 
                 appUpdate != null && UpdateChecker.isApkDownloadUrl(appUpdate.downloadUrl) -> {
-                    TextButton(onClick = onDownload) {
-                        Text(L10n.t("直接下载并安装", "直接下載並安裝", "Download & install"), color = CodexColors.AccentSoft)
+                    BouncyTextButton(onClick = onDownload) {
+                        Text(
+                            text = if (state.updateDownloadError != null || state.updateDownloadedBytes > 0L) {
+                                L10n.t("继续下载并安装", "繼續下載並安裝", "Resume & install")
+                            } else {
+                                L10n.t("直接下载并安装", "直接下載並安裝", "Download & install")
+                            },
+                            color = CodexColors.AccentSoft,
+                            fontWeight = FontWeight.Medium,
+                        )
                     }
                 }
 
                 appUpdate != null -> {
-                    TextButton(onClick = onRetryCheck) {
+                    BouncyTextButton(onClick = onRetryCheck) {
                         Text(L10n.t("重新检查", "重新檢查", "Check again"), color = CodexColors.AccentSoft)
                     }
                 }
 
                 commitUpdate != null -> {
-                    TextButton(onClick = onRetryCheck) {
+                    BouncyTextButton(onClick = onRetryCheck) {
                         Text(L10n.t("重新检查", "重新檢查", "Check again"), color = CodexColors.AccentSoft)
                     }
                 }
 
                 else -> {
-                    TextButton(onClick = onDismiss) {
+                    BouncyTextButton(onClick = onDismiss) {
                         Text(stringResource(R.string.common_ok), color = CodexColors.AccentSoft)
                     }
                 }
@@ -674,6 +802,11 @@ private fun formatUpdateBytes(bytes: Long): String = when {
     else -> "$bytes B"
 }
 
+private fun formatUpdateDuration(seconds: Long): String {
+    val s = seconds.coerceAtLeast(0L)
+    return if (s < 60L) "${s}s" else "${s / 60L}m ${s % 60L}s"
+}
+
 private fun formatUpdateTime(ms: Long): String =
     if (ms <= 0L) "" else SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(ms))
 
@@ -690,7 +823,7 @@ private fun MoreRow(label: String, enabled: Boolean = true, danger: Boolean = fa
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
-            .clickable(enabled = enabled, onClick = onClick)
+            .bouncyClickable(enabled = enabled, pressedScale = 0.97f, onClick = onClick)
             .padding(horizontal = 6.dp, vertical = 11.dp),
     )
 }

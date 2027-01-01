@@ -24,6 +24,7 @@ import com.kkkzheli.codexandroid.chatgpt.ChatGptMessage
 import com.kkkzheli.codexandroid.chatgpt.ChatGptStreamEvent
 import com.kkkzheli.codexandroid.logs.AppLog
 import com.kkkzheli.codexandroid.protocol.ChatItem
+import com.kkkzheli.codexandroid.protocol.CollaborationModePayload
 import com.kkkzheli.codexandroid.protocol.ModelInfo
 import com.kkkzheli.codexandroid.protocol.RunMode
 import com.kkkzheli.codexandroid.protocol.SkillInfo
@@ -31,6 +32,8 @@ import com.kkkzheli.codexandroid.protocol.ThreadEventReducer
 import com.kkkzheli.codexandroid.protocol.ThreadView
 import com.kkkzheli.codexandroid.protocol.TurnView
 import com.kkkzheli.codexandroid.protocol.autoApprovalResult
+import com.kkkzheli.codexandroid.protocol.planModeFromResume
+import com.kkkzheli.codexandroid.protocol.planModeFromThreadSettingsNotification
 import com.kkkzheli.codexandroid.protocol.string
 import com.kkkzheli.codexandroid.runtime.CodexEngine
 import com.kkkzheli.codexandroid.runtime.PendingApproval
@@ -130,6 +133,8 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
     private var pendingPhoneUsePrompt = false
     private var pendingDivePrompt = false
     private var pendingDiveGoal: String? = null
+    private var pendingPhoneUseTask: String? = null
+    private var pendingDiveInstruction: String? = null
     /** Thread/turn that currently owns the system overlay bubble, tracked across chat switches. */
     private var overlayThreadId: String? = null
     private var overlayTurnId: String? = null
@@ -374,6 +379,16 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                             threadError = null,
                         )
                     }
+                }
+            }
+
+            "thread/settings/updated" -> {
+                val params = message["params"] as? JsonObject ?: return
+                val threadId = params.string("threadId")
+                val active = _state.value.threadView?.threadId ?: currentSessionThreadId()
+                if (threadId == null || active == null || threadId == active) {
+                    val plan = planModeFromThreadSettingsNotification(params) ?: return
+                    _state.update { it.copy(planMode = plan) }
                 }
             }
 
@@ -766,6 +781,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
     /** Called when the app returns to the foreground: plan changes made elsewhere land here. */
     fun onAppForegrounded() {
         resumeInstallAfterUnknownSources()
+        resumePendingPhoneControlIfEnabled()
         checkForUpdatesThrottled()
         if (!_state.value.engineReady) {
             if (_state.value.providers.isNotEmpty()) refreshProviderBalancesThrottled()
@@ -1302,7 +1318,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             val result = runCatching {
                 val model = _state.value.selectedModel
                 val effort = _state.value.selectedEffort
-                engine.resumeThread(
+                val resumed = engine.resumeThread(
                     threadId,
                     model,
                     effort,
@@ -1311,14 +1327,21 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                     serviceTier = _state.value.selectedServiceTier,
                 )
                 val thread = engine.readThread(threadId, includeTurns = true)
-                ThreadEventReducer.seedFromThread(thread)
+                Pair(ThreadEventReducer.seedFromThread(thread), planModeFromResume(resumed))
             }
             result
-                .onSuccess { view ->
+                .onSuccess { loaded ->
+                    val view = loaded.first
+                    val resumedPlanMode = loaded.second
                     val mergedView = TurnMetricsStore.mergeInto(view, loadTurnMetrics())
                     _state.update { current ->
                         if (currentSessionThreadId() == threadId) {
-                            current.copy(threadLoading = false, threadView = mergedView, threadError = null)
+                            current.copy(
+                                threadLoading = false,
+                                threadView = mergedView,
+                                threadError = null,
+                                planMode = resumedPlanMode,
+                            )
                         } else {
                             current
                         }
@@ -1755,6 +1778,11 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             val approvalPolicy = _state.value.runMode.approvalPolicy
             val provider = activeProviderKey()
             val serviceTier = _state.value.selectedServiceTier
+            val collaborationMode = if (_state.value.planMode) {
+                currentCollaborationModel(_state.value)?.let { CollaborationModePayload.plan(it, effort) }
+            } else {
+                null
+            }
             var resolvedThreadId: String? = view?.threadId
             val result = runCatching {
                 val threadId = view?.threadId ?: engine.startNewThread(
@@ -1780,6 +1808,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                     effort,
                     approvalPolicy,
                     serviceTierForTurn = serviceTier,
+                    collaborationMode = collaborationMode,
                 )
             }
             result
@@ -2076,6 +2105,8 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         pendingPhoneUsePrompt = false
         pendingDivePrompt = false
         pendingDiveGoal = null
+        pendingPhoneUseTask = null
+        pendingDiveInstruction = null
         val diveActive = KzlDiveState.active.value
         if (diveActive) {
             KzlDiveState.markEmergencyStopping()
@@ -2545,9 +2576,19 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             if (arg.isNotBlank()) append(" " + arg)
         }
         if (!ensureAccessibilityForPhoneControl()) {
-            _state.update { it.copy(input = prompt) }
+            pendingDiveInstruction = arg.trim()
+            _state.update {
+                it.copy(
+                    notice = L10n.t(
+                        "开启无障碍权限后将自动开始实时监听",
+                        "開啟無障礙權限後將自動開始即時監聽",
+                        "Live listening will start automatically once accessibility is enabled",
+                    ),
+                )
+            }
             return
         }
+        pendingDiveInstruction = null
         pendingDivePrompt = true
         pendingDiveGoal = arg.trim().takeIf { it.isNotEmpty() }
         _state.update { it.copy(input = prompt) }
@@ -2575,9 +2616,17 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun runKzlphoneuseSlash(arg: String) {
-        if (arg.isBlank()) {
-            _state.update { it.copy(input = L10n.t("请使用 kzlphoneuse 手机操控 MCP：", "請使用 kzlphoneuse 手機操控 MCP：", "Use kzlphoneuse phone-control MCP: ")) }
-            if (!ensureAccessibilityForPhoneControl()) return
+        val task = arg.trim()
+        if (task.isEmpty()) {
+            _state.update {
+                it.copy(
+                    notice = L10n.t(
+                        "用法：/kzlphoneuse 任务描述",
+                        "用法：/kzlphoneuse 任務描述",
+                        "Usage: /kzlphoneuse <task>",
+                    ),
+                )
+            }
             return
         }
         if (isTurnRunning()) {
@@ -2585,16 +2634,26 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             return
         }
         val prompt = L10n.t(
-            "请使用 kzlphoneuse 手机操控 MCP 完成：$arg（先调用 accessibility_status 检查无障碍；如未开启请调用 open_accessibility_settings 引导我授权，然后再用 read_screen/tap/swipe/type_text 等工具操作）",
-            "請使用 kzlphoneuse 手機操控 MCP 完成：$arg（先呼叫 accessibility_status 檢查無障礙；如未開啟請呼叫 open_accessibility_settings 引導我授權，然後再用 read_screen/tap/swipe/type_text 等工具操作）",
-            "Use the kzlphoneuse phone-control MCP to: $arg (first call accessibility_status; if disabled, call open_accessibility_settings to guide me to enable it, then use read_screen/tap/swipe/type_text to act)",
+            "请使用 kzlphoneuse 手机操控 MCP 完成：$task（先调用 accessibility_status 检查无障碍；如未开启请调用 open_accessibility_settings 引导我授权，然后再用 read_screen/tap/swipe/type_text 等工具操作）",
+            "請使用 kzlphoneuse 手機操控 MCP 完成：$task（先呼叫 accessibility_status 檢查無障礙；如未開啟請呼叫 open_accessibility_settings 引導我授權，然後再用 read_screen/tap/swipe/type_text 等工具操作）",
+            "Use the kzlphoneuse phone-control MCP to: $task (first call accessibility_status; if disabled, call open_accessibility_settings to guide me to enable it, then use read_screen/tap/swipe/type_text to act)",
         )
         if (!ensureAccessibilityForPhoneControl()) {
-            _state.update { it.copy(input = prompt) }
+            pendingPhoneUseTask = task
+            _state.update {
+                it.copy(
+                    notice = L10n.t(
+                        "开启无障碍权限后将自动执行手机操控任务",
+                        "開啟無障礙權限後將自動執行手機操控任務",
+                        "The phone-control task will run automatically once accessibility is enabled",
+                    ),
+                )
+            }
             return
         }
+        pendingPhoneUseTask = null
         pendingPhoneUsePrompt = true
-        KzlDiveState.setWorkGoal(arg.trim())
+        KzlDiveState.setWorkGoal(task)
         _state.update { it.copy(input = prompt) }
         sendProgrammatic()
     }
@@ -2618,8 +2677,30 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         return false
     }
 
+    private fun voidAccessibilityPendingRequests() {
+        pendingPhoneUseTask = null
+        pendingDiveInstruction = null
+    }
+
+    private fun resumePendingPhoneControlIfEnabled() {
+        if (pendingPhoneUseTask == null && pendingDiveInstruction == null) return
+        if (!AccessibilityStatus.isEnabled(getApplication())) return
+        val phoneTask = pendingPhoneUseTask
+        val diveInstruction = pendingDiveInstruction
+        voidAccessibilityPendingRequests()
+        when {
+            phoneTask != null -> runKzlphoneuseSlash(phoneTask)
+            diveInstruction != null -> runKzldiveSlash(diveInstruction)
+        }
+    }
+
     fun dismissAccessibilityGuide() {
         _state.update { it.copy(accessibilityGuideOpen = false) }
+        if (AccessibilityStatus.isEnabled(getApplication())) {
+            resumePendingPhoneControlIfEnabled()
+        } else {
+            voidAccessibilityPendingRequests()
+        }
     }
 
     // ---- /loop -----------------------------------------------------------------------------
@@ -2967,7 +3048,19 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun setThreadGoal(objective: String) {
-        if (objective.isBlank()) return
+        val goal = objective.trim()
+        if (goal.isEmpty()) {
+            _state.update {
+                it.copy(
+                    notice = L10n.t(
+                        "用法：/goal 目标描述",
+                        "用法：/goal 目標描述",
+                        "Usage: /goal <objective>",
+                    ),
+                )
+            }
+            return
+        }
         if (engine.state.value !is CodexEngine.State.Ready) {
             _state.update { it.copy(threadError = L10n.t("Codex 引擎尚未就绪", "Codex 引擎尚未就緒", "Codex engine is not ready yet")) }
             return
@@ -2975,9 +3068,9 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             try {
                 val threadId = ensureCommandThread()
-                engine.setThreadGoal(threadId, objective)
+                engine.setThreadGoal(threadId, goal)
                 _state.update {
-                    it.copy(notice = L10n.t("已设置目标：$objective", "已設定目標：$objective", "Goal set: $objective"), threadError = null)
+                    it.copy(notice = L10n.t("已设置目标：$goal", "已設定目標：$goal", "Goal set: $goal"), threadError = null)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -2987,11 +3080,136 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    private fun currentCollaborationModel(state: AppUiState): String? =
+        state.selectedModel?.takeIf { it.isNotBlank() }
+            ?: state.models.firstOrNull { it.isDefault && !it.hidden }?.model
+            ?: state.models.firstOrNull { !it.hidden }?.model
+
+    private fun isPlanModeControlWord(value: String): Boolean =
+        value.equals("on", ignoreCase = true) ||
+            value.equals("plan", ignoreCase = true) ||
+            value.equals("off", ignoreCase = true) ||
+            value.equals("exit", ignoreCase = true) ||
+            value.equals("default", ignoreCase = true) ||
+            value == "计划" || value == "計畫" || value == "退出" || value == "退出计划" || value == "退出計畫"
+
+    private fun runPlanSlash(arg: String) {
+        val text = arg.trim()
+        val current = _state.value
+        val control = text.takeIf { isPlanModeControlWord(it) }?.lowercase()
+        val targetPlan = when {
+            control == "off" || control == "exit" || control == "default" ||
+                text == "退出" || text == "退出计划" || text == "退出計畫" -> false
+            control == "on" || control == "plan" || text == "计划" || text == "計畫" -> true
+            text.isNotEmpty() && !isPlanModeControlWord(text) -> true
+            else -> !current.planMode
+        }
+        val note = text.takeIf { it.isNotEmpty() && !isPlanModeControlWord(it) }
+        if (note != null && isTurnRunning()) {
+            _state.update { it.copy(notice = busyTurnNotice()) }
+            return
+        }
+        if (engine.state.value !is CodexEngine.State.Ready) {
+            _state.update { it.copy(threadError = L10n.t("Codex 引擎尚未就绪", "Codex 引擎尚未就緒", "Codex engine is not ready yet")) }
+            return
+        }
+        val model = currentCollaborationModel(current)
+        if (model == null) {
+            _state.update {
+                it.copy(
+                    notice = L10n.t(
+                        "当前没有可用模型，无法切换计划模式",
+                        "目前沒有可用模型，無法切換計畫模式",
+                        "No model is available; cannot switch plan mode",
+                    ),
+                )
+            }
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val threadId = ensureCommandThread()
+                engine.updateThreadCollaborationMode(
+                    threadId = threadId,
+                    mode = if (targetPlan) "plan" else "default",
+                    model = model,
+                    effort = current.selectedEffort,
+                )
+                _state.update {
+                    it.copy(
+                        planMode = targetPlan,
+                        threadError = null,
+                        notice = if (note == null) {
+                            if (targetPlan) {
+                                L10n.t("已进入计划模式", "已進入計畫模式", "Plan mode enabled")
+                            } else {
+                                L10n.t("已退出计划模式", "已退出計畫模式", "Plan mode disabled")
+                            }
+                        } else {
+                            null
+                        },
+                    )
+                }
+                if (note != null) submitPromptFromSlash(note)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (t: Throwable) {
+                _state.update {
+                    it.copy(
+                        threadError = L10n.t(
+                            "切换计划模式失败：${t.message ?: t}",
+                            "切換計畫模式失敗：${t.message ?: t}",
+                            "Failed to switch plan mode: ${t.message ?: t}",
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun togglePlanMode() {
+        executeSlashCommand(SlashCommand.PLAN, "")
+    }
+
+    private fun selectModelFromSlash(query: String) {
+        val q = query.trim()
+        if (q.isEmpty()) return
+        val state = _state.value
+        val models = activeProviderModels(state).ifEmpty { state.models }
+        val match = models.firstOrNull { it.model.equals(q, ignoreCase = true) || it.id.equals(q, ignoreCase = true) }
+            ?: models.firstOrNull {
+                it.model.contains(q, ignoreCase = true) || it.displayName.contains(q, ignoreCase = true)
+            }
+        if (match == null) {
+            _state.update {
+                it.copy(
+                    notice = L10n.t(
+                        "未找到模型：$q（输入 /model 打开模型列表）",
+                        "找不到模型：$q（輸入 /model 開啟模型列表）",
+                        "Model not found: $q (type /model to open the model list)",
+                    ),
+                )
+            }
+            return
+        }
+        selectModelInternal(match.model)
+        _state.update {
+            it.copy(
+                notice = L10n.t(
+                    "已切换模型：${match.displayName}",
+                    "已切換模型：${match.displayName}",
+                    "Switched model to ${match.displayName}",
+                ),
+                threadError = null,
+            )
+        }
+    }
+
     fun executeSlashCommand(command: SlashCommand, arg: String = "") {
         when (command) {
-            SlashCommand.MODEL -> Unit
+            SlashCommand.MODEL -> selectModelFromSlash(arg)
             SlashCommand.FAST -> toggleFastSpeed()
-            SlashCommand.PLAN -> _state.update { it.copy(input = L10n.t("请先制定详细计划，再按计划执行：", "請先制定詳細計畫，再按計畫執行：", "Make a detailed plan first, then carry it out: ") + arg) }
+            SlashCommand.PLAN -> runPlanSlash(arg)
             SlashCommand.GOAL -> setThreadGoal(arg)
             SlashCommand.REVIEW -> openReviewDialog()
             SlashCommand.COMPACT -> compactCurrentThread()
@@ -3110,6 +3328,32 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         _state.update { it.copy(updateDialogOpen = false, pendingCommitUpdate = null) }
     }
 
+    private fun updateDir(): File {
+        val app = getApplication<Application>()
+        return File(app.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: app.filesDir, "updates")
+    }
+
+    private fun updateApkFile(version: String): File = File(updateDir(), "Codex-Android-$version.apk")
+
+    private fun cachedUpdateApk(version: String): File? {
+        val file = updateApkFile(version)
+        if (!file.isFile) return null
+        if (UpdateDownloader.validateApkFile(file) != null) {
+            runCatching { file.delete() }
+            return null
+        }
+        return file
+    }
+
+    private fun cleanupStaleUpdateFiles(keepVersion: String) {
+        val prefix = "Codex-Android-$keepVersion"
+        runCatching {
+            updateDir().listFiles()?.forEach { file ->
+                if (file.isFile && !file.name.startsWith(prefix)) file.delete()
+            }
+        }
+    }
+
     fun checkForUpdates(manual: Boolean = false) {
         if (_state.value.updateChecking) return
         lastUpdateCheckAt = System.currentTimeMillis()
@@ -3125,6 +3369,10 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             }.getOrDefault(UpdateCheckResult())
             val dismissedVersion = if (manual) null else prefs.getString(KEY_DISMISSED_RELEASE_VERSION, null)
             val appUpdate = result.appUpdate?.takeIf { it.version != dismissedVersion }
+            val cachedApk = appUpdate?.let { update ->
+                cleanupStaleUpdateFiles(update.version)
+                cachedUpdateApk(update.version)
+            }
             val commitUpdate = result.commitUpdate
             val hasUpdate = appUpdate != null || result.latestCodexVersion != null || commitUpdate != null
             val upToDateText = getApplication<Application>().getString(R.string.more_up_to_date, BuildConfig.VERSION_NAME)
@@ -3142,7 +3390,9 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                         manual -> upToDateText
                         else -> current.updateMessage
                     },
-                    updateDownloadedApk = if (changedVersion) null else current.updateDownloadedApk,
+                    updateDownloadedApk = cachedApk?.absolutePath ?: if (changedVersion) null else current.updateDownloadedApk,
+                    updateDownloadedBytes = cachedApk?.length() ?: if (changedVersion) 0L else current.updateDownloadedBytes,
+                    updateDownloadTotalBytes = cachedApk?.length() ?: if (changedVersion) 0L else current.updateDownloadTotalBytes,
                     updateDownloadError = if (changedVersion) null else current.updateDownloadError,
                 )
             }
@@ -3195,15 +3445,29 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             return
         }
         if (_state.value.updateDownloading) return
+        val cached = cachedUpdateApk(update.version)
+        if (cached != null) {
+            _state.update {
+                it.copy(
+                    updateDownloadedApk = cached.absolutePath,
+                    updateDownloadedBytes = cached.length(),
+                    updateDownloadTotalBytes = cached.length(),
+                    updateDownloadError = null,
+                )
+            }
+            installDownloadedUpdate()
+            return
+        }
         updateDownloadJob?.cancel()
         updateDownloadJob = viewModelScope.launch {
-            val app = getApplication<Application>()
-            val dir = File(app.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: app.filesDir, "updates")
-            val dest = File(dir, "Codex-Android-${update.version}.apk")
+            val dir = updateDir()
+            cleanupStaleUpdateFiles(update.version)
+            val dest = updateApkFile(update.version)
+            val partialBytes = File(dir, "${dest.name}.part").let { if (it.isFile) it.length() else 0L }
             _state.update {
                 it.copy(
                     updateDownloading = true,
-                    updateDownloadedBytes = 0L,
+                    updateDownloadedBytes = partialBytes,
                     updateDownloadTotalBytes = 0L,
                     updateDownloadedApk = null,
                     updateDownloadError = null,
@@ -3305,7 +3569,11 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         return when {
             code == "not_apk_url" -> L10n.t("该版本没有可直连下载的 APK", "該版本沒有可直連下載的 APK", "This release has no direct APK download")
             code == "too_small" || code == "not_apk" -> L10n.t("下载的文件不是有效 APK", "下載的檔案不是有效 APK", "The downloaded file is not a valid APK")
-            code == "incomplete" -> L10n.t("下载未完成，请重试", "下載未完成，請重試", "Download was incomplete; try again")
+            code == "incomplete" || failure is java.io.IOException -> L10n.t(
+                "下载中断，已保留进度；点击“继续下载”将从断点恢复",
+                "下載中斷，已保留進度；點擊「繼續下載」將從斷點恢復",
+                "Download interrupted; progress is kept — tap Retry to resume from where it stopped",
+            )
             code.startsWith("http_") -> L10n.t("下载失败（$code）", "下載失敗（$code）", "Download failed ($code)")
             code == "untrusted_url" -> L10n.t("下载地址不是 GitHub 链接", "下載位址不是 GitHub 連結", "The download URL is not a GitHub link")
             else -> L10n.t(

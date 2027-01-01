@@ -10,6 +10,7 @@ import com.kkkzheli.codexandroid.protocol.AppServerClient
 import com.kkkzheli.codexandroid.protocol.ApprovalRequest
 import com.kkkzheli.codexandroid.protocol.ApprovalRouter
 import com.kkkzheli.codexandroid.protocol.BrowserLogin
+import com.kkkzheli.codexandroid.protocol.CollaborationModePayload
 import com.kkkzheli.codexandroid.protocol.DeviceCodeLogin
 import com.kkkzheli.codexandroid.protocol.JsonRpcClient
 import com.kkkzheli.codexandroid.protocol.ModelInfo
@@ -273,7 +274,18 @@ class CodexEngine(
         effort: String? = null,
         approvalPolicy: String? = null,
         serviceTierForTurn: String? = null,
-    ): String = requireClient().startTurn(threadId, text, model, effort, approvalPolicy, serviceTierForTurn)
+        collaborationMode: CollaborationModePayload? = null,
+    ): String = requireClient().startTurn(threadId, text, model, effort, approvalPolicy, serviceTierForTurn, collaborationMode)
+
+    suspend fun updateThreadCollaborationMode(
+        threadId: String,
+        mode: String,
+        model: String,
+        effort: String?,
+    ) = requireClient().updateThreadSettings(
+        threadId,
+        CollaborationModePayload(mode = mode, model = model, reasoningEffort = effort),
+    )
 
     suspend fun steer(threadId: String, expectedTurnId: String, text: String): String =
         requireClient().steerTurn(threadId, expectedTurnId, text)

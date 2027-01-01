@@ -1,6 +1,10 @@
 // © 2026 kkkzheli — Codex for Android (kkkzheli)
 package com.kkkzheli.codexandroid.ui
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,18 +16,28 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -57,6 +71,11 @@ fun contextPercentUsed(state: AppUiState): Int? {
 
 @Composable
 fun ContextUsageBar(percentUsed: Int, modifier: Modifier = Modifier) {
+    val fraction by animateFloatAsState(
+        targetValue = (percentUsed / 100f).coerceIn(0f, 1f),
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
+        label = "contextUsageFraction",
+    )
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -66,7 +85,7 @@ fun ContextUsageBar(percentUsed: Int, modifier: Modifier = Modifier) {
     ) {
         Box(
             modifier = Modifier
-                .fillMaxWidth((percentUsed / 100f).coerceIn(0f, 1f))
+                .fillMaxWidth(fraction)
                 .height(6.dp)
                 .clip(RoundedCornerShape(3.dp))
                 .background(if (percentUsed >= 85) CodexColors.Orange else CodexColors.Accent),
@@ -362,19 +381,26 @@ private fun McpServerRow(server: McpServerEntry, pending: Boolean, onReauth: () 
 @Composable
 fun SlashCommandPopup(matches: List<SlashCommand>, onPick: (SlashCommand) -> Unit) {
     CodexMenuCard(width = 340.dp) {
-        Column(
+        LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 360.dp)
-                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 6.dp, vertical = 4.dp),
         ) {
-            matches.forEach { cmd ->
+            itemsIndexed(matches, key = { _, cmd -> cmd.name }) { _, cmd ->
                 val special = cmd.isBuiltInMcp
                 val commandColor = if (special) BuiltInMcpHighlight else CodexColors.AccentSoft
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .animateItem(
+                            placementSpec = spring(
+                                dampingRatio = 0.74f,
+                                stiffness = Spring.StiffnessMediumLow,
+                            ),
+                            fadeInSpec = tween(160),
+                            fadeOutSpec = tween(120),
+                        )
                         .clip(RoundedCornerShape(10.dp))
                         .bouncyClickable(pressedScale = 0.95f) { onPick(cmd) }
                         .padding(horizontal = 10.dp, vertical = 8.dp),
@@ -414,8 +440,110 @@ fun SlashCommandPopup(matches: List<SlashCommand>, onPick: (SlashCommand) -> Uni
     }
 }
 
+@Composable
+fun SlashArgumentDialog(
+    command: SlashCommand,
+    initialValue: String = "",
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    var value by remember(command, initialValue) { mutableStateOf(initialValue) }
+    val error = command.argumentError(value)
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(command) {
+        runCatching { focusRequester.requestFocus() }
+    }
+    val placeholder = when (command) {
+        SlashCommand.GOAL -> L10n.t(
+            "例如：完成单元测试并保持构建通过",
+            "例如：完成單元測試並保持建置通過",
+            "e.g. Ship the unit tests and keep the build green",
+        )
+        SlashCommand.KZLPHONEUSE -> L10n.t(
+            "例如：打开设置并关闭蓝牙",
+            "例如：開啟設定並關閉藍牙",
+            "e.g. Open Settings and turn off Bluetooth",
+        )
+        SlashCommand.LOOP -> L10n.t(
+            "例如：5m 检查构建状态",
+            "例如：5m 檢查建置狀態",
+            "e.g. 5m Check the build status",
+        )
+        else -> L10n.t("输入参数", "輸入參數", "Enter a value")
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = CodexColors.Menu,
+        titleContentColor = CodexColors.TextPrimary,
+        textContentColor = CodexColors.TextSecondary,
+        title = {
+            Text(
+                text = "${command.command} · ${command.title}",
+                fontWeight = FontWeight.SemiBold,
+            )
+        },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(command.description, fontSize = 13.sp, color = CodexColors.TextSecondary)
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = value,
+                    onValueChange = { value = it },
+                    placeholder = { Text(placeholder) },
+                    isError = value.isNotBlank() && error != null,
+                    singleLine = command != SlashCommand.LOOP,
+                    maxLines = if (command == SlashCommand.LOOP) 4 else 1,
+                    colors = codexTextFieldColors(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focusRequester),
+                )
+                if (command == SlashCommand.LOOP) {
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
+                        listOf(
+                            "stop" to L10n.t("停止循环", "停止循環", "Stop loop"),
+                            "status" to L10n.t("循环状态", "循環狀態", "Loop status"),
+                        ).forEach { (raw, label) ->
+                            BouncyTextButton(
+                                onClick = {
+                                    value = raw
+                                    if (command.argumentError(raw) == null) onConfirm(raw)
+                                },
+                            ) {
+                                Text(label, fontSize = 12.sp, color = CodexColors.AccentSoft)
+                            }
+                        }
+                    }
+                }
+                value.takeIf { it.isNotBlank() }?.let { command.argumentError(it) }?.let { message ->
+                    Spacer(Modifier.height(6.dp))
+                    Text(message, fontSize = 12.sp, color = CodexColors.Danger)
+                }
+            }
+        },
+        confirmButton = {
+            BouncyTextButton(
+                enabled = error == null,
+                onClick = { if (error == null) onConfirm(value.trim()) },
+            ) {
+                Text(
+                    text = L10n.t("执行", "執行", "Run"),
+                    color = if (error == null) CodexColors.AccentSoft else CodexColors.TextMuted,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+        },
+        dismissButton = {
+            BouncyTextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.common_cancel), color = CodexColors.TextSecondary)
+            }
+        },
+    )
+}
+
 /** Distinct highlight color for the two built-in MCP slash commands. */
-private val BuiltInMcpHighlight = Color(0xFFC792EA)
+private val BuiltInMcpHighlight = BuiltInMcpCommandColor
 
 @Composable
 fun SlashHelpDialog(onDismiss: () -> Unit) {

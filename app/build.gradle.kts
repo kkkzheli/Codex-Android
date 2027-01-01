@@ -26,8 +26,8 @@ android {
         applicationId = "com.kkkzheli.codexandroid"
         minSdk = 29
         targetSdk = 28
-        versionCode = 12
-        versionName = "0.2.10"
+        versionCode = 13
+        versionName = "0.2.11"
 
         buildConfigField("String", "APP_AUTHOR", "\"kkkzheli\"")
         buildConfigField("String", "EXPECTED_CERT_SHA256", "\"\"")

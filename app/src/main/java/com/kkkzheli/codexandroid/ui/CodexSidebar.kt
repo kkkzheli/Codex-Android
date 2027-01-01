@@ -1,6 +1,9 @@
 // © 2026 kkkzheli — Codex for Android (kkkzheli)
 package com.kkkzheli.codexandroid.ui
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -17,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -189,18 +193,21 @@ fun CodexSidebar(
                     }
 
                     else -> items(state.threads, key = { "search:${it.id}" }) { thread ->
-                        ThreadRow(
-                            thread = thread,
-                            selected = thread.id == activeThreadId,
-                            onOpen = { onOpenThread(thread.id) },
-                            onRename = { name -> onRename(thread.id, name) },
-                            onArchive = { onArchive(thread.id) },
-                            onDelete = { onDelete(thread.id) },
-                        )
+                        SidebarItem {
+                            ThreadRow(
+                                thread = thread,
+                                selected = thread.id == activeThreadId,
+                                onOpen = { onOpenThread(thread.id) },
+                                onRename = { name -> onRename(thread.id, name) },
+                                onArchive = { onArchive(thread.id) },
+                                onDelete = { onDelete(thread.id) },
+                            )
+                        }
                     }
                 }
             } else {
                 items(sidebarNavFor(mode), key = { "nav-$it" }) { nav ->
+                    SidebarItem {
                     when (nav) {
                         SidebarNav.NEW_CHAT -> NavItem(
                             icon = Icons.Outlined.Edit,
@@ -229,6 +236,7 @@ fun CodexSidebar(
                             onOpenMore()
                         }
                     }
+                    }
                 }
 
                 if (mode == AppMode.CHATGPT) {
@@ -236,13 +244,15 @@ fun CodexSidebar(
                     if (pinned.isNotEmpty()) {
                         item(key = "label-pinned") { SectionLabel(stringResource(R.string.sidebar_section_pinned)) }
                         items(pinned, key = { "pinned:${it.id}" }) { conversation ->
-                            ChatGptRow(
-                                conversation = conversation,
-                                selected = conversation.id == state.chatGptSelectedId,
-                                onOpen = { onOpenChatGpt(conversation.id) },
-                                onRename = { title -> onRenameChatGpt(conversation.id, title) },
-                                onDelete = { onDeleteChatGpt(conversation.id) },
-                            )
+                            SidebarItem {
+                                ChatGptRow(
+                                    conversation = conversation,
+                                    selected = conversation.id == state.chatGptSelectedId,
+                                    onOpen = { onOpenChatGpt(conversation.id) },
+                                    onRename = { title -> onRenameChatGpt(conversation.id, title) },
+                                    onDelete = { onDeleteChatGpt(conversation.id) },
+                                )
+                            }
                         }
                     }
                     item(key = "label-chatgpt-recent") { SectionLabel(stringResource(R.string.sidebar_section_recent)) }
@@ -268,20 +278,24 @@ fun CodexSidebar(
                             val chats = state.chatGptConversations.filter { it.pinnedTime == null }
                             val visibleChats = if (recentExpanded) chats else chats.take(MAX_CHATGPT_RECENT)
                             items(visibleChats, key = { "chat:${it.id}" }) { conversation ->
-                                ChatGptRow(
-                                    conversation = conversation,
-                                    selected = conversation.id == state.chatGptSelectedId,
-                                    onOpen = { onOpenChatGpt(conversation.id) },
-                                    onRename = { title -> onRenameChatGpt(conversation.id, title) },
-                                    onDelete = { onDeleteChatGpt(conversation.id) },
-                                )
+                                SidebarItem {
+                                    ChatGptRow(
+                                        conversation = conversation,
+                                        selected = conversation.id == state.chatGptSelectedId,
+                                        onOpen = { onOpenChatGpt(conversation.id) },
+                                        onRename = { title -> onRenameChatGpt(conversation.id, title) },
+                                        onDelete = { onDeleteChatGpt(conversation.id) },
+                                    )
+                                }
                             }
                             if (chats.size > MAX_CHATGPT_RECENT) {
                                 item(key = "more-chats") {
-                                    ShowMoreRow(
-                                        expanded = recentExpanded,
-                                        onClick = { recentExpanded = !recentExpanded },
-                                    )
+                                    SidebarItem {
+                                        ShowMoreRow(
+                                            expanded = recentExpanded,
+                                            onClick = { recentExpanded = !recentExpanded },
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -329,31 +343,37 @@ fun CodexSidebar(
                         groups.forEach { group ->
                             val collapsed = collapsedGroups[group.cwd] == true
                             item(key = "group:${group.cwd}") {
-                                ProjectRow(
-                                    name = group.name,
-                                    expanded = !collapsed,
-                                    onToggle = { collapsedGroups[group.cwd] = !collapsed },
-                                )
+                                SidebarItem {
+                                    ProjectRow(
+                                        name = group.name,
+                                        expanded = !collapsed,
+                                        onToggle = { collapsedGroups[group.cwd] = !collapsed },
+                                    )
+                                }
                             }
                             if (!collapsed) {
                                 val showAll = expandedGroups[group.cwd] == true
                                 val visible = if (showAll) group.threads else group.threads.take(MAX_GROUP_THREADS)
                                 items(visible, key = { "project:${group.cwd}:${it.id}" }) { thread ->
-                                    ThreadRow(
-                                        thread = thread,
-                                        selected = thread.id == activeThreadId,
-                                        onOpen = { onOpenThread(thread.id) },
-                                        onRename = { name -> onRename(thread.id, name) },
-                                        onArchive = { onArchive(thread.id) },
-                                        onDelete = { onDelete(thread.id) },
-                                    )
+                                    SidebarItem {
+                                        ThreadRow(
+                                            thread = thread,
+                                            selected = thread.id == activeThreadId,
+                                            onOpen = { onOpenThread(thread.id) },
+                                            onRename = { name -> onRename(thread.id, name) },
+                                            onArchive = { onArchive(thread.id) },
+                                            onDelete = { onDelete(thread.id) },
+                                        )
+                                    }
                                 }
                                 if (group.threads.size > MAX_GROUP_THREADS) {
                                     item(key = "more:${group.cwd}") {
-                                        ShowMoreRow(
-                                            expanded = showAll,
-                                            onClick = { expandedGroups[group.cwd] = !showAll },
-                                        )
+                                        SidebarItem {
+                                            ShowMoreRow(
+                                                expanded = showAll,
+                                                onClick = { expandedGroups[group.cwd] = !showAll },
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -364,21 +384,25 @@ fun CodexSidebar(
                             val recent = state.threads.sortedByDescending { it.updatedAt }
                             val visibleRecent = if (recentExpanded) recent else recent.take(MAX_RECENT_THREADS)
                             items(visibleRecent, key = { "recent:${it.id}" }) { thread ->
-                                ThreadRow(
-                                    thread = thread,
-                                    selected = thread.id == activeThreadId,
-                                    onOpen = { onOpenThread(thread.id) },
-                                    onRename = { name -> onRename(thread.id, name) },
-                                    onArchive = { onArchive(thread.id) },
-                                    onDelete = { onDelete(thread.id) },
-                                )
+                                SidebarItem {
+                                    ThreadRow(
+                                        thread = thread,
+                                        selected = thread.id == activeThreadId,
+                                        onOpen = { onOpenThread(thread.id) },
+                                        onRename = { name -> onRename(thread.id, name) },
+                                        onArchive = { onArchive(thread.id) },
+                                        onDelete = { onDelete(thread.id) },
+                                    )
+                                }
                             }
                             if (recent.size > MAX_RECENT_THREADS) {
                                 item(key = "more-recent") {
-                                    ShowMoreRow(
-                                        expanded = recentExpanded,
-                                        onClick = { recentExpanded = !recentExpanded },
-                                    )
+                                    SidebarItem {
+                                        ShowMoreRow(
+                                            expanded = recentExpanded,
+                                            onClick = { recentExpanded = !recentExpanded },
+                                        )
+                                    }
                                 }
                             }
                             state.threadsError?.let { error ->
@@ -768,6 +792,24 @@ private fun SidebarSearchField(value: String, onValueChange: (String) -> Unit) {
 }
 
 @Composable
+private fun LazyItemScope.SidebarItem(content: @Composable () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateItem(
+                fadeInSpec = tween(200),
+                placementSpec = spring(
+                    dampingRatio = 0.78f,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+                fadeOutSpec = tween(130),
+            ),
+    ) {
+        content()
+    }
+}
+
+@Composable
 private fun SectionLabel(text: String) {
     Text(
         text = text,
@@ -786,7 +828,7 @@ private fun NavItem(icon: ImageVector, label: String, active: Boolean = false, o
             .padding(horizontal = 8.dp, vertical = 1.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(if (active) CodexColors.Pill else Color.Transparent)
-            .clickable(onClick = onClick)
+            .bouncyClickable(pressedScale = 0.97f, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -813,7 +855,7 @@ private fun ProjectRow(name: String, expanded: Boolean, onToggle: () -> Unit) {
             .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 1.dp)
             .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onToggle)
+            .bouncyClickable(pressedScale = 0.97f, onClick = onToggle)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -843,7 +885,8 @@ private fun ShowMoreRow(expanded: Boolean, onClick: () -> Unit) {
         color = CodexColors.TextSecondary,
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .clip(RoundedCornerShape(8.dp))
+            .bouncyClickable(pressedScale = 0.97f, onClick = onClick)
             .padding(start = 47.dp, end = 12.dp, top = 7.dp, bottom = 7.dp),
     )
 }
@@ -883,7 +926,7 @@ private fun ThreadRow(
             .padding(horizontal = 8.dp, vertical = 1.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(if (selected) CodexColors.Pill else Color.Transparent)
-            .clickable(onClick = onOpen)
+            .bouncyClickable(pressedScale = 0.98f, onClick = onOpen)
             .padding(start = 39.dp, end = 4.dp, top = 3.dp, bottom = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -993,7 +1036,7 @@ private fun ChatGptRow(
             .padding(horizontal = 8.dp, vertical = 1.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(if (selected) CodexColors.Pill else Color.Transparent)
-            .clickable(onClick = onOpen)
+            .bouncyClickable(pressedScale = 0.98f, onClick = onOpen)
             .padding(start = 14.dp, end = 4.dp, top = 3.dp, bottom = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

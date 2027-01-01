@@ -10,11 +10,12 @@ class ComposerHighlightingTest {
     fun leading_slash_command_and_known_commands_are_highlighted() {
         val spans = ComposerHighlighting.spans("/kzldive 帮我打开设置")
         assertEquals(1, spans.size)
-        assertEquals(ComposerHighlightKind.COMMAND, spans[0].kind)
+        assertEquals(ComposerHighlightKind.MCP_COMMAND, spans[0].kind)
         assertEquals("/kzldive", "/kzldive 帮我打开设置".substring(spans[0].start, spans[0].end))
 
         val both = ComposerHighlighting.spans("先运行 /compact 再继续")
         assertEquals(1, both.size)
+        assertEquals(ComposerHighlightKind.COMMAND, both[0].kind)
         assertEquals("/compact", "先运行 /compact 再继续".substring(both[0].start, both[0].end))
 
         val partial = ComposerHighlighting.spans("/di")
@@ -57,5 +58,26 @@ class ComposerHighlightingTest {
     fun email_addresses_are_not_treated_as_mentions() {
         val spans = ComposerHighlighting.spans("联系 me@example.com")
         assertTrue(spans.none { it.kind == ComposerHighlightKind.MENTION })
+    }
+
+    @Test
+    fun command_highlight_kind_matches_palette_color_for_regular_and_builtin_mcp_commands() {
+        val plan = ComposerHighlighting.spans("/plan 先分析项目").single { it.kind == ComposerHighlightKind.COMMAND || it.kind == ComposerHighlightKind.MCP_COMMAND }
+        assertEquals(ComposerHighlightKind.COMMAND, plan.kind)
+
+        val dive = ComposerHighlighting.spans("/kzldive 打开设置").single { it.kind == ComposerHighlightKind.COMMAND || it.kind == ComposerHighlightKind.MCP_COMMAND }
+        assertEquals(ComposerHighlightKind.MCP_COMMAND, dive.kind)
+
+        val partialDive = ComposerHighlighting.spans("/kz").single()
+        assertEquals(ComposerHighlightKind.MCP_COMMAND, partialDive.kind)
+
+        val partialPlan = ComposerHighlighting.spans("/pl").single()
+        assertEquals(ComposerHighlightKind.COMMAND, partialPlan.kind)
+
+        val mixed = ComposerHighlighting.spans("先运行 /compact 再 /kzlphoneuse 打开设置")
+        val compact = mixed.single { it.start == 4 }
+        assertEquals(ComposerHighlightKind.COMMAND, compact.kind)
+        val phone = mixed.single { it.start > compact.end }
+        assertEquals(ComposerHighlightKind.MCP_COMMAND, phone.kind)
     }
 }

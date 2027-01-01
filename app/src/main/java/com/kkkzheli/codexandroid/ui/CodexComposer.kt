@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -14,10 +15,12 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -61,6 +64,7 @@ import androidx.compose.material.icons.outlined.AlternateEmail
 import androidx.compose.material.icons.outlined.Computer
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -115,6 +119,8 @@ fun CodexComposer(
     workBar: Boolean = false,
     placeholder: String,
     modelEffortLabel: String,
+    planMode: Boolean = false,
+    onPlanModeClick: (() -> Unit)? = null,
     onInputChange: (String) -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
@@ -185,11 +191,72 @@ fun CodexComposer(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .animateContentSize(
+                            animationSpec = spring(
+                                dampingRatio = 0.8f,
+                                stiffness = Spring.StiffnessMediumLow,
+                            ),
+                            alignment = Alignment.BottomCenter,
+                        )
                         .padding(start = 14.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
                 ) {
-                    if (attachments.isNotEmpty()) {
-                        AttachmentRow(attachments, onRemoveAttachment)
-                        Spacer(Modifier.size(8.dp))
+                    AnimatedVisibility(
+                        visible = attachments.isNotEmpty(),
+                        enter = expandVertically(spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)) + fadeIn(tween(160)),
+                        exit = shrinkVertically(spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow)) + fadeOut(tween(120)),
+                    ) {
+                        Column {
+                            AttachmentRow(attachments, onRemoveAttachment)
+                            Spacer(Modifier.size(8.dp))
+                        }
+                    }
+                    AnimatedVisibility(
+                        visible = planMode,
+                        enter = expandVertically(spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow)) +
+                            fadeIn(tween(180)) +
+                            scaleIn(
+                                initialScale = 0.92f,
+                                animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow),
+                            ),
+                        exit = shrinkVertically(spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow)) +
+                            fadeOut(tween(120)) +
+                            scaleOut(targetScale = 0.92f, animationSpec = tween(120)),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 6.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0x262FB8A6))
+                                .bouncyClickable(pressedScale = 0.96f) { onPlanModeClick?.invoke() }
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Lightbulb,
+                                contentDescription = null,
+                                tint = CodexColors.AccentSoft,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = L10n.t(
+                                    "计划模式 · 点击退出",
+                                    "計畫模式 · 點擊退出",
+                                    "Plan mode · tap to exit",
+                                ),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = CodexColors.AccentSoft,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = null,
+                                tint = CodexColors.AccentSoft,
+                                modifier = Modifier.size(15.dp),
+                            )
+                        }
                     }
                     AnimatedContent(
                         targetState = voiceRecording,
@@ -433,7 +500,12 @@ private val ComposerVisualTransformation = VisualTransformation { text ->
         for (span in ComposerHighlighting.spans(text.text)) {
             val style = when (span.kind) {
                 ComposerHighlightKind.COMMAND -> SpanStyle(
-                    color = Color(0xFFD7A8FF),
+                    color = CodexColors.AccentSoft,
+                    fontWeight = FontWeight.SemiBold,
+                )
+
+                ComposerHighlightKind.MCP_COMMAND -> SpanStyle(
+                    color = BuiltInMcpCommandColor,
                     fontWeight = FontWeight.SemiBold,
                 )
 
@@ -511,18 +583,28 @@ private fun CircleAction(
     background: Color,
     tint: Color,
 ) {
+    val animatedBackground by animateColorAsState(
+        targetValue = background,
+        animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
+        label = "circleActionBg",
+    )
+    val animatedTint by animateColorAsState(
+        targetValue = tint,
+        animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
+        label = "circleActionTint",
+    )
     Box(
         modifier = Modifier
             .requiredSize(36.dp)
             .clip(CircleShape)
-            .background(background)
+            .background(animatedBackground)
             .bouncyClickable(enabled = enabled, pressedScale = 0.84f, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = tint,
+            tint = animatedTint,
             modifier = Modifier.size(19.dp),
         )
     }
