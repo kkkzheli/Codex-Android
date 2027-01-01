@@ -257,15 +257,19 @@ object UsageFormat {
         }
     }
 
+    /** Compact token count: 999, 1.2k, 12.3k, 123.5k, 1.2M. */
     fun tokenCount(tokens: Long): String {
-        val digits = tokens.coerceAtLeast(0L).toString()
-        val out = StringBuilder()
-        digits.forEachIndexed { index, ch ->
-            if (index > 0 && (digits.length - index) % 3 == 0) out.append(',')
-            out.append(ch)
-        }
-        return out.toString()
+        val value = tokens.coerceAtLeast(0L)
+        if (value < 1_000L) return value.toString()
+        val thousands = value / 1_000.0
+        if (thousands < 999.95) return compactDecimal(thousands) + "k"
+        val millions = value / 1_000_000.0
+        if (millions < 999.95) return compactDecimal(millions) + "M"
+        return compactDecimal(value / 1_000_000_000.0) + "B"
     }
+
+    private fun compactDecimal(value: Double): String =
+        String.format(Locale.US, "%.1f", value).removeSuffix(".0")
 
     fun tokenCount(tokens: Long?): String = if (tokens == null) "—" else tokenCount(tokens)
 }

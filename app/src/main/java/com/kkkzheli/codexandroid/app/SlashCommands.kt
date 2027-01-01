@@ -74,7 +74,11 @@ enum class SlashCommand(
             return trimmed.substring(token.length).trim()
         }
 
-        /** Commands to show in the composer palette for the current input. */
+        /**
+         * Commands to show in the composer palette for the current input. Exact/prefix matches
+         * rank first, followed by matches anywhere inside the command name, ordered-character
+         * subsequences, and finally out-of-order character matches.
+         */
         fun matching(input: String): List<SlashCommand> {
             val trimmed = input.trimStart()
             if (!trimmed.startsWith("/") || trimmed.contains('\n')) return emptyList()
@@ -82,7 +86,51 @@ enum class SlashCommand(
             if (token.length < trimmed.length) {
                 return entries.filter { it.command.lowercase() == token && it.takesArg }
             }
-            return entries.filter { it.command.lowercase().startsWith(token) }
+            val query = token.removePrefix("/")
+            if (query.isEmpty()) return entries
+            return entries
+                .mapNotNull { cmd ->
+                    val score = fuzzyScore(cmd.command.removePrefix("/"), query)
+                    if (score > 0) cmd to score else null
+                }
+                .sortedWith(
+                    compareByDescending<Pair<SlashCommand, Int>> { it.second }
+                        .thenBy { it.first.ordinal },
+                )
+                .map { it.first }
+        }
+
+        /** Higher scores mean a closer match; 0 means the command does not match at all. */
+        internal fun fuzzyScore(command: String, query: String): Int {
+            val name = command.removePrefix("/").lowercase()
+            val needle = query.removePrefix("/").lowercase()
+            if (needle.isEmpty()) return 1
+            if (name == needle) return 10_000
+            if (name.startsWith(needle)) return 9_000
+            val substringIndex = name.indexOf(needle)
+            if (substringIndex >= 0) return 7_000 - substringIndex * 10
+            var cursor = 0
+            var gaps = 0
+            var matched = true
+            for (ch in needle) {
+                val found = name.indexOf(ch, cursor)
+                if (found < 0) {
+                    matched = false
+                    break
+                }
+                if (cursor > 0) gaps += found - cursor
+                cursor = found + 1
+            }
+            if (matched) return 5_000 - gaps * 5
+            // Unordered fallback: every typed character exists in the command, even if the
+            // letters were entered out of order (e.g. "/zdk" -> "/kzldive").
+            val remaining = name.toMutableList()
+            for (ch in needle) {
+                val index = remaining.indexOf(ch)
+                if (index < 0) return 0
+                remaining.removeAt(index)
+            }
+            return 3_000
         }
     }
 }

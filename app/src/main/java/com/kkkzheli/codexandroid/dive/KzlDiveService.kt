@@ -339,7 +339,10 @@ class KzlDiveService : Service() {
                 outcome == null -> KzlDiveState.addEvent("voice_error", "语音转写超时，请再说一次")
                 outcome.isSuccess -> {
                     val text = outcome.getOrNull().orEmpty().trim()
-                    if (text.isNotEmpty()) KzlDiveState.addEvent("voice", text)
+                    if (text.isNotEmpty()) {
+                        KzlDiveState.setWorkGoal(text)
+                        KzlDiveState.addEvent("voice", text)
+                    }
                 }
                 else -> {
                     val error = outcome.exceptionOrNull()

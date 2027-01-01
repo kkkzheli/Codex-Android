@@ -24,6 +24,7 @@ import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.kkkzheli.codexandroid.app.L10n
+import com.kkkzheli.codexandroid.usage.UsageFormat
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.sin
@@ -401,15 +402,7 @@ private fun formatOverlayElapsed(millis: Long): String {
     }
 }
 
-private fun formatOverlayTokens(tokens: Long): String {
-    val digits = tokens.coerceAtLeast(0L).toString()
-    val out = StringBuilder()
-    digits.forEachIndexed { index, ch ->
-        if (index > 0 && (digits.length - index) % 3 == 0) out.append(',')
-        out.append(ch)
-    }
-    return out.toString()
-}
+private fun formatOverlayTokens(tokens: Long): String = UsageFormat.tokenCount(tokens)
 
 /** Microphone-listening wave bars, shown only in kzldive mode. */
 private class WaveBarsView(context: Context) : View(context) {

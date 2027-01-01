@@ -8,8 +8,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -21,6 +23,7 @@ import com.kkkzheli.codexandroid.voice.VoiceRecorder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -30,6 +33,8 @@ class VoiceInputState internal constructor() {
     var recording by mutableStateOf(false)
         internal set
     var transcribing by mutableStateOf(false)
+        internal set
+    var amplitude by mutableFloatStateOf(0f)
         internal set
 
     internal var onMic: () -> Unit = {}
@@ -55,6 +60,9 @@ fun rememberVoiceInput(
     val scope = rememberCoroutineScope()
     val state = remember { VoiceInputState() }
     val recorder = remember { VoiceRecorder() }
+    LaunchedEffect(recorder) {
+        recorder.amplitude.collect { level -> state.amplitude = level }
+    }
     val latestOnText by rememberUpdatedState(onText)
     val latestTranscribe by rememberUpdatedState(transcribe)
     val autoStop = remember { arrayOfNulls<Job>(1) }
@@ -137,6 +145,7 @@ fun rememberVoiceInput(
             recorder.cancel()
             state.recording = false
             state.transcribing = false
+            state.amplitude = 0f
         }
     }
 

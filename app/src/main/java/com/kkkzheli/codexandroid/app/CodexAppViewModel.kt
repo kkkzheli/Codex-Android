@@ -41,6 +41,8 @@ import com.kkkzheli.codexandroid.phone.AccessibilityStatus
 import com.kkkzheli.codexandroid.phone.ImageCapability
 import com.kkkzheli.codexandroid.phone.PhoneBridgeServer
 import com.kkkzheli.codexandroid.dive.KzlDiveService
+import com.kkkzheli.codexandroid.dive.OverlayTaskStage
+import com.kkkzheli.codexandroid.dive.OverlayWorkPolicy
 import com.kkkzheli.codexandroid.dive.KzlDiveState
 import com.kkkzheli.codexandroid.dive.KzlOverlayCoordinator
 import com.kkkzheli.codexandroid.bridge.ProviderBridgeServer
@@ -127,6 +129,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
     private val emergencyStoppedTurnIds = mutableSetOf<String>()
     private var pendingPhoneUsePrompt = false
     private var pendingDivePrompt = false
+    private var pendingDiveGoal: String? = null
     /** Thread/turn that currently owns the system overlay bubble, tracked across chat switches. */
     private var overlayThreadId: String? = null
     private var overlayTurnId: String? = null
@@ -393,7 +396,11 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                 if (method == "turn/started" || method == "turn/completed") {
                     persistTurnMetrics(_state.value.threadView)
                 }
-                updateOverlayWorkStatus(_state.value.threadView)
+                // Streaming deltas, tool progress ticks and output chunks are high-frequency;
+                // only structural events may refresh the floating work summary.
+                if (OverlayWorkPolicy.isOverlayEvent(method)) {
+                    updateOverlayWorkStatus(_state.value.threadView)
+                }
                 val completedItemType = if (method == "item/completed") {
                     ((message["params"] as? JsonObject)?.get("item") as? JsonObject)?.string("type")
                 } else {
@@ -1233,6 +1240,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         overlayThreadId = null
         overlayTurnId = null
         overlayReminderTurnId = null
+        pendingDiveGoal = null
         KzlDiveState.resetWork()
         KzlDiveState.setWorkTokens(null)
     }
@@ -2007,7 +2015,13 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             if (problem != null) {
                 KzlDiveState.setWork(problem, false)
             } else {
-                KzlDiveState.setWork(summarizeTurnForBubble(activeTurn), true)
+                if (kzldiveActive && KzlDiveState.workGoal.value.isBlank() && !pendingDiveGoal.isNullOrBlank()) {
+                    KzlDiveState.setWorkGoal(pendingDiveGoal)
+                }
+                val summary = summarizeTurnForBubble(activeTurn)
+                if (summary != KzlDiveState.workSummary.value || !KzlDiveState.workActive.value) {
+                    KzlDiveState.setWork(summary, true)
+                }
             }
             return
         }
@@ -2061,6 +2075,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         AppLog.log("WARN", "overlay", "Emergency stop requested")
         pendingPhoneUsePrompt = false
         pendingDivePrompt = false
+        pendingDiveGoal = null
         val diveActive = KzlDiveState.active.value
         if (diveActive) {
             KzlDiveState.markEmergencyStopping()
@@ -2135,36 +2150,42 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun summarizeTurnForBubble(turn: TurnView): String {
-        val tool = turn.items.lastOrNull { it is ChatItem.McpToolCall && it.status == "inProgress" } as? ChatItem.McpToolCall
-        if (tool != null) {
-            val server = tool.server.ifBlank { "MCP" }
-            val name = tool.tool.ifBlank { tool.actionName ?: "tool" }
-            if (server == "kzldive" && name == "next_event") {
-                return L10n.t("kzldive 正在监听语音指令…", "kzldive 正在監聽語音指令…", "kzldive is listening for voice commands…")
-            }
-            if (server == "kzldive" && name == "start_session") {
-                return L10n.t("正在启动 kzldive 实时监听…", "正在啟動 kzldive 即時監聽…", "Starting kzldive live session…")
-            }
-            if (server == "kzlphoneuse" && name == "generate_image") {
-                return L10n.t("正在生成图片…", "正在產生圖片…", "Generating an image…")
-            }
-            if (server == "kzlphoneuse") {
-                return when (name) {
-                    "accessibility_status" -> L10n.t("正在检查无障碍权限…", "正在檢查無障礙權限…", "Checking accessibility permission…")
-                    "open_accessibility_settings" -> L10n.t("正在打开无障碍设置…", "正在開啟無障礙設定…", "Opening accessibility settings…")
-                    "read_screen" -> L10n.t("正在读取屏幕内容…", "正在讀取畫面內容…", "Reading the screen…")
-                    "tap", "long_press", "swipe", "type_text", "back", "recents", "open_app", "open_url" ->
-                        L10n.t("正在操作手机：$name", "正在操作手機：$name", "Operating phone: $name")
-                    else -> L10n.t("正在执行 kzlphoneuse · $name", "正在執行 kzlphoneuse · $name", "Running kzlphoneuse · $name")
-                }
-            }
-            return L10n.t("正在执行 $server · $name", "正在執行 $server · $name", "Running $server · $name")
+        val kzldiveActive = KzlDiveState.active.value
+        val tools = turn.items.filterIsInstance<ChatItem.McpToolCall>()
+        val actionableTool = tools.lastOrNull {
+            it.status == "inProgress" && !OverlayWorkPolicy.isListenerTool(it.server, it.tool)
         }
-        val agent = turn.items.lastOrNull { it is ChatItem.AgentMessage && it.text.isNotBlank() } as? ChatItem.AgentMessage
-        if (agent != null) {
-            val line = agent.text.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
-            if (line.isNotEmpty()) {
-                return L10n.t("正在处理：${line.take(28)}", "正在處理：${line.take(28)}", "Working: ${line.take(28)}")
+        val stage = actionableTool?.let { OverlayWorkPolicy.stageForMcp(it.server, it.tool) }
+        val rawGoal = KzlDiveState.workGoal.value.ifBlank {
+            turn.items.firstNotNullOfOrNull { (it as? ChatItem.UserMessage)?.text }.orEmpty()
+        }
+        val goal = OverlayWorkPolicy.extractGoal(rawGoal)
+        if (kzldiveActive) {
+            if (stage != null && stage != OverlayTaskStage.LISTENING) {
+                return overlayStageSentence(goal, stage)
+            }
+            return if (!goal.isNullOrBlank()) {
+                L10n.t(
+                    "实时监听中 · 当前目标：$goal",
+                    "即時監聽中 · 目前目標：$goal",
+                    "Live listening · Current goal: $goal",
+                )
+            } else {
+                L10n.t(
+                    "kzldive 实时监听中 · 正在等待你的语音指令",
+                    "kzldive 即時監聽中 · 正在等待你的語音指令",
+                    "kzldive live · waiting for your voice command",
+                )
+            }
+        }
+        if (stage != null) return overlayStageSentence(goal, stage)
+        val phoneUseTurn = turn.id in phoneUseTurnIds ||
+            tools.any { it.server == "kzlphoneuse" }
+        if (phoneUseTurn) {
+            return if (!goal.isNullOrBlank()) {
+                L10n.t("正在完成：$goal", "正在完成：$goal", "Working on: $goal")
+            } else {
+                overlayStageSentence(null, OverlayTaskStage.WORKING)
             }
         }
         val command = turn.items.lastOrNull { it is ChatItem.CommandExecution && it.status == "inProgress" } as? ChatItem.CommandExecution
@@ -2177,9 +2198,63 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             }
         }
         if (turn.items.any { it is ChatItem.FileChange && it.status == "inProgress" }) {
-            return L10n.t("正在修改文件…", "正在修改檔案…", "Editing files…")
+            return overlayStageSentence(null, OverlayTaskStage.EDITING_FILES)
         }
-        return L10n.t("正在处理任务…", "正在處理任務…", "Working on the task…")
+        val agent = turn.items.lastOrNull { it is ChatItem.AgentMessage && it.text.isNotBlank() } as? ChatItem.AgentMessage
+        if (agent != null) {
+            val line = agent.text.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
+            if (line.isNotEmpty()) {
+                return L10n.t("正在处理：${line.take(28)}", "正在處理：${line.take(28)}", "Working: ${line.take(28)}")
+            }
+        }
+        return overlayStageSentence(goal, OverlayTaskStage.WORKING)
+    }
+
+    private fun overlayStageSentence(goal: String?, stage: OverlayTaskStage): String {
+        val zhAction = overlayStageActionZh(stage)
+        val enAction = overlayStageActionEn(stage)
+        return if (!goal.isNullOrBlank()) {
+            L10n.t(
+                "正在完成：$goal · $zhAction",
+                "正在完成：$goal · $zhAction",
+                "Working on: $goal · $enAction",
+            )
+        } else {
+            val en = enAction.replaceFirstChar { ch -> ch.uppercase() }
+            L10n.t("正在$zhAction…", "正在$zhAction…", "$en…")
+        }
+    }
+
+    private fun overlayStageActionZh(stage: OverlayTaskStage): String = when (stage) {
+        OverlayTaskStage.STARTING -> "启动实时监听"
+        OverlayTaskStage.LISTENING -> "监听语音指令"
+        OverlayTaskStage.READING_SCREEN -> "读取屏幕确认下一步"
+        OverlayTaskStage.OPERATING_PHONE -> "操作手机界面"
+        OverlayTaskStage.TYPING -> "输入文字"
+        OverlayTaskStage.OPENING_APP -> "打开应用或页面"
+        OverlayTaskStage.CHECKING_ACCESSIBILITY -> "检查无障碍权限"
+        OverlayTaskStage.GENERATING_IMAGE -> "生成图片"
+        OverlayTaskStage.RUNNING_TOOL -> "调用工具"
+        OverlayTaskStage.THINKING -> "思考下一步"
+        OverlayTaskStage.EDITING_FILES -> "修改文件"
+        OverlayTaskStage.RUNNING_COMMAND -> "运行命令"
+        OverlayTaskStage.WORKING -> "处理任务"
+    }
+
+    private fun overlayStageActionEn(stage: OverlayTaskStage): String = when (stage) {
+        OverlayTaskStage.STARTING -> "starting live listening"
+        OverlayTaskStage.LISTENING -> "listening for voice commands"
+        OverlayTaskStage.READING_SCREEN -> "reading the screen"
+        OverlayTaskStage.OPERATING_PHONE -> "operating the phone"
+        OverlayTaskStage.TYPING -> "typing"
+        OverlayTaskStage.OPENING_APP -> "opening an app or page"
+        OverlayTaskStage.CHECKING_ACCESSIBILITY -> "checking accessibility"
+        OverlayTaskStage.GENERATING_IMAGE -> "generating an image"
+        OverlayTaskStage.RUNNING_TOOL -> "calling a tool"
+        OverlayTaskStage.THINKING -> "thinking through the next step"
+        OverlayTaskStage.EDITING_FILES -> "editing files"
+        OverlayTaskStage.RUNNING_COMMAND -> "running a command"
+        OverlayTaskStage.WORKING -> "working on the task"
     }
 
     private fun syncOverlayTokens() {
@@ -2450,6 +2525,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
 
     private fun runKzldiveSlash(arg: String) {
         if (KzlDiveState.active.value) {
+            pendingDiveGoal = null
             KzlDiveService.stop(getApplication())
             _state.update { it.copy(notice = L10n.t("已停止 kzldive 实时监听", "已停止 kzldive 即時監聽", "kzldive live session stopped")) }
             return
@@ -2473,6 +2549,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             return
         }
         pendingDivePrompt = true
+        pendingDiveGoal = arg.trim().takeIf { it.isNotEmpty() }
         _state.update { it.copy(input = prompt) }
         sendProgrammatic()
     }
@@ -2517,6 +2594,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             return
         }
         pendingPhoneUsePrompt = true
+        KzlDiveState.setWorkGoal(arg.trim())
         _state.update { it.copy(input = prompt) }
         sendProgrammatic()
     }

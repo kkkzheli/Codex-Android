@@ -7,6 +7,10 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import kotlin.math.sqrt
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Records 16 kHz mono 16-bit PCM from the microphone and returns a WAV container on stop,
@@ -21,6 +25,11 @@ class VoiceRecorder(
 
     @Volatile
     private var active = false
+
+    private val _amplitude = MutableStateFlow(0f)
+
+    /** Smoothed microphone loudness in 0..1 while recording, 0 when idle. */
+    val amplitude: StateFlow<Float> = _amplitude.asStateFlow()
 
     @SuppressLint("MissingPermission")
     @Synchronized
@@ -41,6 +50,7 @@ class VoiceRecorder(
             throw IOException("Microphone could not be initialized")
         }
         synchronized(pcm) { pcm.reset() }
+        _amplitude.value = 0f
         record = recorder
         active = true
         try {
@@ -69,11 +79,15 @@ class VoiceRecorder(
             }
             if (count <= 0) continue
             var j = 0
+            var sum = 0.0
             for (i in 0 until count) {
                 val s = chunk[i].toInt()
+                sum += s.toDouble() * s
                 bytes[j++] = (s and 0xFF).toByte()
                 bytes[j++] = ((s shr 8) and 0xFF).toByte()
             }
+            val rms = sqrt(sum / count)
+            _amplitude.value = VoiceAmplitude.smoothed(_amplitude.value, VoiceAmplitude.normalize(rms))
             synchronized(pcm) { pcm.write(bytes, 0, j) }
         }
     }
@@ -88,6 +102,7 @@ class VoiceRecorder(
         runCatching { recorder?.release() }
         record = null
         reader = null
+        _amplitude.value = 0f
         val data = synchronized(pcm) { pcm.toByteArray() }
         return if (data.isEmpty()) ByteArray(0) else wav(data)
     }
@@ -101,6 +116,7 @@ class VoiceRecorder(
         runCatching { record?.release() }
         record = null
         reader = null
+        _amplitude.value = 0f
         synchronized(pcm) { pcm.reset() }
     }
 

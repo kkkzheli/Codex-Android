@@ -11,9 +11,12 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -91,6 +94,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
@@ -114,6 +118,7 @@ import com.kkkzheli.codexandroid.ui.formatDuration
 import com.kkkzheli.codexandroid.ui.formatTurnTimestamp
 import com.kkkzheli.codexandroid.ui.theme.CodexColors
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 const val COLLAPSED_OUTPUT_LINES = 30
@@ -179,6 +184,8 @@ fun ReasoningCard(
     content: List<String>,
     streaming: Boolean,
     modifier: Modifier = Modifier,
+    startedAtMs: Long? = null,
+    durationMs: Long? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
     val display = buildReasoningDisplay(summary, content)
@@ -191,6 +198,42 @@ fun ReasoningCard(
             repeatMode = RepeatMode.Reverse,
         ),
         label = "reasoning-glyph-alpha",
+    )
+    val liveNow by produceState(
+        System.currentTimeMillis(),
+        streaming,
+        startedAtMs,
+        durationMs,
+    ) {
+        if (streaming && durationMs == null && startedAtMs != null) {
+            while (true) {
+                value = System.currentTimeMillis()
+                delay(100L)
+            }
+        } else {
+            value = System.currentTimeMillis()
+        }
+    }
+    val elapsedMs = thinkingElapsedMs(startedAtMs, liveNow, streaming, durationMs)
+    val timingText = elapsedMs?.let { formatThinkingDuration(it) }
+    val titleText = when {
+        streaming && timingText != null -> L10n.t(
+            "正在思考 $timingText",
+            "正在思考 $timingText",
+            "Thinking $timingText",
+        )
+        streaming -> stringResource(R.string.session_reasoning_streaming)
+        timingText != null -> L10n.t(
+            "已思考 $timingText",
+            "已思考 $timingText",
+            "Thought for $timingText",
+        )
+        else -> stringResource(R.string.session_reasoning_title)
+    }
+    val arrowRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow),
+        label = "reasoning-arrow",
     )
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
@@ -212,26 +255,42 @@ fun ReasoningCard(
             Spacer(Modifier.width(8.dp))
             if (streaming) {
                 ShimmerText(
-                    text = stringResource(R.string.session_reasoning_streaming),
+                    text = titleText,
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.weight(1f),
                 )
             } else {
                 Text(
-                    text = stringResource(R.string.session_reasoning_title),
+                    text = titleText,
                     style = MaterialTheme.typography.bodyMedium,
                     color = CodexColors.TextSecondary,
                     modifier = Modifier.weight(1f),
                 )
             }
             Icon(
-                imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                imageVector = Icons.Default.ExpandMore,
                 contentDescription = stringResource(R.string.session_reasoning_toggle),
                 tint = CodexColors.TextSecondary,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier
+                    .size(18.dp)
+                    .rotate(arrowRotation),
             )
         }
-        if (expanded) {
+        AnimatedVisibility(
+            visible = expanded,
+            enter = fadeIn(tween(140)) +
+                expandVertically(
+                    animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
+                ) +
+                scaleIn(
+                    initialScale = 0.94f,
+                    animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow),
+                ),
+            exit = fadeOut(tween(110)) +
+                shrinkVertically(
+                    animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow),
+                ),
+        ) {
             Row(
                 modifier = Modifier
                     .padding(start = 7.dp, end = 4.dp, bottom = 6.dp)
@@ -277,7 +336,7 @@ fun ReasoningCard(
                     } else {
                         Text(
                             text = stringResource(
-                                if (streaming) R.string.session_reasoning_waiting else R.string.session_reasoning_empty
+                                if (streaming) R.string.session_reasoning_waiting else R.string.session_reasoning_empty,
                             ),
                             style = MaterialTheme.typography.bodyMedium,
                             color = CodexColors.TextMuted,

@@ -9,8 +9,10 @@ import android.speech.RecognizerIntent
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -399,6 +401,7 @@ fun SessionScreen(
                     onMicClick = { voice.onMicClick() },
                     voiceRecording = voice.recording,
                     voiceTranscribing = voice.transcribing,
+                    voiceAmplitude = { voice.amplitude },
                     attachments = state.attachments,
                     onRemoveAttachment = onRemoveAttachment,
                 )
@@ -577,7 +580,7 @@ private fun ContextChip(
         modifier = Modifier
             .clip(RoundedCornerShape(50))
             .background(Color(0x1AFFFFFF))
-            .clickable(onClick = onClick)
+            .bouncyClickable(pressedScale = 0.93f, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -602,7 +605,7 @@ internal fun SidebarToggleButton(onClick: () -> Unit) {
         modifier = Modifier
             .size(36.dp)
             .clip(CircleShape)
-            .clickable(onClick = onClick),
+            .bouncyClickable(pressedScale = 0.84f, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
@@ -639,7 +642,7 @@ private fun SessionHeader(
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(10.dp))
-                    .clickable(onClick = onToggleMenu)
+                    .bouncyClickable(pressedScale = 0.96f, onClick = onToggleMenu)
                     .padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -693,7 +696,7 @@ private fun SessionHeader(
             modifier = Modifier
                 .size(34.dp)
                 .clip(CircleShape)
-                .clickable(onClick = onToggleMenu),
+                .bouncyClickable(pressedScale = 0.84f, onClick = onToggleMenu),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -882,7 +885,11 @@ private fun SessionChatList(
     val lastTurnId = view.turns.lastOrNull()?.id
     val hasInProgressStatus = entries.any { it is ChatEntry.TurnStatus && it.status == "inProgress" }
     val showIndicator = view.activeTurnId != null && !hasInProgressStatus
-    val activeItems = view.turns.firstOrNull { it.id == view.activeTurnId }?.items.orEmpty()
+    val activeTurn = view.turns.firstOrNull { it.id == view.activeTurnId }
+    val activeItems = activeTurn?.items.orEmpty()
+    val placeholderStart = remember(view.activeTurnId) {
+        activeTurn?.startedAtMs ?: System.currentTimeMillis()
+    }
     val hidePlaceholderAfterOutput = activeItems.any {
         it !is ChatItem.UserMessage && it !is ChatItem.Reasoning && it !is ChatItem.Hidden
     }
@@ -939,16 +946,29 @@ private fun SessionChatList(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             items(entries, key = { it.key }) { entry ->
-                when (entry) {
-                    is ChatEntry.Item -> ChatItemView(entry.item, onReauthMcp, entry.turnStartedAtMs)
-                    is ChatEntry.Plan -> PlanStepsCard(entry.steps)
-                    is ChatEntry.TurnStatus -> TurnStatusRow(
-                        entry = entry,
-                        fallbackUsage = if (entry.turnId == lastTurnId) view.tokenUsage else null,
-                    )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .animateItem(
+                            fadeInSpec = tween(220),
+                            placementSpec = spring(
+                                dampingRatio = 0.78f,
+                                stiffness = Spring.StiffnessMediumLow,
+                            ),
+                            fadeOutSpec = tween(130),
+                        ),
+                ) {
+                    when (entry) {
+                        is ChatEntry.Item -> ChatItemView(entry.item, onReauthMcp, entry.turnStartedAtMs)
+                        is ChatEntry.Plan -> PlanStepsCard(entry.steps)
+                        is ChatEntry.TurnStatus -> TurnStatusRow(
+                            entry = entry,
+                            fallbackUsage = if (entry.turnId == lastTurnId) view.tokenUsage else null,
+                        )
 
-                    is ChatEntry.Warning -> WarningBanner(entry.message)
-                    is ChatEntry.Error -> ErrorBanner(entry.message)
+                        is ChatEntry.Warning -> WarningBanner(entry.message)
+                        is ChatEntry.Error -> ErrorBanner(entry.message)
+                    }
                 }
             }
             if (showThinkingPlaceholder) {
@@ -957,6 +977,7 @@ private fun SessionChatList(
                         summary = emptyList(),
                         content = emptyList(),
                         streaming = true,
+                        startedAtMs = placeholderStart,
                     )
                 }
             }
@@ -973,7 +994,7 @@ private fun SessionChatList(
                     .size(36.dp)
                     .clip(CircleShape)
                     .background(Color(0xFF2B2B2B))
-                    .clickable {
+                    .bouncyClickable(pressedScale = 0.84f) {
                         scope.launch { listState.animateScrollToItem(entries.size + tailCount - 1) }
                     },
                 contentAlignment = Alignment.Center,
@@ -1007,6 +1028,8 @@ private fun ChatItemView(
             summary = item.summary,
             content = item.content,
             streaming = item.streaming,
+            startedAtMs = item.startedAtMs,
+            durationMs = item.durationMs,
         )
 
         is ChatItem.Plan -> PlanTextCard(item.text)
@@ -1083,7 +1106,7 @@ private fun TurnStatusRow(entry: ChatEntry.TurnStatus, fallbackUsage: TokenUsage
         Row(
             modifier = Modifier
                 .clip(RoundedCornerShape(8.dp))
-                .clickable { expanded = !expanded }
+                .bouncyClickable(pressedScale = 0.97f) { expanded = !expanded }
                 .padding(vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

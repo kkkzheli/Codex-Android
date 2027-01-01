@@ -35,6 +35,10 @@ object KzlDiveState {
     private val _workSummary = MutableStateFlow("")
     val workSummary: StateFlow<String> = _workSummary.asStateFlow()
 
+    /** Current task goal (voice command or phone-use request) shown in the floating bubble. */
+    private val _workGoal = MutableStateFlow("")
+    val workGoal: StateFlow<String> = _workGoal.asStateFlow()
+
     private val _workActive = MutableStateFlow(false)
     val workActive: StateFlow<Boolean> = _workActive.asStateFlow()
 
@@ -88,6 +92,10 @@ object KzlDiveState {
         workSeq
     }
 
+    fun setWorkGoal(goal: String?) {
+        _workGoal.value = goal.orEmpty().trim().take(80)
+    }
+
     fun setOverlayRequested(value: Boolean) {
         _overlayRequested.value = value
     }
@@ -96,6 +104,7 @@ object KzlDiveState {
         synchronized(lock) {
             if (workSeq == seq) {
                 _workSummary.value = ""
+                _workGoal.value = ""
                 _workActive.value = false
                 _overlayRequested.value = false
             }
@@ -106,6 +115,7 @@ object KzlDiveState {
         synchronized(lock) {
             workSeq += 1
             _workSummary.value = ""
+            _workGoal.value = ""
             _workActive.value = false
             _overlayRequested.value = false
         }

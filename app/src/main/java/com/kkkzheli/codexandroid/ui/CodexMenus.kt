@@ -1,9 +1,13 @@
 // © 2026 kkkzheli — Codex for Android (kkkzheli)
 package com.kkkzheli.codexandroid.ui
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -20,10 +24,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -36,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.PopupPositionProvider
 import com.kkkzheli.codexandroid.ui.theme.CodexColors
+import kotlinx.coroutines.launch
 
 @Composable
 fun CodexMenuCard(
@@ -43,15 +52,38 @@ fun CodexMenuCard(
     width: Dp? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val appearScale = remember { Animatable(0.86f) }
+    val appearAlpha = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        launch {
+            appearScale.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(dampingRatio = 0.56f, stiffness = Spring.StiffnessMediumLow),
+            )
+        }
+        launch {
+            appearAlpha.animateTo(targetValue = 1f, animationSpec = tween(130))
+        }
+    }
+    val sized = if (width != null) modifier.width(width) else modifier
     Surface(
         color = CodexColors.Menu,
         shape = RoundedCornerShape(16.dp),
         border = BorderStroke(1.dp, CodexColors.MenuBorder),
         shadowElevation = 12.dp,
-        modifier = if (width != null) modifier.width(width) else modifier,
+        modifier = sized.graphicsLayer {
+            scaleX = appearScale.value
+            scaleY = appearScale.value
+            alpha = appearAlpha.value
+            transformOrigin = TransformOrigin(0.5f, 1f)
+        },
     ) {
         Column(
-            modifier = Modifier.padding(vertical = 6.dp),
+            modifier = Modifier
+                .animateContentSize(
+                    animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
+                )
+                .padding(vertical = 6.dp),
             content = content,
         )
     }
@@ -86,7 +118,7 @@ fun CodexMenuItem(
             .padding(horizontal = 6.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(if (selected) CodexColors.MenuSelected else Color.Transparent)
-            .clickable(enabled = enabled, onClick = onClick)
+            .bouncyClickable(enabled = enabled, pressedScale = 0.96f, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 7.dp)
             .heightIn(min = 30.dp),
         verticalAlignment = Alignment.CenterVertically,

@@ -11,10 +11,15 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -58,6 +63,9 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
@@ -74,9 +82,8 @@ import com.kkkzheli.codexandroid.app.ComposerAttachment
 import com.kkkzheli.codexandroid.app.L10n
 import com.kkkzheli.codexandroid.protocol.RunMode
 import com.kkkzheli.codexandroid.ui.theme.CodexColors
+import com.kkkzheli.codexandroid.voice.VoiceAmplitude
 import kotlin.math.PI
-import kotlin.math.abs
-import kotlin.math.sin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -107,6 +114,7 @@ fun CodexComposer(
     onMicClick: () -> Unit,
     voiceRecording: Boolean = false,
     voiceTranscribing: Boolean = false,
+    voiceAmplitude: () -> Float = { 0f },
     attachments: List<ComposerAttachment> = emptyList(),
     onRemoveAttachment: (String) -> Unit = {},
     modifier: Modifier = Modifier,
@@ -176,6 +184,7 @@ fun CodexComposer(
                     ) { recording ->
                         if (recording) {
                             RecordingWaveform(
+                                amplitude = voiceAmplitude,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 4.dp, vertical = 8.dp)
@@ -236,7 +245,7 @@ fun CodexComposer(
                             modifier = Modifier
                                 .widthIn(max = 110.dp)
                                 .clip(RoundedCornerShape(8.dp))
-                                .clickable(onClick = onAccessClick)
+                                .bouncyClickable(pressedScale = 0.94f, onClick = onAccessClick)
                                 .padding(horizontal = 6.dp, vertical = 6.dp),
                         )
                         Spacer(Modifier.weight(1f))
@@ -249,7 +258,7 @@ fun CodexComposer(
                             modifier = Modifier
                                 .widthIn(max = 86.dp)
                                 .clip(RoundedCornerShape(8.dp))
-                                .clickable(onClick = onModelClick)
+                                .bouncyClickable(pressedScale = 0.94f, onClick = onModelClick)
                                 .padding(horizontal = 8.dp, vertical = 6.dp),
                         )
                         Spacer(Modifier.width(2.dp))
@@ -265,8 +274,11 @@ fun CodexComposer(
                         )
                         AnimatedVisibility(
                             visible = !voiceRecording,
-                            enter = fadeIn(tween(150)),
-                            exit = fadeOut(tween(120)),
+                            enter = fadeIn(tween(150)) + scaleIn(
+                                initialScale = 0.82f,
+                                animationSpec = spring(dampingRatio = 0.58f, stiffness = Spring.StiffnessMediumLow),
+                            ),
+                            exit = fadeOut(tween(110)) + scaleOut(targetScale = 0.82f, animationSpec = tween(110)),
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Spacer(Modifier.width(6.dp))
@@ -386,7 +398,7 @@ private fun ProjectChip(icon: ImageVector, label: String, tint: Color, onClick: 
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
+            .bouncyClickable(pressedScale = 0.94f, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -412,7 +424,7 @@ private fun ComposerGlyph(icon: ImageVector, contentDescription: String, onClick
         modifier = Modifier
             .requiredSize(34.dp)
             .clip(CircleShape)
-            .clickable(onClick = onClick),
+            .bouncyClickable(pressedScale = 0.84f, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
@@ -438,7 +450,7 @@ private fun CircleAction(
             .requiredSize(36.dp)
             .clip(CircleShape)
             .background(background)
-            .clickable(enabled = enabled, onClick = onClick),
+            .bouncyClickable(enabled = enabled, pressedScale = 0.84f, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
@@ -570,7 +582,7 @@ private fun decodeSampledBitmap(path: String, reqSize: Int): Bitmap? {
 private const val WAVE_BARS = 28
 
 @Composable
-private fun RecordingWaveform(modifier: Modifier = Modifier) {
+private fun RecordingWaveform(amplitude: () -> Float, modifier: Modifier = Modifier) {
     val transition = rememberInfiniteTransition(label = "wave")
     val phase by transition.animateFloat(
         initialValue = 0f,
@@ -581,21 +593,25 @@ private fun RecordingWaveform(modifier: Modifier = Modifier) {
         ),
         label = "wavePhase",
     )
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        repeat(WAVE_BARS) { i ->
-            val t = (i.toFloat() / WAVE_BARS) * (2 * PI).toFloat() + phase
-            val h = (8f + abs(sin(t)) * 24f).dp
-            Spacer(Modifier.width(2.dp))
-            Box(
-                modifier = Modifier
-                    .width(3.dp)
-                    .height(h)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(CodexColors.Danger),
+    val level = amplitude().coerceIn(0f, 1f)
+    Canvas(modifier = modifier) {
+        val barCount = WAVE_BARS
+        val gap = 2.dp.toPx()
+        val barWidth = 3.dp.toPx()
+        val totalWidth = barCount * barWidth + (barCount - 1) * gap
+        val startX = (size.width - totalWidth) / 2f
+        val centerY = size.height / 2f
+        val maxHalf = size.height * 0.46f
+        val minHalf = 2.dp.toPx()
+        val radius = CornerRadius(barWidth / 2f, barWidth / 2f)
+        repeat(barCount) { i ->
+            val normalized = VoiceAmplitude.barLevel(i, barCount, phase, level)
+            val half = minHalf + (maxHalf - minHalf) * normalized
+            drawRoundRect(
+                color = CodexColors.Danger,
+                topLeft = Offset(startX + i * (barWidth + gap), centerY - half),
+                size = Size(barWidth, half * 2f),
+                cornerRadius = radius,
             )
         }
     }

@@ -62,6 +62,8 @@ object ThreadEventReducer {
                 id = id,
                 summary = textList(itemJson["summary"]),
                 content = textList(itemJson["content"]),
+                startedAtMs = epochMillis(itemJson.long("startedAtMs") ?: itemJson.long("createdAtMs")),
+                durationMs = itemJson.long("durationMs")?.takeIf { it >= 0L },
             )
 
             "plan" -> ChatItem.Plan(id, itemJson.string("text") ?: "")
@@ -208,10 +210,24 @@ object ThreadEventReducer {
                 val parsed = parseItem(itemObj)
                 // A contextCompaction item is only "started" here; it must show progress, not the
                 // final "compacted" state, until item/completed (or the compaction turn ends).
-                val item = if (parsed is ChatItem.ContextCompaction) parsed.copy(completed = false, failed = false) else parsed
+                val startedAt = epochMillis(params.long("startedAtMs"))
+                val item = when {
+                    parsed is ChatItem.ContextCompaction -> parsed.copy(completed = false, failed = false)
+                    parsed is ChatItem.Reasoning -> parsed.copy(
+                        startedAtMs = parsed.startedAtMs ?: startedAt ?: nowMs,
+                        streaming = true,
+                    )
+                    else -> parsed
+                }
                 updateTurn(view, turnId) { turn ->
-                    if (turn.items.any { it.id == item.id }) turn
-                    else turn.copy(items = turn.items + item)
+                    val existing = turn.items.firstOrNull { it.id == item.id }
+                    when {
+                        existing == null -> turn.copy(items = turn.items + item)
+                        existing is ChatItem.Reasoning && item is ChatItem.Reasoning &&
+                            existing.startedAtMs == null && item.startedAtMs != null ->
+                            turn.copy(items = upsertItem(turn.items, existing.copy(startedAtMs = item.startedAtMs)))
+                        else -> turn
+                    }
                 }
             }
 
@@ -220,13 +236,24 @@ object ThreadEventReducer {
                 val itemObj = params["item"] as? JsonObject ?: return view
                 val parsed = parseItem(itemObj)
                 val item = if (parsed is ChatItem.ContextCompaction) parsed.copy(completed = true, failed = false) else parsed
+                val completedAt = epochMillis(params.long("completedAtMs")) ?: nowMs
                 updateTurn(view, turnId) { turn ->
                     val previous = turn.items.firstOrNull { it.id == item.id }
                     val merged = if (item is ChatItem.Reasoning && previous is ChatItem.Reasoning) {
                         val summary = item.summary.ifEmpty { previous.summary }
                         val content = item.content.ifEmpty { previous.content }
-                        if (summary !== item.summary || content !== item.content) {
-                            item.copy(summary = summary, content = content)
+                        val startedAt = item.startedAtMs ?: previous.startedAtMs
+                        val duration = item.durationMs ?: previous.durationMs
+                            ?: startedAt?.let { (completedAt - it).coerceAtLeast(0L) }
+                        if (summary !== item.summary || content !== item.content ||
+                            startedAt != item.startedAtMs || duration != item.durationMs
+                        ) {
+                            item.copy(
+                                summary = summary,
+                                content = content,
+                                startedAtMs = startedAt,
+                                durationMs = duration,
+                            )
                         } else {
                             item
                         }
@@ -251,9 +278,13 @@ object ThreadEventReducer {
                 val turnId = params.string("turnId") ?: return view
                 val itemId = params.string("itemId") ?: return view
                 val index = params.int("summaryIndex") ?: return view
-                updateItem(view, turnId, itemId, { ChatItem.Reasoning(itemId, streaming = true) }) { item ->
+                updateItem(view, turnId, itemId, { ChatItem.Reasoning(itemId, streaming = true, startedAtMs = nowMs) }) { item ->
                     if (item is ChatItem.Reasoning) {
-                        item.copy(summary = ensureSize(item.summary, index + 1), streaming = true)
+                        item.copy(
+                            summary = ensureSize(item.summary, index + 1),
+                            streaming = true,
+                            startedAtMs = item.startedAtMs ?: nowMs,
+                        )
                     } else {
                         item
                     }
@@ -265,9 +296,13 @@ object ThreadEventReducer {
                 val itemId = params.string("itemId") ?: return view
                 val index = params.int("summaryIndex") ?: return view
                 val delta = params.string("delta") ?: return view
-                updateItem(view, turnId, itemId, { ChatItem.Reasoning(itemId, streaming = true) }) { item ->
+                updateItem(view, turnId, itemId, { ChatItem.Reasoning(itemId, streaming = true, startedAtMs = nowMs) }) { item ->
                     if (item is ChatItem.Reasoning) {
-                        item.copy(summary = appendAt(item.summary, index, delta), streaming = true)
+                        item.copy(
+                            summary = appendAt(item.summary, index, delta),
+                            streaming = true,
+                            startedAtMs = item.startedAtMs ?: nowMs,
+                        )
                     } else {
                         item
                     }
@@ -279,9 +314,13 @@ object ThreadEventReducer {
                 val itemId = params.string("itemId") ?: return view
                 val index = params.int("contentIndex") ?: return view
                 val delta = params.string("delta") ?: return view
-                updateItem(view, turnId, itemId, { ChatItem.Reasoning(itemId, streaming = true) }) { item ->
+                updateItem(view, turnId, itemId, { ChatItem.Reasoning(itemId, streaming = true, startedAtMs = nowMs) }) { item ->
                     if (item is ChatItem.Reasoning) {
-                        item.copy(content = appendAt(item.content, index, delta), streaming = true)
+                        item.copy(
+                            content = appendAt(item.content, index, delta),
+                            streaming = true,
+                            startedAtMs = item.startedAtMs ?: nowMs,
+                        )
                     } else {
                         item
                     }

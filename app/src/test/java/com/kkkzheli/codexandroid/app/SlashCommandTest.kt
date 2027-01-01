@@ -47,11 +47,11 @@ class SlashCommandTest {
     }
 
     @Test
-    fun palette_matches_prefix_while_typing_commands() {
-        assertEquals(
-            listOf(SlashCommand.MODEL, SlashCommand.MCP),
-            SlashCommand.matching("/m"),
-        )
+    fun palette_matches_prefix_first_then_contains_and_fuzzy() {
+        val mMatches = SlashCommand.matching("/m")
+        assertEquals(listOf(SlashCommand.MODEL, SlashCommand.MCP), mMatches.take(2))
+        assertTrue(SlashCommand.COMPACT in mMatches)
+        assertTrue(SlashCommand.RESUME in mMatches)
         assertEquals(SlashCommand.entries, SlashCommand.matching("/"))
         assertEquals(listOf(SlashCommand.COMPACT), SlashCommand.matching("/com"))
         assertEquals(listOf(SlashCommand.KZLDIVE, SlashCommand.KZLPHONEUSE), SlashCommand.matching("/kz"))
@@ -62,6 +62,26 @@ class SlashCommandTest {
         assertEquals(listOf(SlashCommand.GOAL), SlashCommand.matching("/goal 发布"))
         assertEquals(emptyList<SlashCommand>(), SlashCommand.matching("/review "))
         assertEquals(emptyList<SlashCommand>(), SlashCommand.matching("normal text"))
+    }
+
+    @Test
+    fun palette_finds_fields_in_the_middle_of_commands() {
+        assertEquals(listOf(SlashCommand.KZLDIVE), SlashCommand.matching("/dive"))
+        assertEquals(listOf(SlashCommand.KZLPHONEUSE), SlashCommand.matching("/phone"))
+        assertEquals(listOf(SlashCommand.STATUS), SlashCommand.matching("/tus"))
+        assertEquals(listOf(SlashCommand.REVIEW), SlashCommand.matching("/view"))
+        assertEquals(SlashCommand.USAGE, SlashCommand.matching("/us").first())
+        assertTrue(SlashCommand.RESUME in SlashCommand.matching("/us"))
+    }
+
+    @Test
+    fun palette_matches_out_of_order_fuzzy_queries() {
+        assertEquals(SlashCommand.KZLDIVE, SlashCommand.matching("/zl").first())
+        assertEquals(SlashCommand.KZLDIVE, SlashCommand.matching("/zdk").first())
+        assertEquals(SlashCommand.KZLPHONEUSE, SlashCommand.matching("/kzpu").first())
+        assertEquals(SlashCommand.MODEL, SlashCommand.matching("/dm").first())
+        assertEquals(SlashCommand.PERMISSIONS, SlashCommand.matching("/pms").first())
+        assertEquals(emptyList<SlashCommand>(), SlashCommand.matching("/zzz"))
     }
 
     @Test

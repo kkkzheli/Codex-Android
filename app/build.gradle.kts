@@ -3,7 +3,6 @@ import java.util.Properties
 
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
 }
@@ -21,14 +20,14 @@ val hasReleaseKeystore = keystoreProperties.getProperty("storeFile")?.let { file
 
 android {
     namespace = "com.kkkzheli.codexandroid"
-    compileSdk = 34
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.kkkzheli.codexandroid"
         minSdk = 29
         targetSdk = 28
-        versionCode = 10
-        versionName = "0.2.8"
+        versionCode = 11
+        versionName = "0.2.9"
 
         buildConfigField("String", "APP_AUTHOR", "\"kkkzheli\"")
         buildConfigField("String", "EXPECTED_CERT_SHA256", "\"\"")
@@ -74,9 +73,6 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
-    }
-    kotlinOptions {
-        jvmTarget = "17"
     }
 
     buildFeatures {

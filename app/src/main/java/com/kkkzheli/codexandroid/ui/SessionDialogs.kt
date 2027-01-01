@@ -2,7 +2,6 @@
 package com.kkkzheli.codexandroid.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -377,7 +376,7 @@ fun SlashCommandPopup(matches: List<SlashCommand>, onPick: (SlashCommand) -> Uni
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
-                        .clickable { onPick(cmd) }
+                        .bouncyClickable(pressedScale = 0.95f) { onPick(cmd) }
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {

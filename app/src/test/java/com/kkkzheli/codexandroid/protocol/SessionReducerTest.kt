@@ -21,8 +21,8 @@ class SessionReducerTest {
             msg("""{"method":"turn/started","params":{"threadId":"$threadId","turn":{"id":"$turnId","status":"inProgress","items":[]}}}"""),
         )
 
-    private fun itemCompleted(turnId: String, itemJson: String): JsonObject =
-        msg("""{"method":"item/completed","params":{"threadId":"t1","turnId":"$turnId","item":$itemJson,"completedAtMs":5}}""")
+    private fun itemCompleted(turnId: String, itemJson: String, completedAtMs: Long = 5L): JsonObject =
+        msg("""{"method":"item/completed","params":{"threadId":"t1","turnId":"$turnId","item":$itemJson,"completedAtMs":$completedAtMs}}""")
 
     @Test
     fun agent_message_delta_appends_and_item_completed_replaces() {
@@ -110,6 +110,72 @@ class SessionReducerTest {
         val final = v.turns.single().items.single() as ChatItem.Reasoning
         assertEquals(listOf("streamed thought"), final.summary)
         assertFalse(final.streaming)
+    }
+
+    @Test
+    fun reasoning_tracks_segment_start_and_completed_duration() {
+        var v = started()
+        v = ThreadEventReducer.apply(
+            v,
+            msg("""{"method":"item/started","params":{"threadId":"t1","turnId":"u1","startedAtMs":1000,"item":{"id":"r1","type":"reasoning","summary":[],"content":[]}}}"""),
+            nowMs = 1000L,
+        )
+        val running = v.turns.single().items.single() as ChatItem.Reasoning
+        assertEquals(1000L, running.startedAtMs)
+        assertNull(running.durationMs)
+        assertTrue(running.streaming)
+
+        v = ThreadEventReducer.apply(
+            v,
+            msg("""{"method":"item/reasoning/summaryTextDelta","params":{"threadId":"t1","turnId":"u1","itemId":"r1","summaryIndex":0,"delta":"Working"}}"""),
+            nowMs = 2200L,
+        )
+        val streaming = v.turns.single().items.single() as ChatItem.Reasoning
+        assertEquals(1000L, streaming.startedAtMs)
+        assertNull(streaming.durationMs)
+
+        v = ThreadEventReducer.apply(
+            v,
+            itemCompleted(
+                "u1",
+                """{"id":"r1","type":"reasoning","summary":[{"type":"summary_text","text":"Finished"}],"content":[]}""",
+                completedAtMs = 4300L,
+            ),
+            nowMs = 4300L,
+        )
+        val done = v.turns.single().items.single() as ChatItem.Reasoning
+        assertEquals(4300L - 1000L, done.durationMs)
+        assertEquals(1000L, done.startedAtMs)
+        assertFalse(done.streaming)
+    }
+
+    @Test
+    fun reasoning_created_from_stream_delta_uses_delta_time_and_completion_time() {
+        var v = started()
+        v = ThreadEventReducer.apply(
+            v,
+            msg("""{"method":"item/reasoning/summaryTextDelta","params":{"threadId":"t1","turnId":"u1","itemId":"r2","summaryIndex":0,"delta":"Thinking"}}"""),
+            nowMs = 5000L,
+        )
+        assertEquals(5000L, (v.turns.single().items.single() as ChatItem.Reasoning).startedAtMs)
+
+        v = ThreadEventReducer.apply(
+            v,
+            msg("""{"method":"item/completed","params":{"threadId":"t1","turnId":"u1","item":{"id":"r2","type":"reasoning","summary":[],"content":[]}}}"""),
+            nowMs = 7250L,
+        )
+        val done = v.turns.single().items.single() as ChatItem.Reasoning
+        assertEquals(2250L, done.durationMs)
+        assertFalse(done.streaming)
+    }
+
+    @Test
+    fun reasoning_item_json_parses_explicit_duration() {
+        val parsed = ThreadEventReducer.parseItem(
+            msg("""{"id":"r3","type":"reasoning","summary":[],"content":[],"startedAtMs":1000,"durationMs":2500}"""),
+        ) as ChatItem.Reasoning
+        assertEquals(1000L, parsed.startedAtMs)
+        assertEquals(2500L, parsed.durationMs)
     }
 
     @Test

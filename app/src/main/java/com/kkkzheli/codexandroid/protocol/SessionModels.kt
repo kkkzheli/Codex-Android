@@ -17,6 +17,8 @@ sealed interface ChatItem {
         val summary: List<String> = emptyList(),
         val content: List<String> = emptyList(),
         val streaming: Boolean = false,
+        val startedAtMs: Long? = null,
+        val durationMs: Long? = null,
     ) : ChatItem
 
     data class Plan(override val id: String, val text: String) : ChatItem

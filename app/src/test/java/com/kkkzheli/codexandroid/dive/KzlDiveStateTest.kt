@@ -100,4 +100,19 @@ class KzlDiveStateTest {
         assertTrue(!KzlDiveState.workActive.value)
         assertTrue(!KzlDiveState.overlayRequested.value)
     }
+
+    @Test
+    fun workGoalTracksCurrentTaskAndClearsWithWorkReset() {
+        KzlDiveState.resetSession()
+        assertEquals("", KzlDiveState.workGoal.value)
+        KzlDiveState.setWorkGoal("  打开设置  ")
+        assertEquals("打开设置", KzlDiveState.workGoal.value)
+        KzlDiveState.setWork("正在完成：打开设置", true)
+        assertEquals("打开设置", KzlDiveState.workGoal.value)
+        KzlDiveState.setWorkGoal("   ")
+        assertEquals("", KzlDiveState.workGoal.value)
+        KzlDiveState.setWorkGoal("发送消息")
+        KzlDiveState.resetWork()
+        assertEquals("", KzlDiveState.workGoal.value)
+    }
 }
