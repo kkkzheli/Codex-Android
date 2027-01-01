@@ -233,6 +233,7 @@ private fun CodexShell(state: AppUiState, viewModel: CodexAppViewModel) {
             onDownload = viewModel::downloadAppUpdate,
             onInstall = viewModel::installDownloadedUpdate,
             onOpenUrl = { url -> openExternalUrl(context, url) },
+            onRetryCheck = { viewModel.checkForUpdates(manual = true) },
         )
     }
     if (state.contextDialogOpen) {

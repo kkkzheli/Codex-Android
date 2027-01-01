@@ -3132,6 +3132,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                 val changedVersion = appUpdate != null && current.pendingAppUpdate?.version != appUpdate.version
                 current.copy(
                     updateChecking = false,
+                    moreDialogOpen = current.moreDialogOpen && !hasUpdate,
                     pendingAppUpdate = appUpdate ?: current.pendingAppUpdate,
                     pendingCodexUpdate = result.latestCodexVersion,
                     pendingCommitUpdate = commitUpdate ?: current.pendingCommitUpdate,
@@ -3182,10 +3183,14 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         val update = _state.value.pendingAppUpdate ?: return
         val url = update.downloadUrl
         if (!UpdateChecker.isApkDownloadUrl(url)) {
-            if (!url.isNullOrBlank()) {
-                openUrl(url, L10n.t("无法打开下载页面", "無法開啟下載頁面", "Could not open the download page"))
-            } else {
-                _state.update { it.copy(updateDownloadError = L10n.t("未找到可下载的 APK", "找不到可下載的 APK", "No downloadable APK was found")) }
+            _state.update {
+                it.copy(
+                    updateDownloadError = L10n.t(
+                        "未找到可直接下载的 APK，请稍后重新检查更新",
+                        "找不到可直接下載的 APK，請稍後重新檢查更新",
+                        "No direct APK download is available; check again shortly",
+                    ),
+                )
             }
             return
         }
@@ -3229,6 +3234,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
                     )
                 }
                 AppLog.log("INFO", "update", "Downloaded update APK ${file.name} (${file.length()} bytes)")
+                installDownloadedUpdate()
             }.onFailure { failure ->
                 if (failure is CancellationException) throw failure
                 val message = describeUpdateDownloadError(failure)
@@ -3299,6 +3305,7 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
         return when {
             code == "not_apk_url" -> L10n.t("该版本没有可直连下载的 APK", "該版本沒有可直連下載的 APK", "This release has no direct APK download")
             code == "too_small" || code == "not_apk" -> L10n.t("下载的文件不是有效 APK", "下載的檔案不是有效 APK", "The downloaded file is not a valid APK")
+            code == "incomplete" -> L10n.t("下载未完成，请重试", "下載未完成，請重試", "Download was incomplete; try again")
             code.startsWith("http_") -> L10n.t("下载失败（$code）", "下載失敗（$code）", "Download failed ($code)")
             code == "untrusted_url" -> L10n.t("下载地址不是 GitHub 链接", "下載位址不是 GitHub 連結", "The download URL is not a GitHub link")
             else -> L10n.t(

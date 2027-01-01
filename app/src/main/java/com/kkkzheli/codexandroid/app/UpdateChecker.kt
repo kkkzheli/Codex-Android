@@ -74,6 +74,23 @@ object UpdateChecker {
         }
     }
 
+    fun standardApkUrl(version: String): String {
+        val tag = version.trim().removePrefix("v")
+        return "https://github.com/$REPO/releases/download/v$tag/Codex-Android-$tag.apk"
+    }
+
+    private fun pickApkDownloadUrl(tag: String, assets: List<JsonObject>): String? {
+        val named = assets.mapNotNull { asset ->
+            val name = (asset["name"] as? JsonPrimitive)?.content?.trim().orEmpty()
+            val url = (asset["browser_download_url"] as? JsonPrimitive)?.content?.trim().orEmpty()
+            if (!name.endsWith(".apk", ignoreCase = true) || url.isBlank()) null else name to url
+        }
+        val preferred = named.firstOrNull { it.first.equals("Codex-Android-$tag.apk", ignoreCase = true) }
+            ?: named.firstOrNull { !it.first.contains("debug", ignoreCase = true) }
+            ?: named.firstOrNull()
+        return preferred?.second
+    }
+
     fun parseGitHubRelease(raw: String, currentVersion: String): AppUpdate? = runCatching {
         val root = json.parseToJsonElement(raw) as? JsonObject ?: return null
         val tag = (root["tag_name"] as? JsonPrimitive)?.content?.trim()?.removePrefix("v") ?: return null
@@ -81,9 +98,8 @@ object UpdateChecker {
         if (compareVersions(tag, currentVersion) <= 0) return null
         val notes = (root["body"] as? JsonPrimitive)?.content.orEmpty()
         val assets = (root["assets"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
-        val apk = assets.firstOrNull { ((it["name"] as? JsonPrimitive)?.content ?: "").endsWith(".apk") }
         val html = (root["html_url"] as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() }
-        val url = (apk?.get("browser_download_url") as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() } ?: html
+        val url = pickApkDownloadUrl(tag, assets) ?: html
         AppUpdate(tag, notes, url, html)
     }.getOrNull()
 
@@ -168,7 +184,7 @@ object UpdateChecker {
         if (!Regex("""\d+(\.\d+)+""").matches(tag)) return null
         if (compareVersions(tag, currentVersion) <= 0) return null
         val notes = atomTag(first, "content")?.let { htmlToPlainText(it) }.orEmpty().take(1600)
-        val apkUrl = "https://github.com/$REPO/releases/download/v$tag/Codex-Android-$tag.apk"
+        val apkUrl = standardApkUrl(tag)
         AppUpdate(
             version = tag,
             notes = notes,

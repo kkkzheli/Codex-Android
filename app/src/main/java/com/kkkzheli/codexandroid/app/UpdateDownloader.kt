@@ -74,10 +74,10 @@ object UpdateDownloader {
         try {
             val total = connection.contentLengthLong.takeIf { it > 0 }
             if (total != null && total < MIN_APK_BYTES) throw IllegalStateException("too_small")
+            var downloaded = 0L
             connection.inputStream.use { input ->
                 FileOutputStream(temp).use { output ->
                     val buffer = ByteArray(64 * 1024)
-                    var downloaded = 0L
                     var lastReported = 0L
                     while (true) {
                         coroutineContext.ensureActive()
@@ -94,6 +94,7 @@ object UpdateDownloader {
                     onProgress(downloaded, total ?: downloaded)
                 }
             }
+            if (total != null && downloaded < total) throw IllegalStateException("incomplete")
         } catch (t: Throwable) {
             runCatching { temp.delete() }
             throw t

@@ -420,6 +420,7 @@ fun UpdateDialog(
     onDownload: () -> Unit,
     onInstall: () -> Unit,
     onOpenUrl: (String) -> Unit,
+    onRetryCheck: () -> Unit = {},
 ) {
     val appUpdate = state.pendingAppUpdate
     val codexUpdate = state.pendingCodexUpdate
@@ -452,9 +453,9 @@ fun UpdateDialog(
                     Spacer(Modifier.height(8.dp))
                     Text(
                         text = L10n.t(
-                            "将直接从 GitHub 下载 APK 并在应用内安装。",
-                            "將直接從 GitHub 下載 APK 並在應用內安裝。",
-                            "The APK will be downloaded directly from GitHub and installed in-app.",
+                            "将直接从 GitHub 下载 APK，下载完成后自动打开系统安装器完成更新，无需访问浏览器。",
+                            "將直接從 GitHub 下載 APK，下載完成後自動開啟系統安裝器完成更新，無需造訪瀏覽器。",
+                            "The APK downloads directly from GitHub and the system installer opens automatically when done — no browser needed.",
                         ),
                         fontSize = 12.sp,
                         color = CodexColors.TextMuted,
@@ -486,7 +487,11 @@ fun UpdateDialog(
                             formatUpdateBytes(done)
                         }
                         Text(
-                            text = L10n.t("正在下载：$percent$sizeText", "正在下載：$percent$sizeText", "Downloading: $percent$sizeText"),
+                            text = L10n.t(
+                                "正在下载：$percent$sizeText · 完成后自动安装",
+                                "正在下載：$percent$sizeText · 完成後自動安裝",
+                                "Downloading: $percent$sizeText · installs automatically when done",
+                            ),
                             fontSize = 12.sp,
                             color = CodexColors.TextSecondary,
                         )
@@ -495,9 +500,9 @@ fun UpdateDialog(
                         Spacer(Modifier.height(8.dp))
                         Text(
                             text = L10n.t(
-                                "APK 已下载完成（${formatUpdateBytes(state.updateDownloadedBytes)}），点击“安装”继续。",
-                                "APK 已下載完成（${formatUpdateBytes(state.updateDownloadedBytes)}），點擊「安裝」繼續。",
-                                "APK downloaded (${formatUpdateBytes(state.updateDownloadedBytes)}). Tap Install to continue.",
+                                "APK 已下载完成（${formatUpdateBytes(state.updateDownloadedBytes)}），正在打开系统安装器；如未弹出请点击“安装”。",
+                                "APK 已下載完成（${formatUpdateBytes(state.updateDownloadedBytes)}），正在開啟系統安裝器；如未彈出請點擊「安裝」。",
+                                "APK downloaded (${formatUpdateBytes(state.updateDownloadedBytes)}). Opening the system installer; tap Install if it did not appear.",
                             ),
                             fontSize = 12.sp,
                             color = CodexColors.AccentSoft,
@@ -512,7 +517,7 @@ fun UpdateDialog(
                             color = CodexColors.Danger,
                         )
                     }
-                    if (appUpdate.htmlUrl != null) {
+                    if (appUpdate.htmlUrl != null && !UpdateChecker.isApkDownloadUrl(appUpdate.downloadUrl)) {
                         Spacer(Modifier.height(4.dp))
                         Text(
                             text = L10n.t("在浏览器查看发布页", "在瀏覽器檢視發佈頁", "View release page in browser"),
@@ -560,9 +565,9 @@ fun UpdateDialog(
                     )
                     Text(
                         text = L10n.t(
-                            "新提交尚无安装包，发布 Release 后才会出现“下载更新”。可先在 GitHub 查看提交内容。",
-                            "新提交尚無安裝包，發佈 Release 後才會出現「下載更新」。可先在 GitHub 檢視提交內容。",
-                            "A new commit has no APK yet; Download update appears once a Release is published. You can view the commit on GitHub meanwhile.",
+                            "新提交尚未发布安装包；发布 Release 后可直接在应用内下载并自动安装，无需打开浏览器。",
+                            "新提交尚未發佈安裝包；發佈 Release 後可直接在應用內下載並自動安裝，無需開啟瀏覽器。",
+                            "This new commit has no APK yet; once a Release is published you can download and auto-install it right in the app, without opening a browser.",
                         ),
                         fontSize = 11.sp,
                         lineHeight = 16.sp,
@@ -623,15 +628,21 @@ fun UpdateDialog(
                     }
                 }
 
-                appUpdate != null && !appUpdate.downloadUrl.isNullOrBlank() -> {
+                appUpdate != null && UpdateChecker.isApkDownloadUrl(appUpdate.downloadUrl) -> {
                     TextButton(onClick = onDownload) {
-                        Text(L10n.t("下载并安装", "下載並安裝", "Download & install"), color = CodexColors.AccentSoft)
+                        Text(L10n.t("直接下载并安装", "直接下載並安裝", "Download & install"), color = CodexColors.AccentSoft)
                     }
                 }
 
-                commitUpdate != null && !commitUpdate.htmlUrl.isNullOrBlank() -> {
-                    TextButton(onClick = { onOpenUrl(commitUpdate.htmlUrl) }) {
-                        Text(L10n.t("查看提交", "檢視提交", "View commit"), color = CodexColors.AccentSoft)
+                appUpdate != null -> {
+                    TextButton(onClick = onRetryCheck) {
+                        Text(L10n.t("重新检查", "重新檢查", "Check again"), color = CodexColors.AccentSoft)
+                    }
+                }
+
+                commitUpdate != null -> {
+                    TextButton(onClick = onRetryCheck) {
+                        Text(L10n.t("重新检查", "重新檢查", "Check again"), color = CodexColors.AccentSoft)
                     }
                 }
 

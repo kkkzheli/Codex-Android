@@ -168,6 +168,7 @@ fun SessionScreen(
     var showLearnMore by remember { mutableStateOf(false) }
     var infoDialog by remember { mutableStateOf<InfoDialog?>(null) }
     var composerPopup by remember { mutableStateOf(ComposerPopup.None) }
+    var cursorToEndRequest by remember { mutableStateOf(0) }
     var scrollTick by remember { mutableStateOf(0) }
     val latestInput by rememberUpdatedState(state.input)
     val attachLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -404,6 +405,7 @@ fun SessionScreen(
                     voiceAmplitude = { voice.amplitude },
                     attachments = state.attachments,
                     onRemoveAttachment = onRemoveAttachment,
+                    cursorToEndRequest = cursorToEndRequest,
                 )
                 }
                 when (composerPopup) {
@@ -473,12 +475,17 @@ fun SessionScreen(
                                     cmd == SlashCommand.MODEL -> {
                                         onInputChange("")
                                         composerPopup = ComposerPopup.Model
+                                        cursorToEndRequest++
                                     }
 
-                                    cmd.takesArg -> onInputChange(cmd.command + " " + SlashCommand.argument(latestInput))
+                                    cmd.takesArg -> {
+                                        onInputChange(cmd.command + " " + SlashCommand.argument(latestInput))
+                                        cursorToEndRequest++
+                                    }
 
                                     else -> {
                                         onInputChange("")
+                                        cursorToEndRequest++
                                         onSlashCommand?.invoke(cmd, "")
                                     }
                                 }

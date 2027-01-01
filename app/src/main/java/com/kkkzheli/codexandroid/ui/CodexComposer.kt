@@ -43,6 +43,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowUpward
@@ -58,8 +67,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -117,6 +130,7 @@ fun CodexComposer(
     voiceAmplitude: () -> Float = { 0f },
     attachments: List<ComposerAttachment> = emptyList(),
     onRemoveAttachment: (String) -> Unit = {},
+    cursorToEndRequest: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     Box(
@@ -191,15 +205,35 @@ fun CodexComposer(
                                     .height(32.dp),
                             )
                         } else {
+                            var fieldValue by remember {
+                                mutableStateOf(TextFieldValue(input, selection = TextRange(input.length)))
+                            }
+                            LaunchedEffect(input) {
+                                if (input != fieldValue.text) {
+                                    fieldValue = TextFieldValue(input, selection = TextRange(input.length))
+                                }
+                            }
+                            LaunchedEffect(cursorToEndRequest) {
+                                if (cursorToEndRequest > 0) {
+                                    fieldValue = fieldValue.copy(
+                                        selection = TextRange(fieldValue.text.length),
+                                        composition = null,
+                                    )
+                                }
+                            }
                             BasicTextField(
-                                value = input,
-                                onValueChange = onInputChange,
+                                value = fieldValue,
+                                onValueChange = { updated ->
+                                    fieldValue = updated
+                                    if (updated.text != input) onInputChange(updated.text)
+                                },
                                 enabled = enabled && !sending,
                                 textStyle = TextStyle(
                                     color = CodexColors.TextPrimary,
                                     fontSize = 16.sp,
                                     lineHeight = 24.sp,
                                 ),
+                                visualTransformation = ComposerVisualTransformation,
                                 cursorBrush = SolidColor(CodexColors.Accent),
                                 maxLines = 8,
                                 modifier = Modifier
@@ -391,6 +425,38 @@ fun CodexComposer(
             }
         }
     }
+}
+
+private val ComposerVisualTransformation = VisualTransformation { text ->
+    val annotated = buildAnnotatedString {
+        append(text.text)
+        for (span in ComposerHighlighting.spans(text.text)) {
+            val style = when (span.kind) {
+                ComposerHighlightKind.COMMAND -> SpanStyle(
+                    color = Color(0xFFD7A8FF),
+                    fontWeight = FontWeight.SemiBold,
+                )
+
+                ComposerHighlightKind.LINK -> SpanStyle(
+                    color = Color(0xFF7FC8FF),
+                    textDecoration = TextDecoration.Underline,
+                )
+
+                ComposerHighlightKind.CODE -> SpanStyle(
+                    color = Color(0xFFFFD28A),
+                    fontFamily = FontFamily.Monospace,
+                    background = Color(0x24FFFFFF),
+                )
+
+                ComposerHighlightKind.MENTION -> SpanStyle(
+                    color = CodexColors.Orange,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+            addStyle(style, span.start, span.end)
+        }
+    }
+    TransformedText(annotated, OffsetMapping.Identity)
 }
 
 @Composable

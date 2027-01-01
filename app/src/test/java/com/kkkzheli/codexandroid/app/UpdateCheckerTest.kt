@@ -49,6 +49,39 @@ class UpdateCheckerTest {
     }
 
     @Test
+    fun github_release_prefers_standard_release_apk_over_debug_or_other_assets() {
+        val raw = """
+            {"tag_name":"v0.4.0","draft":false,"html_url":"https://github.com/kkkzheli/Codex-Android/releases/tag/v0.4.0",
+             "assets":[
+               {"name":"Codex-Android-0.4.0-debug.apk","browser_download_url":"https://github.com/kkkzheli/Codex-Android/releases/download/v0.4.0/Codex-Android-0.4.0-debug.apk"},
+               {"name":"other.apk","browser_download_url":"https://github.com/kkkzheli/Codex-Android/releases/download/v0.4.0/other.apk"},
+               {"name":"Codex-Android-0.4.0.apk","browser_download_url":"https://github.com/kkkzheli/Codex-Android/releases/download/v0.4.0/Codex-Android-0.4.0.apk"}
+             ]}
+        """.trimIndent()
+        val update = UpdateChecker.parseGitHubRelease(raw, "0.3.0")!!
+        assertEquals(
+            "https://github.com/kkkzheli/Codex-Android/releases/download/v0.4.0/Codex-Android-0.4.0.apk",
+            update.downloadUrl,
+        )
+        assertTrue(UpdateChecker.isApkDownloadUrl(update.downloadUrl))
+
+        val noExact = """
+            {"tag_name":"v0.4.1","assets":[
+              {"name":"app-debug.apk","browser_download_url":"https://github.com/kkkzheli/Codex-Android/releases/download/v0.4.1/app-debug.apk"},
+              {"name":"app-release.apk","browser_download_url":"https://github.com/kkkzheli/Codex-Android/releases/download/v0.4.1/app-release.apk"}
+            ]}
+        """.trimIndent()
+        assertEquals(
+            "https://github.com/kkkzheli/Codex-Android/releases/download/v0.4.1/app-release.apk",
+            UpdateChecker.parseGitHubRelease(noExact, "0.3.0")!!.downloadUrl,
+        )
+        assertEquals(
+            "https://github.com/kkkzheli/Codex-Android/releases/download/v0.4.0/Codex-Android-0.4.0.apk",
+            UpdateChecker.standardApkUrl("v0.4.0"),
+        )
+    }
+
+    @Test
     fun npm_registry_metadata_reports_newer_codex_engine() {
         assertEquals("0.181.0", UpdateChecker.parseCodexUpdate("""{"name":"@openai/codex","version":"0.181.0"}""", "0.180.0"))
         assertNull(UpdateChecker.parseCodexUpdate("""{"name":"@openai/codex","version":"0.180.0"}""", "0.180.0"))
