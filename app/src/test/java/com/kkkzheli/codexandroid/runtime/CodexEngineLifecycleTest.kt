@@ -123,6 +123,26 @@ class CodexEngineLifecycleTest {
     }
 
     @Test
+    fun engine_startup_does_not_wait_for_account_read() = runTest {
+        val launcher = FakeLauncher()
+        val engine = engine(launcher)
+        launcher.configure = { _, process ->
+            process.transport.responder = responder@{ obj ->
+                val id = obj["id"] ?: return@responder
+                val method = (obj["method"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: return@responder
+                if (method == "initialize") {
+                    process.transport.emit("{\"id\":$id,\"result\":{\"userAgent\":\"codex/0.180.0\"}}\n")
+                }
+                // account/read may block while ChatGPT workspace routing is unreachable.
+            }
+        }
+
+        val result = withTimeout(1_000) { engine.start() }
+        assertTrue("engine should start without waiting for account/read: ${result.exceptionOrNull()}", result.isSuccess)
+        assertTrue(engine.state.value is CodexEngine.State.Ready)
+    }
+
+    @Test
     fun process_exit_during_turn_fails_turn_promptly() = runTest {
         val launcher = FakeLauncher()
         val engine = engine(launcher)

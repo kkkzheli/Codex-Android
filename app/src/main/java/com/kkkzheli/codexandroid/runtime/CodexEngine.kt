@@ -196,11 +196,6 @@ class CodexEngine(
                 return Result.failure(IllegalStateException("Engine stopped during startup"))
             }
             addLog(L10n.t("initialize 成功：userAgent=${init.string("userAgent") ?: "n/a"}", "initialize 成功：userAgent=${init.string("userAgent") ?: "n/a"}", "initialize succeeded: userAgent=${init.string("userAgent") ?: "n/a"}"))
-            val account = newClient.readAccount()
-            if (!startGeneration.isCurrent(generation)) {
-                return Result.failure(IllegalStateException("Engine stopped during startup"))
-            }
-            addLog(if (account == null) L10n.t("当前未登录", "目前未登入", "Not signed in") else L10n.t("当前已登录：${account.string("type") ?: "unknown"}", "目前登入中：${account.string("type") ?: "unknown"}", "Signed in: ${account.string("type") ?: "unknown"}"))
             client = newClient
             _state.value = State.Ready
             Result.success(Unit)

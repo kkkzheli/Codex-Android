@@ -674,6 +674,16 @@ class CodexAppViewModel(application: Application) : AndroidViewModel(application
             val read = runCatching { engine.account() }
             val account = read.getOrNull()
             val loggedIn = read.isSuccess && account != null
+            val readError = read.exceptionOrNull()
+            if (readError != null) {
+                AppLog.log("WARN", "account", "Account status unavailable: ${readError.message ?: readError}")
+            } else {
+                AppLog.log(
+                    "INFO",
+                    "account",
+                    if (account == null) "Not signed in" else "Signed in: ${account.string("type") ?: "unknown"}",
+                )
+            }
             if (loggedIn && _state.value.skipLogin) {
                 prefs.edit().remove(KEY_SKIP_LOGIN).apply()
                 _state.update { it.copy(skipLogin = false) }
