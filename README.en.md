@@ -8,7 +8,7 @@
 
 A native Android app (Kotlin + Jetpack Compose + Material 3) that runs the **official OpenAI Codex engine** locally on the phone via PRoot (Codex CLI 0.180.0 `app-server`), with a built-in desktop-style chat, model and usage UI and a direct connection to OpenAI cloud for live model catalog, account profile, quota, and usage.
 
-Current version **v0.2.12**: **fixes the empty model list ("No available models") after signing in to ChatGPT / OpenAI again**. The static model catalog for custom providers no longer overrides the official cloud catalog: `model_catalog_json` is written only while a custom provider is active, and switching to ChatGPT / OpenAI removes it and deletes the static catalog file so models come live from OpenAI cloud again; gzip-compressed bundled model snapshots are also decoded correctly. Carries over v0.2.11's real slash commands, native plan mode, resumable updates, spring motion and command highlighting.
+Current version **v0.2.13**: **fixes the inability to type into custom model chats when no proxy is connected or ChatGPT sign-in was skipped**. The engine now becomes ready immediately after local initialization instead of waiting for ChatGPT account status; account status refreshes in the background and a timeout or failure no longer blocks the session, so custom model providers can be used for input and replies directly. Carries over v0.2.12's cloud model list and static catalog fixes, plus earlier real slash commands, native plan mode, resumable updates and spring motion.
 
 ## Feature Overview
 
@@ -58,10 +58,10 @@ Current version **v0.2.12**: **fixes the empty model list ("No available models"
 Requires Android 10 (API 29) or newer and an arm64 device; built with the Android 17 (API 37) SDK and supports Android 10–17.
 
 ```powershell
-adb install -r Codex-Android-0.2.12.apk
+adb install -r Codex-Android-0.2.13.apk
 ```
 
-- Debug build: `Codex-Android-0.2.12-debug.apk` (uses a different signature from release; uninstall first before switching between them).
+- Debug build: `Codex-Android-0.2.13-debug.apk` (uses a different signature from release; uninstall first before switching between them).
 - On first launch the runtime is extracted automatically (needs ~700 MB free space and tens of seconds); later launches are fast.
 - If your network needs a proxy to reach OpenAI: configure an **HTTP proxy in Android Wi-Fi settings**; the app reads the system proxy automatically and passes it to the engine.
 - Choose "Sign in with ChatGPT" on the login page to finish signing in, or "Skip sign-in and use other models" to configure and use custom model providers directly; "More → Check for updates" in the sidebar checks for new versions anytime.
